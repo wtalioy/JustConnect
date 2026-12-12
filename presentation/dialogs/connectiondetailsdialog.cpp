@@ -13,7 +13,6 @@
 #include <QFontDatabase>
 #include <QHeaderView>
 #include <QMenu>
-#include <QSysInfo>
 #include <QTabBar>
 
 using PresentationHelpers::PromptDialog;
@@ -43,7 +42,7 @@ ConnectionDetailsDialog::ConnectionDetailsDialog(ConnectionDiagnostics *diagnost
     PresentationHelpers::setButtonIcon(ui->copyDiagnosticsButton,":/resource/copy.svg");
     const auto copy=PresentationHelpers::copyWithFeedback(ui->copyDiagnosticsButton);
     const auto copyReport=[this,copy] {
-        copy(QApplication::applicationVersion() + "\n" + this->diagnostics->report());
+        copy(this->diagnostics->report());
     };
     copyMenu=new QMenu(ui->copyDiagnosticsButton);
     connect(copyMenu,&QMenu::aboutToShow,this,[this,copy,copyReport] {
@@ -170,9 +169,8 @@ void ConnectionDetailsDialog::clearLog()
     ui->logPlainTextEdit->clear();
 }
 
-void ConnectionDetailsDialog::resetLog(const QString &connectionName,const QString &configurationPath)
+void ConnectionDetailsDialog::resetLog()
 {
     clearLog();
-    ui->logPlainTextEdit->appendPlainText(tr("Welcome to %1\nSystem: %2\nConnection: %3\nConfiguration: %4\n")
-        .arg(QApplication::applicationDisplayName(),QSysInfo::prettyProductName(),connectionName,configurationPath));
+    ui->logPlainTextEdit->appendPlainText(ConnectionDiagnostics::environment());
 }

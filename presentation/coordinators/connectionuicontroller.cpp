@@ -65,7 +65,7 @@ ConnectionUiController::ConnectionUiController(
 
     connect(connectionSession, &ConnectionSession::diagnostic, this,
         [this,applicationLogger](const QString &code) {
-            applicationLogger->appendCoreOutput("[core] " + code);
+            applicationLogger->appendCoreOutput(code);
             if (code == "browser_proxy_changed_externally")
                 this->notificationHandler(tr("Browser proxy changed"),tr("New proxy settings were detected. JustConnect will preserve them."),QSystemTrayIcon::Information);
         });
@@ -432,7 +432,7 @@ void ConnectionUiController::showConnectionError(ConnectionError error)
                 emit configurationRequested();
             return;
         }
-        message = tr("Unexpected error. Share the diagnostic log with the developer for investigation.");
+        message = tr("Unexpected error. Open Details and review the diagnostic summary before sharing it.");
         break;
     case ConnectionError::NONE:
         return;

@@ -98,10 +98,11 @@ void ApplicationLogger::appendCoreOutput(const QString &output)
         return;
     }
 
+    const auto prefix = "[CORE] " + currentTimestamp() + " ";
     QStringList lines = output.split('\n', Qt::KeepEmptyParts);
     for (QString &line : lines)
     {
-        line.prepend("[CORE] ");
+        line.prepend(prefix);
     }
     publishEntry(lines.join('\n'));
 }

@@ -276,7 +276,7 @@ MainWindow::MainWindow(
 
     connect(ui->aboutAction, &QAction::triggered, this, [this] { PresentationHelpers::showAboutDialog(this); });
 
-    resetConnectionLog();
+    details->resetLog();
     connectionUiController = new ConnectionUiController(
         this,
         ui->connectButton,
@@ -458,16 +458,12 @@ void MainWindow::showConnectionSettings() {
     PresentationHelpers::activateWindow(settingWindow);
 }
 
-void MainWindow::resetConnectionLog()
-{
-    details->resetLog(connectionName(),settings->fileName());
-}
-
 void MainWindow::resetConnectionUi()
 {
     connectionUiController->cancelPendingCredentials();
     connectionSession->selectProfile(SavedConnectionService::load(*settings).routingMode);
     updateConnectionSummary();
+    details->resetLog();
 }
 
 void MainWindow::updateConnectionState(ConnectionState state)
@@ -827,10 +823,9 @@ bool MainWindow::switchConnection(const QString &connectionId)
 
     upgradeSettings();
     resetConnectionUi();
-    resetConnectionLog();
     refreshConnectionMenu();
 
-    qInfo().noquote() << tr("Switched connection to %1").arg(connectionName());
+    qInfo().noquote() << tr("Switched connection");
     return true;
 }
 
@@ -872,7 +867,6 @@ void MainWindow::createConnection()
         settings=savedConnections->settings();
         currentConnectionId=savedConnections->currentConnectionId();
         resetConnectionUi();
-        resetConnectionLog();
         refreshConnectionMenu();
         return true;
     });
@@ -919,7 +913,7 @@ void MainWindow::renameCurrentConnection()
         if (!result.succeeded()) {PresentationHelpers::showMessage(this,tr("Rename incomplete"),PresentationHelpers::credentialOperationMessage(result.status)+tr("\nComplete the legacy credential migration first, or add a new connection."),PromptDialog::Tone::Warning);return;}
         if (!savedConnections->renameCurrent(normalizedName)) {PresentationHelpers::showMessage(this,tr("Could not rename connection"),tr("The name is already in use or the connection cannot be renamed."),PromptDialog::Tone::Warning);return;}
         currentConnectionId=savedConnections->currentConnectionId();settings=savedConnections->settings();
-        updateConnectionSummary();refreshConnectionMenu();resetConnectionLog();qInfo().noquote()<<tr("Connection renamed to: ")+currentConnectionId;
+        updateConnectionSummary();refreshConnectionMenu();details->resetLog();qInfo().noquote()<<tr("Connection renamed");
     });
 }
 
@@ -940,7 +934,6 @@ void MainWindow::deleteCurrentConnection()
         tr("This removes its settings and old cache. Clear saved credentials and sign-ins first if you want them removed too."),
         tr("Delete"))) return;
 
-    const QString removedConnectionId = currentConnectionId;
     if (connectionSession != nullptr && connectionSession->isActive())
     {
         PresentationHelpers::showMessage(this, tr("Could not delete connection"), tr("Disconnect before deleting a connection."),PromptDialog::Tone::Warning);
@@ -965,9 +958,8 @@ void MainWindow::deleteCurrentConnection()
     settings = savedConnections->settings();
     upgradeSettings();
     resetConnectionUi();
-    resetConnectionLog();
     refreshConnectionMenu();
-    qInfo().noquote() << tr("Deleted connection: ") + removedConnectionId;
+    qInfo().noquote() << tr("Connection deleted");
 }
 
 void MainWindow::upgradeSettings()

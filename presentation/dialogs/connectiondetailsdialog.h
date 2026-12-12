@@ -20,7 +20,7 @@ public:
     ~ConnectionDetailsDialog() override;
     void openDetails();
     void openLogFile();
-    void resetLog(const QString &connectionName, const QString &configurationPath);
+    void resetLog();
     void setConnectionSummary(const QString &summary);
     void setConnectionStatus(const QString &status);
 signals:

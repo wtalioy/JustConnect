@@ -547,6 +547,14 @@ This connection remains usable. You may need to sign in again later.</source>
         <source>Last step</source>
         <translation>最近进度</translation>
     </message>
+    <message>
+        <source>Configured</source>
+        <translation>已配置</translation>
+    </message>
+    <message>
+        <source>Automatic routing</source>
+        <translation>自动分流</translation>
+    </message>
 </context>
 <context>
     <name>ConnectionUiController</name>
@@ -743,12 +751,6 @@ You may need to sign in again. Passwords, TOTP and other accounts are kept.</sou
 请检查安装包是否完整及核心 ABI 是否匹配。</translation>
     </message>
     <message>
-        <location filename="../../presentation/coordinators/connectionuicontroller.cpp" line="394"/>
-        <source>Unexpected error. Share the diagnostic log with the developer for investigation.</source>
-        <translation>其它错误！
-未知原因，可将日志反馈给开发者以便调查。</translation>
-    </message>
-    <message>
         <location filename="../../presentation/coordinators/connectionuicontroller.cpp" line="141"/>
         <source>Disconnecting…</source>
         <translation>正在断开…</translation>
@@ -808,6 +810,10 @@ Network recovery is complete. Choose “Local proxy only” in connection settin
     <message>
         <source>Edit connection</source>
         <translation>编辑连接</translation>
+    </message>
+    <message>
+        <source>Unexpected error. Open Details and review the diagnostic summary before sharing it.</source>
+        <translation>发生意外错误。请打开“详情”，检查诊断摘要后再分享。</translation>
     </message>
 </context>
 <context>
@@ -1044,18 +1050,6 @@ Network recovery is complete. Choose “Local proxy only” in connection settin
         <translation>连接详情</translation>
     </message>
     <message>
-        <source>Welcome to %1
-System: %2
-Connection: %3
-Configuration: %4
-</source>
-        <translation>欢迎使用 %1
-系统：%2
-连接：%3
-配置文件：%4
-</translation>
-    </message>
-    <message>
         <source>Send campus hostnames to the proxy. In Firefox, enable “Proxy DNS when using SOCKS v5”. For curl, use the SOCKS5 URL with socks5h://.</source>
         <translation>请将校园域名交给代理解析。Firefox 请勾选“使用 SOCKS v5 时代理 DNS 查询”。使用 curl 时请复制以 socks5h:// 开头的 SOCKS5 地址。</translation>
     </message>
@@ -1074,6 +1068,10 @@ Configuration: %4
     <message>
         <source>Diagnostic summary</source>
         <translation>诊断摘要</translation>
+    </message>
+    <message>
+        <source>Review logs before sharing. Overview offers a redacted summary.</source>
+        <translation>分享前请检查日志。可在“概览”复制脱敏的诊断摘要。</translation>
     </message>
 </context>
 <context>
@@ -1586,10 +1584,6 @@ Complete the legacy credential migration first, or add a new connection.</source
         <translation>可使用字母、数字、下划线或连字符。</translation>
     </message>
     <message>
-        <source>Connection renamed to: </source>
-        <translation>连接已重命名为：</translation>
-    </message>
-    <message>
         <source>Connection settings migration incomplete</source>
         <translation>连接配置迁移未完成</translation>
     </message>
@@ -1638,10 +1632,6 @@ Complete the legacy credential migration first, or add a new connection.</source
         <translation>删除此连接的旧版登录数据？当前登录状态和已保存的凭据会保留。</translation>
     </message>
     <message>
-        <source>Deleted connection: </source>
-        <translation>已删除连接：</translation>
-    </message>
-    <message>
         <source>This removes its settings and old cache. Clear saved credentials and sign-ins first if you want them removed too.</source>
         <translation>设置和旧缓存会被删除。如需一并移除已保存的凭据和登录数据，请先清除它们。</translation>
     </message>
@@ -1684,10 +1674,6 @@ Complete the legacy credential migration first, or add a new connection.</source
     <message>
         <source>Saving connection</source>
         <translation>正在保存连接</translation>
-    </message>
-    <message>
-        <source>Switched connection to %1</source>
-        <translation>已切换至连接 %1</translation>
     </message>
     <message>
         <source>The connection name cannot be empty.</source>
@@ -1816,6 +1802,18 @@ Complete the legacy credential migration first, or add a new connection.</source
     <message>
         <source>Signed in, then stopped due to a DNS conflict. Network recovery is complete.</source>
         <translation>已登录，因 DNS 冲突停止分流。原网络已恢复。</translation>
+    </message>
+    <message>
+        <source>Switched connection</source>
+        <translation>已切换连接</translation>
+    </message>
+    <message>
+        <source>Connection renamed</source>
+        <translation>已重命名连接</translation>
+    </message>
+    <message>
+        <source>Connection deleted</source>
+        <translation>已删除连接</translation>
     </message>
 </context>
 <context>

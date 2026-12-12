@@ -94,6 +94,7 @@ int main(int argc, char **argv)
 try
 {
     QCoreApplication app(argc, argv);
+    app.setApplicationVersion("1.2.3-test");
     auto *engine = new Engine;
     auto *network = new Network;
     ConnectionSession connection(engine, nullptr, network);
@@ -114,12 +115,15 @@ try
     check(policy.status() == CoreEngine::RequestStatus::Success, "confirm the actual shared policy model");
     auto report = diagnostics.report();
     check(report.contains("System capture: Ready") && report.contains("HTTP 18080") &&
-              report.contains("campus 192.0.2.53") && report.contains("Routing policy:") &&
+              report.contains("campus Configured") && !report.contains("192.0.2.53") && report.contains("Routing policy:") &&
+              report.startsWith("JustConnect 1.2.3-test") && report.contains(QSysInfo::buildCpuArchitecture())
+              && report.contains(QSysInfo::prettyProductName()) && report.contains("Routing mode: Automatic routing") &&
               !report.contains("do-not-export"),
           "diagnostics must show confirmed ports, DNS and policy while excluding credentials and unrecognized fields");
-    QStringList visible;
+    QStringList visible{ConnectionDiagnostics::environment()};
     for (const auto &field:diagnostics.fields()) visible.append(field.label+": "+field.value);
-    check(visible.join('\n')==report,"the visible fields and copied report use the same redacted evidence");
+    check(visible.join('\n').contains("campus 192.0.2.53") && visible.join('\n').replace("192.0.2.53","Configured")==report,
+        "only the local view contains the actual campus DNS server");
     const auto confirmedFields=diagnostics.fields();
     check(policy.refresh() && policy.status()==CoreEngine::RequestStatus::Pending && policy.model().isEmpty()
         && diagnostics.fields()==confirmedFields,
@@ -131,7 +135,7 @@ try
     };
     settle();check(diagnostics.fields()==confirmedFields,"an unchanged refresh does not change visible text or row count");
     engine->failNetwork=true;check(policy.refresh(),"request failed-read regression");settle();
-    check(!diagnostics.report().contains("HTTP 18080") && !diagnostics.report().contains("campus 192.0.2.53"),
+    check(!diagnostics.report().contains("HTTP 18080") && !diagnostics.report().contains("campus Configured") && !diagnostics.fields().at(2).value.contains("192.0.2.53"),
         "a failed read immediately invalidates previously confirmed display data");
     engine->failNetwork=false;check(policy.refresh(),"retry the failed read");settle();
     check(diagnostics.fields()==confirmedFields,"a successful retry restores confirmed display rows");

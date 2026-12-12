@@ -300,6 +300,19 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
         const auto report=diagnostics->report();
         check(report.contains("Local proxy only")==(name==profile) && !report.contains("setup_restore_failed")
             && !report.contains("32081"),"a newly selected profile shows its own mode and no previous error or inactive port");
+        if (name==profile && i==0) {
+            window.findChild<QPushButton *>("detailsButton")->click();
+            auto *details=window.findChild<QDialog *>("detailsDialog");
+            details->findChild<QPushButton *>("copyDiagnosticsButton")->click();
+            const auto summary=QApplication::clipboard()->text();
+            details->findChild<QTabWidget *>("detailsTabs")->setCurrentIndex(1);
+            details->findChild<QPushButton *>("copyLogPushButton")->click();
+            const auto log=QApplication::clipboard()->text();
+            for (const auto &text : {summary,log})
+                check(text.startsWith("JustConnect") && !text.contains(profile) && !text.contains("vpn.other-campus.invalid")
+                    && !text.contains(namedProfile.fileName()),"the copied header and profile switch omit personal paths, names and addresses");
+            details->reject();
+        }
         if (name==profile) emit session->diagnostic("setup_restore_failed");
         check(checked(menu)==name && checked(trayMenu)==name && checked(menuBarProfiles)==name,
             "home, tray and native profile selections stay synchronized");

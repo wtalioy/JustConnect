@@ -39,8 +39,9 @@ bool publishesQtAndCoreEntries()
         && QRegularExpression(
                "^\\[WARNING\\] " + timestampPattern + " background warning$"
            ).match(entries.at(1)).hasMatch()
-        && entries.at(2) == "[CORE] standard output\n[CORE] continued standard output"
-        && entries.at(3) == "[CORE] error output";
+        && QRegularExpression("^\\[CORE\\] (" + timestampPattern
+            + ") standard output\n\\[CORE\\] \\1 continued standard output$").match(entries.at(2)).hasMatch()
+        && QRegularExpression("^\\[CORE\\] " + timestampPattern + " error output$").match(entries.at(3)).hasMatch();
 
     if (!entriesArePublished)
     {

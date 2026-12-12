@@ -13,6 +13,7 @@ class ConnectionDiagnostics final : public QObject
   public:
     ConnectionDiagnostics(CoreEngine *core, ConnectionSession *connection, NetworkPolicySession *policy,
                           SystemProxySession *proxy, QObject *parent = nullptr);
+    static QString environment();
     QString report() const;
     bool localProxyActive() const;
     ProxyOptions localEndpoints() const;
@@ -22,7 +23,7 @@ class ConnectionDiagnostics final : public QObject
             return label == other.label && value == other.value && code == other.code;
         }
     };
-    QList<Field> fields() const;
+    QList<Field> fields(bool forSharing = false) const;
   signals:
     void changed();
 

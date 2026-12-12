@@ -63,7 +63,6 @@ private:
     void showApplicationPreferences();
     void showConnectionSettings();
 
-    void resetConnectionLog();
 
     void resetConnectionUi();
 

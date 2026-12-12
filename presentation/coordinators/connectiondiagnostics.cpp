@@ -2,6 +2,9 @@
 #include "application/connectionsession.h"
 #include "application/networkpolicysession.h"
 #include "application/systemproxysession.h"
+#include "application/applicationconstants.h"
+#include <QCoreApplication>
+#include <QSysInfo>
 #include <QHostAddress>
 #include <QHash>
 #include <QUrl>
@@ -150,7 +153,7 @@ ProxyOptions ConnectionDiagnostics::localEndpoints() const
     return connection && connection->localProxyReady() ? connection->proxyOptions() : ProxyOptions{};
 }
 
-QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields() const
+QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields(bool forSharing) const
 {
     const auto unknown = tr("Unknown");
     if (!connection || !policy || !proxy)
@@ -210,14 +213,15 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields() const
     {
         const QHostAddress server(resources["campus_dns"].toString());
         const auto campus = !resources["campus_dns_enabled"].toBool() ? tr("Off")
-                            : server.isNull()                         ? unknown
-                                                                      : server.toString();
+                            : server.isNull() ? unknown
+                            : forSharing ? tr("Configured") : server.toString();
         dns = tr("campus %1 · %2 original scopes · %3 domain DNS rules")
                   .arg(campus)
                   .arg(model["dns_namespaces"].toArray().size())
                   .arg(resources["domain_dns_names"].toArray().size());
     }
     result.append({tr("DNS sources"),dns});
+    result.append({tr("Routing mode"),tr("Automatic routing")});
     const auto rules = confirmed ? tr("%1 IP rules · %2 domain patterns · %3 protected scopes · %4 overlaps")
                                        .arg(resources["ip_resources"].toArray().size())
                                        .arg(resources["domain_resources"].toObject().size())
@@ -246,10 +250,16 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields() const
     return result;
 }
 
+QString ConnectionDiagnostics::environment()
+{
+    return (ApplicationConstants::ApplicationName+" "+QCoreApplication::applicationVersion()).trimmed()
+        +" · "+QSysInfo::prettyProductName()+" · "+QSysInfo::buildCpuArchitecture();
+}
+
 QString ConnectionDiagnostics::report() const
 {
-    QStringList lines;
-    for (const auto &[label,value,code]:fields())
+    QStringList lines{environment()};
+    for (const auto &[label,value,code]:fields(true))
         lines.append(label+": "+value+(code.isEmpty() ? QString() : " · "+code));
-    return lines.isEmpty() ? tr("Unknown") : lines.join('\n');
+    return lines.join('\n');
 }
