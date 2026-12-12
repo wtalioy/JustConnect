@@ -141,7 +141,13 @@ public:
                 const auto targets = lookup.get();
                 check(!targets.isEmpty(),"actual system campus DNS returns its fixture answer");
                 for (const auto &target : targets) check(QHostAddress(target) == campusTCP(),"actual system campus DNS remains ahead of the original mode");
-                exerciseNativeTUNTraffic(QHostAddress(targets.first()),campusUDP()); exerciseNativeSSH(QHostAddress(targets.first()));
+                // Keep processing network changes while ordinary clients wait for the tunnel.
+                auto traffic=std::async(std::launch::async,[tcp=QHostAddress(targets.first()),udp=campusUDP()] {
+                    exerciseNativeTUNTraffic(tcp,udp);
+                    exerciseNativeSSH(tcp);
+                });
+                until([&] { return traffic.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready; },40000);
+                traffic.get();
                 const auto campus = get("http://campus.test/",enabled);
                 check(campus.first && campus.second == "vpn-response","actual browser campus request reaches VPN before the original mode");
                 if (!enabled && !tun) {

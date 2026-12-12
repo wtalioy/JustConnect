@@ -904,7 +904,8 @@ func runNativeTUNHost(t *testing.T, killed bool) (*gateway, []byte) {
 	if killed {
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) || exit.ExitCode() != -1 || ctx.Err() != nil {
-			t.Fatalf("native host did not terminate by the injected signal: %v\n%s", err, output)
+			t.Fatalf("native host did not terminate by the injected signal: %v; auth=%d TCP=%d SSH=%d UDP=%d DNS=%d\n%s",
+				err, g.authCount.Load(), g.tcpCount.Load(), g.sshCount.Load(), g.udpCount.Load(), g.dnsUDPPackets.Load(), output)
 		}
 	} else if err != nil {
 		t.Fatalf("native TUN/C ABI host: %v; auth=%d TCP=%d UDP=%d DNS-A=%d DNS-all=%d questions=%v\n%s", err, g.authCount.Load(), g.tcpCount.Load(), g.udpCount.Load(), g.nativeDNSQueries.Load(), g.dnsUDPPackets.Load(), g.observedDNSQuestions(), output)
