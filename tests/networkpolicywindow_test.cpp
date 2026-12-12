@@ -1,5 +1,6 @@
 #include "presentation/dialogs/networkpolicywindow.h"
 #include "application/networkpolicysession.h"
+#include <QAccessible>
 #include <QApplication>
 #include <QPersistentModelIndex>
 #include <QElapsedTimer>
@@ -187,6 +188,9 @@ int main(int argc, char **argv) try
     if(app.arguments().size()==3 && app.arguments()[1]=="--catalog"){
         QTranslator translation;check(translation.load(app.arguments()[2]),"load the application catalog during refresh");
         app.installTranslator(&translation);QCoreApplication::sendPostedEvents(nullptr,QEvent::LanguageChange);
+        check(QAccessible::queryAccessibleInterface(tree)->text(QAccessible::Name)==tabs->tabText(0)
+            && QAccessible::queryAccessibleInterface(dns)->text(QAccessible::Name)==tabs->tabText(1),
+            "the two policy tables are announced with their translated tab names");
         check(session.status()==CoreEngine::RequestStatus::Pending && !choose->isEnabled()
             && lanRow() && lanRow()->text(1).contains(QString::fromUtf8("路由记录"))
             && hostSource->text(1)==QString::fromUtf8("系统名称规则（原生表达式）")

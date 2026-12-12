@@ -1056,9 +1056,13 @@ static void authenticationLanguageChangesPreserveData(MainWindow &window) {
     screenshot(code->window(),"verification.png");
     dialogs->closeAuthentication();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     QPixmap image(40,24);image.fill(Qt::white);QByteArray png;QBuffer buffer(&png);check(buffer.open(QIODevice::WriteOnly) && image.save(&buffer,"PNG"),"prepare a bounded captcha fixture");
-    auto *captcha=new GraphCaptchaWindow(&window);captcha->setGraph(png,true);captcha->show();captcha->findChild<QLineEdit *>("codeEdit")->setText("typed-code");
+    auto *captcha=new GraphCaptchaWindow(&window);captcha->setGraph(png,true);captcha->show();
+    auto *codeEdit=captcha->findChild<QLineEdit *>("codeEdit");
+    codeEdit->setText("typed-code");
     switchLanguage("zh_CN");
-    check(captcha->windowTitle()==QString::fromUtf8("图形验证码") && captcha->findChild<QLineEdit *>("codeEdit")->text()=="typed-code","captcha translation never reloads the image or clears entered text");
+    check(captcha->windowTitle()==QString::fromUtf8("图形验证码") && codeEdit->text()=="typed-code","captcha translation never reloads the image or clears entered text");
+    check(QAccessible::queryAccessibleInterface(codeEdit)->text(QAccessible::Name)==captcha->findChild<QLabel *>("codeLabel")->text(),
+        "the captcha input is announced with its translated prompt");
     screenshot(captcha,"captcha.png");
     captcha->setGraph(png,false);
     auto *canvas=captcha->findChild<QWidget *>("canvas");

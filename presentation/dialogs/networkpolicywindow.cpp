@@ -251,6 +251,8 @@ void NetworkPolicyWindow::retranslate()
     campus->setText(tr("Use campus…"));original->setText(tr("Use original…"));
     campusName->setText(tr("Use campus…"));originalName->setText(tr("Use original…"));
     tabs->setTabText(0,tr("Addresses"));tabs->setTabText(1,tr("DNS sources"));
+    targets->setAccessibleName(tabs->tabText(0));
+    namespaces->setAccessibleName(tabs->tabText(1));
     retry->setText(tr("Retry"));
     explanation->setText(tr("Inspection only reads the network. Choices require server authorization. Switching networks may interrupt existing connections. Each target can use one network at a time."));
 }
