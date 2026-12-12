@@ -159,6 +159,7 @@ int main(int argc,char **argv) {
     QObject::connect(&dismiss,&QTimer::timeout,[&] {
         for (auto *widget:QApplication::topLevelWidgets()) {
             if (auto *message=qobject_cast<PromptDialog *>(widget); message && message->isVisible()) {
+                if (message->text()!=expectedText) std::cerr<<"Unexpected prompt: "<<message->text().toStdString()<<'\n';
                 check(!expectedText.isEmpty() && message->text()==expectedText,"only the expected operation message is shown");
                 shown=true;
                 auto *primary=message->primaryButton();
@@ -180,11 +181,37 @@ int main(int argc,char **argv) {
     auto open=[&] { auto *window=new SettingWindow(nullptr,&access,CredentialAccess::source(settings,ApplicationPaths::clientDataFile("fixture"))); window->show();ready(); return window; };
     settings.setValue("JustConnect/KeepAliveURL","ssh://campus.example.invalid:22");settings.sync();
     QPointer<SettingWindow> window=open();
-    expectedText=QCoreApplication::translate("SettingWindow","Check the server, sign-in method, ports, DNS and probe target. Nothing was saved.");shown=false;
+    expectedText="The traffic probe setting is invalid. Reset the probe to automatic and clear its target? Changes apply only after saving.";shown=false;
     window->findChild<QPushButton *>("saveProfileButton")->click();ready();
     check(shown && window && settings.value("JustConnect/KeepAliveURL")=="ssh://campus.example.invalid:22",
         "hidden advanced settings still pass core validation before any save");
-    window->reject();ready();settings.setValue("JustConnect/KeepAliveURL","https://campus.example.invalid/status");
+    auto *rules=window->findChild<QPlainTextEdit *>("domainDnsRulesEdit");
+    rules->setPlainText("\n \nfirst.test\nother.test 192.0.2.53\nFIRST.test.");
+    confirmAction=true;shown=false;
+    window->findChild<QPushButton *>("saveProfileButton")->click();ready();
+    check(shown && window && settings.value("JustConnect/KeepAliveURL")=="ssh://campus.example.invalid:22",
+        "cancel leaves the error in place and a later reset only changes the draft");
+    expectedText="Check line 5 in Per-domain DNS. Use a unique host name and an optional campus IPv4 DNS address.";
+    window->findChild<QPushButton *>("saveProfileButton")->click();ready();
+    check(window && rules->textCursor().selectedText()=="FIRST.test." && rules->textCursor().blockNumber()==4
+        && rules->toPlainText().contains("other.test 192.0.2.53"),"a duplicate names the actual editor line after leading whitespace");
+    rules->clear();
+    window->findChild<QComboBox *>("routingModeComboBox")->setCurrentIndex(1);
+    window->findChild<QSpinBox *>("localSocksPortSpinBox")->setValue(19443);
+    expectedText="Choose different ports for SOCKS5 and HTTP, or turn off HTTP.";shown=false;
+    window->findChild<QPushButton *>("saveProfileButton")->click();ready();
+    check(shown && window && window->focusWidget()==window->findChild<QSpinBox *>("localHttpPortSpinBox"),
+        "a port conflict puts the keyboard back on the optional HTTP field");
+    window->findChild<QSpinBox *>("localHttpPortSpinBox")->setValue(0);
+    auto *targets=window->findChild<QPlainTextEdit *>("clashTargetsEdit");
+    targets->setPlainText("192.0.2.1:443\ninvalid\n192.0.2.2:22");
+    expectedText="Check line 2 in Additional Clash destinations. Enter one IPv4 address and TCP port per line.";
+    window->findChild<QPushButton *>("saveProfileButton")->click();ready();
+    check(window && targets->textCursor().selectedText()=="invalid","focus the malformed destination without modifying valid lines");
+    window->reject();ready();confirmAction=false;
+    check(settings.value("JustConnect/KeepAliveURL")=="ssh://campus.example.invalid:22" && settings.value(DefaultSettings::SocksPortKey).toInt()==0,
+        "abandoning a repair does not change saved settings");
+    settings.setValue("JustConnect/KeepAliveURL","https://campus.example.invalid/status");
     settings.setValue("JustConnect/KeepAliveMode","off");settings.sync();
     window=open();expectedText.clear();window->findChild<QPushButton *>("saveProfileButton")->click();ready();
     check(settings.value("JustConnect/KeepAliveMode")=="off" && settings.value("JustConnect/KeepAliveURL")=="https://campus.example.invalid/status",
@@ -206,10 +233,25 @@ int main(int argc,char **argv) {
     check(QDir().rmdir(statePath) && QFile::rename(statePath+".backup",statePath),"repair global preference storage");
     check(!SavedConnectionStore().silentStartEnabled(),"failed preference write preserves the previous choice");
     expectedText.clear();window->reject();ready();
-    settings.setValue("JustConnect/SecondaryDNS","not-an-address");settings.sync();window=open();
-    expectedText=QCoreApplication::translate("SettingWindow","Check the server, sign-in method, ports, DNS and probe target. Nothing was saved."); window->findChild<QPushButton *>("saveProfileButton")->click();
+    settings.setValue("JustConnect/SecondaryDNS","not-an-address");
+    settings.setValue("JustConnect/LocalDNSServer","not a resolver");settings.sync();window=open();
+    expectedText="The backup DNS address is invalid. Clear only this address? Changes apply only after saving.";shown=false;
+    window->findChild<QPushButton *>("saveProfileButton")->click();
     check(shown && window->isVisible() && settings.value("JustConnect/SecondaryDNS")=="not-an-address" && !QFileInfo::exists(cache) && store->values.value(ConnectionCredentialVault::legacyCacheKey(settings.value(ConnectionCredentialVault::ScopeSetting).toString()))=="current authentication","core validation rejects bad DNS before persistence or cache changes");
-    window->reject();ready();settings.setValue("JustConnect/SecondaryDNS","");settings.sync();window=open();
+    confirmAction=true;
+    window->findChild<QPlainTextEdit *>("domainDnsRulesEdit")->setPlainText("keep.example.invalid");
+    window->findChild<QPushButton *>("saveProfileButton")->click();ready();
+    check(window && settings.value("JustConnect/SecondaryDNS")=="not-an-address","resetting the backup DNS still requires explicit save");
+    expectedText="The local DNS address is invalid. Clear only this address? Changes apply only after saving.";shown=false;
+    window->findChild<QPushButton *>("saveProfileButton")->click();ready();
+    check(shown && window && settings.value("JustConnect/LocalDNSServer")=="not a resolver","another invalid DNS setting gets its own confirmation");
+    confirmAction=false;expectedText.clear();
+    window->findChild<QPushButton *>("saveProfileButton")->click();ready();
+    check(settings.value("JustConnect/SecondaryDNS").toString().isEmpty() && settings.value("JustConnect/LocalDNSServer").toString().isEmpty()
+        && settings.value(DefaultSettings::DomainDnsRules)=="keep.example.invalid"
+        && settings.value("JustConnect/KeepAliveURL")=="https://campus.example.invalid/status" && settings.value("JustConnect/DNSTTL")==61,
+        "repair preserves valid hidden settings and independent draft changes");
+    window=open();
     window->findChild<QLineEdit *>("serverAddressLineEdit")->setText("changed.example.invalid");
     auto *method=window->findChild<QComboBox *>("authTypeComboBox");method->setCurrentIndex(method->findData("psw"));
     const auto startup=AutoStart::setEnabled(true);

@@ -39,6 +39,7 @@ private:
     void updateBusy();
     void clearDraftCredentials();
     void saveSettings();
+    void explainInvalidSettings(const ConnectionOptions &options);
     void saveDraft(const QVariantMap &changes,const ConnectionOptions &options,bool edited);
     void queryMethods();
     void cancelQuery();

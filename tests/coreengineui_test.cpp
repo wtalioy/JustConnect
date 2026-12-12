@@ -581,6 +581,17 @@ static void platformFailureDetailAppearsInTheErrorDialog() {
         emit engine->finished(signInErrors==2 ? ConnectionError::TIMED_OUT : ConnectionError::CLIENT_FAILED);
     }
     check(signInErrors==3,"all sign-in failures are explained");
+    closeError.disconnect();
+    QObject::connect(&closeError,&QTimer::timeout,[&]{
+        for(auto *widget:QApplication::topLevelWidgets()) if(auto *box=qobject_cast<PromptDialog *>(widget);box && box->isVisible()) {
+            check(box->text().contains("locate the problem") && box->primaryButton()->text()=="Edit connection",
+                "an invalid saved setting offers a way to locate the problem");
+            box->primaryButton()->click();
+        }
+    });
+    check(session.start(local,{}),"start the invalid configuration fixture");
+    emit engine->finished(ConnectionError::INVALID_CONFIGURATION);
+    check(edits==4,"open the editor once without retrying an invalid connection");
 }
 
 static void failedNetworkRecoveryOffersRetryWhileCoreStops() {

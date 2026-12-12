@@ -19,6 +19,8 @@ public:
     QString serverAddress() const;
     int serverPort() const;
     bool isBuiltIn() const;
+    enum class Field { Address, SocksPort, HttpPort, ServerCA, DomainDNS, ClashTargets };
+    int focusError(Field field, int line = 0);
 signals:
     void serverChanged();
 protected:

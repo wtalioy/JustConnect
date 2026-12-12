@@ -498,6 +498,81 @@ void SettingWindow::clearCredentials() {
         credentialSource=CredentialAccess::source(settings,credentialSource.legacyCachePath);
     });
 }
+void SettingWindow::explainInvalidSettings(const ConnectionOptions &options)
+{
+    using Field=ServerSettingsWidget::Field;
+    const auto warn=[this](const QString &message) {
+        PresentationHelpers::showMessage(this,tr("Invalid connection"),message,PromptDialog::Tone::Warning);
+    };
+    // Only on failure, validate each group against the same core parser without credentials.
+    ConnectionOptions probe;
+    probe.endpoint.server=options.endpoint.server;
+    probe.endpoint.port=options.endpoint.port;
+    const auto invalid=[&] { return EmbeddedCoreEngine::validateConfiguration(probe)==ConnectionError::INVALID_CONFIGURATION; };
+    if (invalid()) {
+        serverEditor->focusError(Field::Address);
+        return warn(tr("Enter a server name or IP address without a URL scheme, path or port."));
+    }
+    const auto reset=[this](const QString &message,const QVariantMap &defaults) {
+        if (PresentationHelpers::actionPrompt(this,tr("Invalid saved setting"),message,tr("Reset in draft"),PromptDialog::Tone::Warning))
+            draftValues.insert(defaults);
+    };
+    probe.keepAlive=options.keepAlive;
+    if (invalid())
+        return reset(tr("The traffic probe setting is invalid. Reset the probe to automatic and clear its target? Changes apply only after saving."),
+            {{"JustConnect/KeepAliveMode",KeepAliveOptions{}.mode},{"JustConnect/KeepAliveURL",""}});
+    probe.keepAlive={};
+    probe.dns.secondary=options.dns.secondary;
+    if (invalid())
+        return reset(tr("The backup DNS address is invalid. Clear only this address? Changes apply only after saving."),{{"JustConnect/SecondaryDNS",""}});
+    probe.dns.secondary.clear();
+    probe.dns.localDnsServer=options.dns.localDnsServer;
+    if (invalid())
+        return reset(tr("The local DNS address is invalid. Clear only this address? Changes apply only after saving."),{{"JustConnect/LocalDNSServer",""}});
+    probe.dns={};
+    probe.dns.ttl=options.dns.ttl;
+    if (invalid())
+        return reset(tr("The DNS cache lifetime is invalid. Reset only the lifetime? Changes apply only after saving."),{{"JustConnect/DNSTTL",DnsOptions{}.ttl}});
+    probe.dns={};
+    probe.tls=options.tls;
+    if (invalid()) {
+        serverEditor->focusError(Field::ServerCA);
+        return warn(tr("Enter the server CA in PEM format or leave it empty to use system trust."));
+    }
+    probe.tls={};
+    const auto checkLines=[&](Field field,QString &value,const QString &text,const QString &message) {
+        if (text.isEmpty()) return false;
+        value=text;
+        if (!invalid()) { value.clear(); return false; }
+        // Prefixes catch duplicate names as well as malformed entries.
+        int first=1,last=text.count('\n')+1;
+        while (first<last) {
+            const int mid=first+(last-first)/2;
+            value=text.section('\n',0,mid-1);
+            if (invalid()) last=mid;
+            else first=mid+1;
+        }
+        warn(message.arg(serverEditor->focusError(field,first)));
+        return true;
+    };
+    if (checkLines(Field::DomainDNS,probe.dns.domainDnsRules,options.dns.domainDnsRules,
+        tr("Check line %1 in Per-domain DNS. Use a unique host name and an optional campus IPv4 DNS address."))) return;
+    if (options.routingMode==RoutingMode::LocalProxy) {
+        probe.routingMode=options.routingMode;
+        probe.proxy.socksBind=options.proxy.socksBind;
+        probe.proxy.httpBind=options.proxy.httpBind;
+        if (invalid()) {
+            const bool missing=probe.proxy.socksBind.isEmpty();
+            serverEditor->focusError(missing ? Field::SocksPort : Field::HttpPort);
+            return warn(missing ? tr("Choose a local SOCKS5 port to use Local proxy only.")
+                                : tr("Choose different ports for SOCKS5 and HTTP, or turn off HTTP."));
+        }
+        if (checkLines(Field::ClashTargets,probe.proxy.additionalClashTargets,options.proxy.additionalClashTargets,
+            tr("Check line %1 in Additional Clash destinations. Enter one IPv4 address and TCP port per line."))) return;
+    }
+    warn(tr("Check the sign-in method and the length of your connection settings. Nothing was saved."));
+}
+
 void SettingWindow::saveSettings() {
     if (closed || !profileEditable || saving || querying || savePending) return;
     if (loading) {
@@ -517,18 +592,10 @@ void SettingWindow::saveSettings() {
     if (connectionOptions.endpoint.authType.isEmpty()) {
         PresentationHelpers::showMessage(this,tr("Choose a sign-in method"),tr("Choose a method from the list provided by your server."),PromptDialog::Tone::Warning);return;
     }
-    if (connectionOptions.routingMode==RoutingMode::LocalProxy) {
-        if (connectionOptions.proxy.socksBind.isEmpty()) {
-            PresentationHelpers::showMessage(this,tr("Invalid connection"),tr("Choose a local SOCKS5 port to use Local proxy only."),PromptDialog::Tone::Warning);
-            return;
-        }
-    }
     const auto validation=EmbeddedCoreEngine::validateConfiguration(connectionOptions);
-    if (validation!=ConnectionError::NONE) {
-        const bool unavailable=validation==ConnectionError::CORE_UNAVAILABLE;
-        PresentationHelpers::showMessage(this,unavailable ? tr("Core unavailable") : tr("Invalid connection"),
-            unavailable ? tr("Cannot validate the connection settings. Check the application installation.") : tr("Check the server, sign-in method, ports, DNS and probe target. Nothing was saved."),PromptDialog::Tone::Warning);return;
-    }
+    if (validation==ConnectionError::INVALID_CONFIGURATION) return explainInvalidSettings(connectionOptions);
+    if (validation!=ConnectionError::NONE)
+        return PresentationHelpers::showMessage(this,tr("Core unavailable"),tr("Cannot validate the connection settings. Check the application installation."),PromptDialog::Tone::Warning);
     const auto changes=publicChanges();
     const bool edited=(!ui->passwordLineEdit->text().isEmpty() && ui->passwordLineEdit->text()!=loadedCredentials.password)
         || (!ui->totpSecretLineEdit->text().isEmpty() && ui->totpSecretLineEdit->text()!=loadedCredentials.totpSecret);

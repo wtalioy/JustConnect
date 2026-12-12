@@ -896,10 +896,6 @@ You may need to sign in again. Passwords, TOTP and other accounts are kept.</sou
         <translation>正在保存连接</translation>
     </message>
     <message>
-        <source>The connection settings are invalid or use unsupported legacy options.</source>
-        <translation>连接配置无效，或使用了已停止支持的旧版选项。</translation>
-    </message>
-    <message>
         <source>The current connection settings could not be read. Check the file permissions and contents, then reopen the connection.</source>
         <translation>无法读取当前连接配置。请检查文件权限和内容，再重新打开连接。</translation>
     </message>
@@ -962,6 +958,14 @@ Network recovery is complete. Choose “Local proxy only” in connection settin
     <message>
         <source>The gateway did not accept this sign-in step. Check the selected method and try again. If the official client also fails, contact campus IT.</source>
         <translation>网关未接受本次验证。请核对登录方式后重试。如果官方客户端也无法登录，请联系学校信息部门。</translation>
+    </message>
+    <message>
+        <source>Invalid connection</source>
+        <translation>连接配置无效</translation>
+    </message>
+    <message>
+        <source>Some connection settings are invalid. Open the editor and choose Save to locate the problem.</source>
+        <translation>部分连接配置无效。打开编辑窗口并选择“保存”，即可定位问题。</translation>
     </message>
 </context>
 <context>
@@ -2897,11 +2901,6 @@ Some system settings may have changed. Check them before retrying.</source>
         <translation>核心不可用</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/settingwindow/settingwindow.cpp" line="358"/>
-        <source>Check the server, sign-in method, ports, DNS and probe target. Nothing was saved.</source>
-        <translation>请检查服务器、认证方式、本地端口、DNS 地址及保活目标。配置未保存。</translation>
-    </message>
-    <message>
         <source>Import</source>
         <translation>导入</translation>
     </message>
@@ -2980,6 +2979,54 @@ Some system settings may have changed. Check them before retrying.</source>
     <message>
         <source>Clear</source>
         <translation>清除</translation>
+    </message>
+    <message>
+        <source>Enter a server name or IP address without a URL scheme, path or port.</source>
+        <translation>请输入服务器域名或 IP 地址，无需填写协议、路径或端口。</translation>
+    </message>
+    <message>
+        <source>Invalid saved setting</source>
+        <translation>配置项无效</translation>
+    </message>
+    <message>
+        <source>Reset in draft</source>
+        <translation>仅在草稿中重置</translation>
+    </message>
+    <message>
+        <source>The traffic probe setting is invalid. Reset the probe to automatic and clear its target? Changes apply only after saving.</source>
+        <translation>流量探测配置无效。要恢复为自动探测并清除原目标吗？保存后才会生效。</translation>
+    </message>
+    <message>
+        <source>The backup DNS address is invalid. Clear only this address? Changes apply only after saving.</source>
+        <translation>备用 DNS 地址无效。要仅清除此地址吗？保存后才会生效。</translation>
+    </message>
+    <message>
+        <source>The local DNS address is invalid. Clear only this address? Changes apply only after saving.</source>
+        <translation>本地 DNS 地址无效。要仅清除此地址吗？保存后才会生效。</translation>
+    </message>
+    <message>
+        <source>The DNS cache lifetime is invalid. Reset only the lifetime? Changes apply only after saving.</source>
+        <translation>DNS 缓存有效期无效。要仅重置此项吗？保存后才会生效。</translation>
+    </message>
+    <message>
+        <source>Enter the server CA in PEM format or leave it empty to use system trust.</source>
+        <translation>请填写 PEM 格式的服务器 CA 证书，或留空以使用系统信任的证书。</translation>
+    </message>
+    <message>
+        <source>Check line %1 in Per-domain DNS. Use a unique host name and an optional campus IPv4 DNS address.</source>
+        <translation>请检查“域名专用 DNS”第 %1 行。每个域名仅填写一次，可在其后指定校园 DNS 的 IPv4 地址。</translation>
+    </message>
+    <message>
+        <source>Choose different ports for SOCKS5 and HTTP, or turn off HTTP.</source>
+        <translation>SOCKS5 和 HTTP 不能使用同一端口。请修改端口或关闭 HTTP。</translation>
+    </message>
+    <message>
+        <source>Check line %1 in Additional Clash destinations. Enter one IPv4 address and TCP port per line.</source>
+        <translation>请检查“补充 Clash 目标”第 %1 行。每行填写一个 IPv4 地址和 TCP 端口。</translation>
+    </message>
+    <message>
+        <source>Check the sign-in method and the length of your connection settings. Nothing was saved.</source>
+        <translation>请检查登录方式和所填内容的长度。未保存任何更改。</translation>
     </message>
 </context>
 <context>

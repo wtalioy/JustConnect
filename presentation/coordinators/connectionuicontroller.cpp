@@ -430,8 +430,11 @@ void ConnectionUiController::showConnectionError(ConnectionError error)
         message = tr("The core library is unavailable. Check that the package is complete and its ABI matches.");
         break;
     case ConnectionError::INVALID_CONFIGURATION:
-        message = tr("The connection settings are invalid or use unsupported legacy options.");
-        break;
+        if (PresentationHelpers::actionPrompt(parentWidget,tr("Invalid connection"),
+            tr("Some connection settings are invalid. Open the editor and choose Save to locate the problem."),
+            tr("Edit connection"),PromptDialog::Tone::Warning))
+            emit configurationRequested();
+        return;
     case ConnectionError::OTHER:
         if (const auto source=connectionSession->dnsConflictSource(); !source.isEmpty()) {
             if (PresentationHelpers::actionPrompt(parentWidget,tr("Automatic routing stopped"),

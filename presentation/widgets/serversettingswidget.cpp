@@ -10,6 +10,7 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStyle>
+#include <QTextBlock>
 #include <QVBoxLayout>
 #include "application/defaultsettings.h"
 #include "core/connectionoptions.h"
@@ -202,6 +203,29 @@ void ServerSettingsWidget::load(const QSettings &settings) {
 QString ServerSettingsWidget::serverAddress() const { return address->text().trimmed(); }
 int ServerSettingsWidget::serverPort() const { return port->value(); }
 bool ServerSettingsWidget::isBuiltIn() const { return builtIn; }
+
+int ServerSettingsWidget::focusError(Field field, int line)
+{
+    switch (field) {
+    case Field::Address: address->setFocus(); address->selectAll(); return 0;
+    case Field::SocksPort: socksPort->setFocus(); socksPort->selectAll(); return 0;
+    case Field::HttpPort: httpPort->setFocus(); httpPort->selectAll(); return 0;
+    case Field::ServerCA: caPem->setFocus(); return 0;
+    case Field::DomainDNS:
+    case Field::ClashTargets: break;
+    }
+    auto *editor=field==Field::DomainDNS ? domainDnsRules : clashTargets;
+    editor->setFocus();
+    // settingsValues trims leading blank lines before validation.
+    auto first=editor->document()->begin();
+    while (first.isValid() && first.text().trimmed().isEmpty()) first=first.next();
+    line+=first.blockNumber();
+    QTextCursor cursor(editor->document()->findBlockByNumber(line-1));
+    cursor.movePosition(QTextCursor::EndOfBlock,QTextCursor::KeepAnchor);
+    editor->setTextCursor(cursor);
+    editor->ensureCursorVisible();
+    return line;
+}
 
 QVariantMap ServerSettingsWidget::settingsValues() const {
     return {{"JustConnect/TLSVerify",verify->isChecked()},{"JustConnect/TLSCAPEM",caPem->toPlainText()},
