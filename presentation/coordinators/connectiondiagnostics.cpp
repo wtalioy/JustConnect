@@ -10,12 +10,12 @@ ConnectionDiagnostics::ConnectionDiagnostics(CoreEngine *core, ConnectionSession
                                              NetworkPolicySession *policy, SystemProxySession *proxy, QObject *parent)
     : QObject(parent), connection(connection), policy(policy), proxy(proxy)
 {
+    connect(connection, &ConnectionSession::historyCleared, this, [this] { code.clear(); });
     connect(core, &CoreEngine::sessionStarted, this, [this](const QString &id) {
         generation = id;
         confirmedModel = {};
         exitKnown = false;
         mode.clear();
-        code.clear();
         emit changed();
     });
     connect(core, &CoreEngine::finished, this, [this] {

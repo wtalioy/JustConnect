@@ -211,7 +211,19 @@ try
     emit engine->connectionEstablished();
     check(diagnostics.localEndpoints().httpBind.isEmpty() && !diagnostics.report().contains("HTTP")
         && diagnostics.report().contains("SOCKS5 127.0.0.1:11080"),"disabled HTTP has no URL or usage example");
-    connection.stop();
+    emit engine->observation("renewal","failed",QDateTime::currentDateTimeUtc());
+    emit engine->diagnostic("setup_resources_failed");
+    connection.selectProfile(RoutingMode::Automatic);
+    check(connection.localProxyReady(),"profile selection cannot discard an active session");
+    emit engine->finished(ConnectionError::CLIENT_FAILED);
+    check(diagnostics.report().contains("setup_resources_failed") && connection.state()==ConnectionState::Interrupted,
+        "the last failure remains visible on its own profile");
+    connection.selectProfile(RoutingMode::Automatic);
+    emit engine->diagnostic("setup_restore_failed");
+    report=diagnostics.report();
+    check(connection.state()==ConnectionState::Disconnected && connection.observation("renewal").result.isEmpty()
+        && !report.contains("setup_") && !report.contains("Local proxy only") && !report.contains("11080")
+        && report.contains("System capture: Not active"),"selecting an idle profile clears all previous session evidence");
     std::cout << "PASS: current-generation diagnostic evidence, redaction, failed observation and passive rendering\n";
     return 0;
 }

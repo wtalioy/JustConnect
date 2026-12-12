@@ -55,7 +55,9 @@ ConnectionSession::ConnectionSession(CoreEngine *coreEngine, QObject *parent, Ne
     stableTimer.setSingleShot(true);
     stableTimer.setInterval(60000);
     connect(&stableTimer, &QTimer::timeout, this, [this] { sessionState.connectionStable(); });
-    connect(coreEngine, &CoreEngine::diagnostic, this, &ConnectionSession::diagnostic);
+    connect(coreEngine, &CoreEngine::diagnostic, this, [this](const QString &code) {
+        if (coreActive) emit diagnostic(code);
+    });
     connect(coreEngine, &CoreEngine::observation, this, [this](const QString &stage,const QString &result,const QDateTime &observedAt) {
         // The adapter delivers generation-checked events in ABI order; wall time can move backwards.
         if ((state()!=ConnectionState::Starting && state()!=ConnectionState::Running) || !observedAt.isValid()) return;
@@ -131,9 +133,27 @@ ConnectionSession::ConnectionSession(CoreEngine *coreEngine, QObject *parent, Ne
             return;
         }
         sessionState.beginReconnect();
-        emit stateChanged(sessionState.state());
         startCore();
     });
+}
+
+void ConnectionSession::selectProfile(RoutingMode mode)
+{
+    if (isActive()) return;
+    sessionState = {};
+    attempt = {};
+    currentOptions = {};
+    currentOptions.routingMode = mode;
+    currentPhase = ConnectionPhase::Initializing;
+    clearHistory();
+    emit stateChanged(state());
+}
+
+void ConnectionSession::clearHistory()
+{
+    observations.clear();
+    primaryFailure = {};
+    emit historyCleared();
 }
 
 bool ConnectionSession::start(const ConnectionOptions &connectionOptions, const ReconnectPolicy &policy)
@@ -145,7 +165,6 @@ bool ConnectionSession::start(const ConnectionOptions &connectionOptions, const 
 
     currentOptions = connectionOptions;
     if (!currentOptions.behavior.rememberAuthentication) currentOptions.authenticationCache={};
-    emit stateChanged(sessionState.state());
     startCore();
     return true;
 }
@@ -220,9 +239,10 @@ void ConnectionSession::startCore()
     networkRestore = NetworkRestoreState::Idle;
     networkLost = waitingCoreStop = false;
     currentPhase = networkStopped ? ConnectionPhase::Initializing : ConnectionPhase::NetworkRecovering;
-    observations.clear();
-    primaryFailure={};
+    clearHistory();
     clearAuthentication();
+    emit stateChanged(state());
+    if (state() != ConnectionState::Starting) return;
     emit progressChanged();
     if (!networkStopped) network->prepare(attempt);
     else startEngine();

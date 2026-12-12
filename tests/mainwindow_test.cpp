@@ -1,6 +1,7 @@
 #include <algorithm>
 #include "presentation/browser/signinbrowser.h"
 #include "presentation/presentationhelpers.h"
+#include "presentation/coordinators/connectiondiagnostics.h"
 #include "presentation/main/mainwindow.h"
 #include "presentation/i18n/applicationlanguage.h"
 #include "presentation/dialogs/loginwindow/loginwindow.h"
@@ -288,12 +289,18 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
     const auto homeActions = menu->actions();
     const auto trayActions = trayMenu->actions();
     const auto menuBarActions = menuBarProfiles->actions();
+    auto *diagnostics=window.findChild<ConnectionDiagnostics *>();
+    auto *session=window.findChild<ConnectionSession *>();
     for (int i=0;i<10;++i) for (const auto &name:QStringList{profile,initial}) {
         auto *source=i%2?trayMenu:menu;
         QAction *choice=nullptr;
         for (auto *action:source->actions()) if (action->isCheckable() && action->text()==name) choice=action;
         check(choice,"target profile is present after rebuilding the menu");
         choice->trigger();
+        const auto report=diagnostics->report();
+        check(report.contains("Local proxy only")==(name==profile) && !report.contains("setup_restore_failed")
+            && !report.contains("32081"),"a newly selected profile shows its own mode and no previous error or inactive port");
+        if (name==profile) emit session->diagnostic("setup_restore_failed");
         check(checked(menu)==name && checked(trayMenu)==name && checked(menuBarProfiles)==name,
             "home, tray and native profile selections stay synchronized");
         check(!copyScript->isEnabled(),"script export stays disabled on every disconnected connection");

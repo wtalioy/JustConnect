@@ -43,6 +43,7 @@ public:
     explicit ConnectionSession(CoreEngine *coreEngine, QObject *parent = nullptr, NetworkAccess *network = nullptr);
 
     bool start(const ConnectionOptions &connectionOptions, const ReconnectPolicy &policy);
+    void selectProfile(RoutingMode mode);
     void stop();
     void blockNewConnections();
     void submitResponse(const QJsonObject &response);
@@ -63,6 +64,7 @@ public:
     QString dnsConflictSource() const;
 
 signals:
+    void historyCleared();
     void stateChanged(ConnectionState state);
     void diagnostic(const QString &code);
     void progressChanged();
@@ -74,6 +76,7 @@ signals:
     void finished(ConnectionError error);
 
 private:
+    void clearHistory();
     void startCore();
     void startEngine();
     void stopNetwork();
