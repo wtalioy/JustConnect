@@ -639,13 +639,22 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
             auto *sameServer=dialog->findChild<QCheckBox *>("reuseServerCheckBox");
             check(sameServer && !sameServer->isChecked(),"a new connection starts independent by default");
             if (reuse) {
-                const int width=dialog->width(),checkboxY=sameServer->y();
-                sameServer->click();
-                QCoreApplication::sendPostedEvents(nullptr,QEvent::LayoutRequest);
-                check(dialog->width()==width && qAbs(sameServer->y()-checkboxY)<=1
+                const auto original=dialog->size();
+                const int checkboxY=sameServer->y();
+                const auto toggle=[&] {
+                    sameServer->click();
+                    QCoreApplication::sendPostedEvents(nullptr,QEvent::LayoutRequest);
+                    check(dialog->width()==original.width() && qAbs(sameServer->y()-checkboxY)<=1,
+                        "the reuse checkbox stays in place when its guidance opens or closes");
+                };
+                toggle();
+                check(dialog->height()>original.height()
                     && hint->y()-name->geometry().bottom()-1>=dialog->layout()->spacing()
                     && hint->height()>=hint->heightForWidth(hint->width()),
                     "server reuse guidance expands below the checkbox without squeezing its field hint");
+                toggle();
+                check(qAbs(dialog->height()-original.height())<=1,"collapsing reuse guidance restores the initial height");
+                toggle();
             }
             check(cancel && next && cancel->geometry().right()<next->geometry().left() && next->isDefault(),
                 "add places Cancel to the left of the default action");

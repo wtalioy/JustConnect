@@ -114,6 +114,7 @@ std::optional<QString> requestConnectionName(QWidget *parent,const QString &titl
         QObject::connect(reuse,&QCheckBox::toggled,&dialog,[scope,reuseServer,&dialog](bool checked) {
             *reuseServer=checked;
             scope->setVisible(checked);
+            dialog.layout()->activate();
             dialog.resize(dialog.width(),dialog.heightForWidth(dialog.width()));
         });
     }
