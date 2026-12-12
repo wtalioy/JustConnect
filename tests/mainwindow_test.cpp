@@ -1313,6 +1313,18 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     check(steps.size()==1 && steps.first()->toolTip(1).contains("authentication_started")
         && steps.first()->data(1,Qt::AccessibleDescriptionRole)=="authentication_started",
         "opening the overview immediately renders the latest diagnostics");
+    const QPersistentModelIndex stepIndex=reportView->indexFromItem(steps.first(),1);
+    int stepChanges=0;
+    const auto observeStep=QObject::connect(reportView->model(),&QAbstractItemModel::dataChanged,
+        [&](const QModelIndex &first,const QModelIndex &){ if (first==stepIndex) ++stepChanges; });
+    emit session->diagnostic("manifest_cached");
+    QObject::disconnect(observeStep);
+    check(stepChanges==0 && stepIndex.data(Qt::ToolTipRole)=="Sign-in started · authentication_started",
+        "adding a notice leaves the previous step and its diagnostic code intact");
+    emit session->diagnostic("transport_connected");
+    check(stepIndex.data(Qt::ToolTipRole)=="Tunnel established · transport_connected"
+        && stepIndex.data(Qt::AccessibleDescriptionRole)=="transport_connected",
+        "a changed step updates the visible and accessible descriptions together");
     detailTabs->setCurrentWidget(details->findChild<QWidget *>("logsTab"));
     check(!log->toPlainText().contains("QFont::setPointSize: Point size <= 0"),
         "drawing the home and menus does not pass an invalid point size to Qt");

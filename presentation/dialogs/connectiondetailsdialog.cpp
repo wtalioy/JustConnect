@@ -209,13 +209,12 @@ void ConnectionDetailsDialog::updateDiagnostics()
         rows.insert(summary,QStringList{tr("Clash export"),tr("%1 added · %2 already covered · %3 skipped")
             .arg(included).arg(covered).arg(clashDestinations.size()-included-covered)});
     }
-    if (PresentationHelpers::setTreeRows(ui->diagnosticReport,rows)) {
-        for (int i = 0; i < rows.size(); ++i) {
-            const auto code = fields.value(i).code;
-            auto *item = ui->diagnosticReport->topLevelItem(i);
+    PresentationHelpers::setTreeRows(ui->diagnosticReport,rows);
+    for (int i = 0; i < rows.size(); ++i) {
+        const auto code = i<fields.size() ? fields[i].code : QString();
+        auto *item = ui->diagnosticReport->topLevelItem(i);
+        if (item->data(1,Qt::AccessibleDescriptionRole).toString()!=code)
             item->setData(1,Qt::AccessibleDescriptionRole,code);
-            if (!code.isEmpty()) item->setToolTip(1,item->text(1)+" · "+code);
-        }
     }
     const auto local=diagnostics->usesLocalProxy();
     const auto endpoints=diagnostics->localEndpoints();

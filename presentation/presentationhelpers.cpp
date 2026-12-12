@@ -246,24 +246,33 @@ void PresentationHelpers::UpdateProgressDialog::reject()
 
 bool PresentationHelpers::setTreeRows(QTreeWidget *tree,const QList<QStringList> &rows)
 {
-    bool same=tree->topLevelItemCount()==rows.size();
-    for(int i=0;same && i<rows.size();++i)
-        for(int column=0;same && column<tree->columnCount();++column)
-            same=tree->topLevelItem(i)->text(column)==rows[i].value(column);
-    if(same) return false;
+    class ReportItem final : public QTreeWidgetItem {
+    public:
+        using QTreeWidgetItem::QTreeWidgetItem;
+        QVariant data(int column,int role) const override {
+            if (role!=Qt::ToolTipRole) return QTreeWidgetItem::data(column,role);
+            const auto code=QTreeWidgetItem::data(column,Qt::AccessibleDescriptionRole).toString();
+            return code.isEmpty() ? text(column) : text(column)+" · "+code;
+        }
+    };
     const QSignalBlocker blocker(tree);
-    const bool updates=tree->updatesEnabled();tree->setUpdatesEnabled(false);
-    while(tree->topLevelItemCount()>rows.size()) delete tree->takeTopLevelItem(rows.size());
-    for(int i=0;i<rows.size();++i) {
+    bool changed=tree->topLevelItemCount()!=rows.size();
+    while (tree->topLevelItemCount()>rows.size()) delete tree->takeTopLevelItem(tree->topLevelItemCount()-1);
+    const int columns=tree->columnCount();
+    for (int i=0;i<rows.size();++i) {
         auto *row=tree->topLevelItem(i);
-        if(!row) row=new QTreeWidgetItem(tree);
-        for(int column=0;column<tree->columnCount();++column) {
+        if (!row) {
+            new ReportItem(tree,rows[i]);
+            continue;
+        }
+        for (int column=0;column<columns;++column) {
             const auto text=rows[i].value(column);
-            row->setText(column,text);row->setToolTip(column,text);
+            if (row->text(column)==text) continue;
+            row->setText(column,text);
+            changed=true;
         }
     }
-    tree->setUpdatesEnabled(updates);
-    return true;
+    return changed;
 }
 
 void PresentationHelpers::setButtonStyleFlag(QAbstractButton *button,const char *property,bool enabled)
