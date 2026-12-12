@@ -1336,16 +1336,39 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     editor->reject();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
     if (!report.isEmpty()) check(window.grab().save(QDir(report).filePath("home.png")),"save actual Qt home screenshot");
-    const auto original=window.size();window.resize(320,460);QCoreApplication::processEvents();
+    const auto original=window.size(),minimum=window.minimumSize();
     auto *button=window.findChild<QPushButton *>("connectButton");
     auto *detailsButton=window.findChild<QPushButton *>("detailsButton");
-    const QRect actionRect(button->mapTo(&window,QPoint()),button->size());
-    const QRect detailsRect(detailsButton->mapTo(&window,QPoint()),detailsButton->size());
-    check(window.width()==320 && window.rect().contains(actionRect) && button->height()>=44,"compact home keeps its main action in bounds at 320 logical pixels");
-    check(window.rect().contains(detailsRect) && detailsRect.left()-actionRect.right()==9
-        && actionRect.height()==detailsRect.height() && detailsRect.width()>=detailsButton->sizeHint().width()
-        && qAbs(actionRect.united(detailsRect).center().x()-window.rect().center().x())<=1,
-        "the centered action pair keeps aligned heights and enough space for the full details caption");
+    const auto checkActions=[&] {
+        const QRect actionRect(button->mapTo(&window,QPoint()),button->size());
+        const QRect detailsRect(detailsButton->mapTo(&window,QPoint()),detailsButton->size());
+        check(window.rect().contains(actionRect) && button->height()>=44 && button->width()>=button->sizeHint().width(),
+            "the primary action fits its caption and stays in bounds");
+        check(window.rect().contains(detailsRect) && detailsRect.left()-actionRect.right()==9
+            && actionRect.height()==detailsRect.height() && detailsRect.width()>=detailsButton->sizeHint().width()
+            && qAbs(actionRect.united(detailsRect).center().x()-window.rect().center().x())<=1,
+            "the centered action pair keeps aligned heights and enough space for the full details caption");
+    };
+    checkActions();
+    // Cocoa at 150% scale can initially allocate 267 logical pixels despite the window minimum.
+    window.setMinimumWidth(267);
+    window.resize(267,460);QCoreApplication::processEvents();
+    if (!report.isEmpty()) check(window.grab().save(QDir(report).filePath("home-constrained.png")),"capture constrained actions");
+    check(window.width()==267,"exercise the initial scaled window width");
+    checkActions();
+    for (const auto *language : {"zh_CN","en"}) {
+        check(ApplicationLanguage::instance().savePreferences(language,SavedConnectionStore().closeToTray()),
+            "switch the constrained window language");
+        for (const auto *caption : {"Disconnect","Disconnecting…","Retry recovery","Connect"}) {
+            button->setText(QCoreApplication::translate("ConnectionUiController",caption));
+            QCoreApplication::processEvents();
+            checkActions();
+        }
+    }
+    window.setMinimumSize(minimum);
+    window.resize(320,460);QCoreApplication::processEvents();
+    check(window.width()==320,"compact home keeps its width at 320 logical pixels");
+    checkActions();
     check(detailsButton->text()=="Details" && button->icon().isNull() && detailsButton->icon().isNull()
         && !detailsButton->isFlat() && !button->isFlat() && !detailsButton->toolTip().isEmpty()
         && !detailsButton->accessibleName().isEmpty(),"the home actions use the same text button style with an accessible details label");

@@ -34,7 +34,7 @@ QDialog QPushButton[promptPrimary="true"]:enabled:hover { background: #4458d5; }
 QDialog QPushButton[promptPrimary="true"]:enabled:pressed { background: #394bbd; }
 QDialog QPushButton[promptPrimary]:focus { border-color: #8994a5; }
 QDialog QPushButton[promptPrimary="true"]:focus { border-color: #293a9a; }
-QWidget#connectionActionRow QPushButton { min-height: 44px; }
+QWidget#connectionActionRow QPushButton { min-height: 44px; padding: 0 10px; }
 QPushButton#detailsButton { min-width: 64px; }
 QPushButton:flat { border-color: transparent; background: transparent; color: #616b7c; }
 QPushButton:flat:hover { background: #e4e7ec; }
@@ -120,6 +120,7 @@ QMenu::separator { height: 1px; background: #e3e6eb; margin: 5px 8px; }
 QMenu#textContextMenu { padding: 5px; }
 QMenu#textContextMenu::item { padding: 5px 12px; }
 QMenu#textContextMenu::separator { margin: 3px 6px; }
+QLabel#statusTitleLabel, QLabel#statusHintLabel { padding: 0 16px; }
 QLabel#statusTitleLabel { font-size: 18pt; font-weight: 600; }
 QLabel#aboutAppName { font-size: 18pt; font-weight: 600; }
 QLabel#aboutCredit, QLabel#aboutVersion, QLabel#aboutReleaseDate { color: #616b7c; }
