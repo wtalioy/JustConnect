@@ -25,7 +25,7 @@ std::optional<QStringList> windowsDnsDomains(const QStringList &scopes, const QJ
             return (kind=="exact" && host==value) || (kind=="suffix" && (host==value || host.endsWith('.'+value)))
                 || (kind=="prefix" && host.startsWith(value));
         })) continue;
-        if (std::any_of(result.begin(),result.end(),[&](const auto &scope){return host==scope || host.endsWith('.'+scope);})) continue;
+        if (matchesTunDnsRule(result,host)) continue;
         result.append(QChar(ushort(WindowsDNS::ExactDomainMarker))+host);
         if (result.size()>qsizetype(NetworkDnsDomainLimit)) return {};
     }
@@ -231,6 +231,18 @@ WindowsHelperPreparation prepareWindowsNetworkHelper(const QJsonObject &resource
         {"original_dns",original.configuration.value("original_dns").toArray()}},original.originalSources,original.originalContext};
 }
 
+
+std::optional<bool> hasWindowsDnsRule(const QJsonObject &configuration,const QString &name)
+{
+    const auto domains=configuration["dns_domains"];
+    if (!domains.isArray()) return {};
+    const auto marker=QChar(ushort(WindowsDNS::ExactDomainMarker));
+    for (const auto value : domains.toArray()) {
+        const auto scope=value.toString();
+        if (scope.startsWith(marker) ? scope.sliced(1)==name : dnsScopeCovers(scope,name)) return true;
+    }
+    return false;
+}
 
 std::optional<QJsonObject> completeWindowsOriginalDNS(QJsonObject configuration,const QJsonObject &listeners)
 {

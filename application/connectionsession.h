@@ -7,6 +7,7 @@
 #include <QMap>
 #include <QDateTime>
 #include <QUuid>
+#include <optional>
 #include "application/platformoperationresult.h"
 
 #include "application/coreengine.h"
@@ -25,6 +26,8 @@ public:
     virtual void prepare(const QUuid &attempt) = 0;
     virtual void activate(const QUuid &attempt, const ConnectionOptions &connectionOptions) = 0;
     virtual void stop(const QUuid &attempt) = 0;
+    // Only confirmed, dedicated system DNS rules. An absent rule does not imply how an app resolves a name.
+    virtual std::optional<bool> hasDnsRule(const QString &) const { return {}; }
 signals:
     void prepared(const QUuid &attempt, PlatformOperationResult result);
     void ready(const QUuid &attempt, PlatformOperationResult result);
@@ -67,6 +70,10 @@ public:
     // Detail of the platform failure that produced the primary error, for the error dialog.
     QString platformFailureDetail() const { return primaryFailure.detail; }
     QString dnsConflictSource() const;
+    std::optional<bool> hasDnsRule(const QString &name) const {
+        if (!network || state()!=ConnectionState::Running || usesLocalProxy()) return {};
+        return network->hasDnsRule(name);
+    }
 
 signals:
     void historyCleared();

@@ -3,6 +3,7 @@
 #include "infrastructure/networkhelper/linux/networkhelperpreparation.h"
 #include "infrastructure/networkhelper/linux/networkownership.h"
 #include "application/campuscapture.h"
+#include "infrastructure/dns/dnsdomains.h"
 #include <QCoreApplication>
 #include <QEventLoop>
 #include <QFile>
@@ -373,6 +374,12 @@ static void preparationChecks()
     const auto protectedExact = prepareLinuxNetworkHelper(exactResources, splitProtection, network, plainDns, "10.0.0.3:53", 1400);
     check(protectedExact.result.succeeded() && protectedExact.configuration.dnsDomains == QStringList{"campus.test"}
         && protectedExact.dnsFallbacks.isEmpty(), QStringLiteral("An exact override shadowed a protected DNS scope"));
+    check(matchesTunDnsRule(exact.configuration.dnsDomains, "portal.example.test")
+        && matchesTunDnsRule(exact.configuration.dnsDomains, "inside.campus.test")
+        && !matchesTunDnsRule(exact.configuration.dnsDomains, "notcampus.test")
+        && !matchesTunDnsRule(encrypted.configuration.dnsDomains, "portal.example.test")
+        && !matchesTunDnsRule(protectedExact.configuration.dnsDomains, "portal.example.test"),
+        QStringLiteral("Report only the installed route-only domains, including safe supplemental scopes"));
     auto drifted = resources; drifted["campus_dns"] = QStringLiteral("203.0.113.99");
     const auto updated = updatedLinuxCapturePrefixes(drifted, protection, prepared.configuration, dns);
     check(updated && updated->contains(QStringLiteral("203.0.113.99/32")) && *updated != prepared.configuration.capturePrefixes,

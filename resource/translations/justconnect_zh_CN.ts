@@ -857,6 +857,26 @@ This connection remains usable. You may need to sign in again later.</source>
         <source>Campus selected for this destination</source>
         <translation>已为此目标选择校园网</translation>
     </message>
+    <message>
+        <source>The domain rule applies when JustConnect receives the hostname</source>
+        <translation>应用将主机名交给 JustConnect 时才会使用该域名规则</translation>
+    </message>
+    <message>
+        <source>Unchanged in local proxy mode</source>
+        <translation>本地代理模式未改动系统 DNS</translation>
+    </message>
+    <message>
+        <source>A JustConnect rule covers this name</source>
+        <translation>JustConnect 已为此域名应用系统规则</translation>
+    </message>
+    <message>
+        <source>No dedicated JustConnect rule for this name</source>
+        <translation>JustConnect 未为此域名设置专用系统规则</translation>
+    </message>
+    <message>
+        <source>System DNS</source>
+        <translation>系统 DNS</translation>
+    </message>
 </context>
 <context>
     <name>ConnectionUiController</name>

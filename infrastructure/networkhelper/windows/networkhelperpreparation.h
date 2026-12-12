@@ -13,6 +13,7 @@ struct WindowsHelperPreparation {
 };
 WindowsHelperPreparation prepareWindowsNetworkHelper(const QJsonObject &resources,const QJsonObject &protection,
     const QJsonObject &network,const QJsonObject &dns,const QString &localDNS,int mtu);
+std::optional<bool> hasWindowsDnsRule(const QJsonObject &configuration,const QString &name);
 std::optional<QJsonObject> completeWindowsOriginalDNS(QJsonObject configuration,const QJsonObject &listeners);
 bool windowsOriginalDnsSourcesMatch(const QJsonArray &sources,const QJsonObject &context,
     const QJsonObject &network,const QJsonObject &dns);

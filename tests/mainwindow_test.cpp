@@ -228,6 +228,10 @@ static void accessPath(MainWindow &window,ApplicationLogger &logger,ApplicationL
     options.routingMode=RoutingMode::LocalProxy;
     check(session.start(options,{}),"start the isolated rule viewer");
     emit core->connectionEstablished();
+    host->setText("https://portal.example.edu/account?private=1");
+    button->click();
+    check(!core->query && details.findChild<QLabel *>("routeMessage")->text().contains("just the hostname"),
+        "reject URLs before handing a possible path or query string to the engine");
     host->setText(" portal.example.edu ");
     const auto summary=diagnostics.report();
     check(!core->query && button->isEnabled() && !button->icon().isNull() && !button->text().isEmpty()
@@ -250,14 +254,15 @@ static void accessPath(MainWindow &window,ApplicationLogger &logger,ApplicationL
     for (bool chinese:{false,true}) {
         if (chinese) qApp->installTranslator(&translator);
         QCoreApplication::processEvents();
-        check(results->isVisible() && results->topLevelItemCount()==5 && results->topLevelItem(0)->text(0)==
+        check(results->isVisible() && results->topLevelItemCount()==6 && results->topLevelItem(0)->text(0)==
             (chinese?QString::fromUtf8("预计路径"):QString("Expected path")) &&
-            results->topLevelItem(4)->text(1).contains("Firefox") && host->text().trimmed()=="portal.example.edu" &&
+            results->topLevelItem(3)->text(1).contains(chinese?QString::fromUtf8("未改动"):QString("Unchanged")) &&
+            results->topLevelItem(5)->text(1).contains("Firefox") && host->text().trimmed()=="portal.example.edu" &&
             port->value()==8443 && button->isEnabled() && !diagnostics.report().contains("portal.example.edu"),
             "switching language preserves the target and result without adding them to diagnostics");
         if (!report.isEmpty()) check(details.grab().save(QDir(report).filePath(chinese?"access-path-zh.png":"access-path.png")),
             "capture translated rule viewer");
-        const auto *help=results->topLevelItem(4);
+        const auto *help=results->topLevelItem(5);
         check(results->fontMetrics().horizontalAdvance(help->text(1))<results->columnWidth(1)
             || results->visualItemRect(help).height()>results->visualItemRect(results->topLevelItem(0)).height(),
             "long application guidance wraps instead of losing the last line");

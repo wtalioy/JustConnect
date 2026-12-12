@@ -3,6 +3,7 @@
 #include "infrastructure/networkhelper/linux/networkhelperavailability.h"
 #include "infrastructure/networkhelper/linux/networkownership.h"
 #include "application/campuscapture.h"
+#include "infrastructure/dns/dnsdomains.h"
 #include "infrastructure/dns/dnsroutepublisher.h"
 #include "infrastructure/routing/originalexit.h"
 #include <QDir>
@@ -15,6 +16,14 @@ using Result = PlatformOperationResult;
 using Status = Result::Status;
 using HelperState = LinuxNetworkHelperClient::State;
 using Operation = LinuxNetworkHelperClient::Operation;
+
+std::optional<bool> LinuxNetworkAccess::hasDnsRule(const QString &name) const
+{
+    if (stage != Stage::Ready || helper.state() != HelperState::Active) return {};
+    const auto owned = helper.ownedConfiguration();
+    if (!owned) return {};
+    return matchesTunDnsRule(owned->dnsDomains, name);
+}
 
 LinuxNetworkAccess::LinuxNetworkAccess(CoreEngine *core, NetworkPolicySession *policy, QObject *parent)
     : NetworkAccess(parent), core(core), policy(policy)

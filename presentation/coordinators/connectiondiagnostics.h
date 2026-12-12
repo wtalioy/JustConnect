@@ -45,5 +45,6 @@ class ConnectionDiagnostics final : public QObject
     QJsonObject route;
     quint64 routeRequest = 0;
     std::optional<CoreEngine::RequestStatus> routeStatus;
+    std::optional<bool> systemDnsRule;
     bool exitKnown = false, clashActive = false, tun = false;
 };

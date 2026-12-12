@@ -16,6 +16,10 @@ public:
     void prepare(const QUuid &attempt) override;
     void activate(const QUuid &attempt, const ConnectionOptions &connectionOptions) override;
     void stop(const QUuid &attempt) override;
+    std::optional<bool> hasDnsRule(const QString &name) const override {
+        if (stage!=Stage::Ready || !nativeEngaged) return {};
+        return native->hasDnsRule(name);
+    }
     void systemProxyChanged();
 signals:
     void proxyObservationRequired(bool enabled);

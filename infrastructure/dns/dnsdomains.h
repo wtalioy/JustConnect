@@ -4,6 +4,18 @@
 #include <QStringList>
 #include <QStringView>
 
+inline bool dnsScopeCovers(const QString &scope, const QString &name)
+{
+    return name == scope || name.endsWith('.' + scope);
+}
+
+inline bool matchesTunDnsRule(const QStringList &domains, const QString &name)
+{
+    for (const auto &scope : domains)
+        if (dnsScopeCovers(scope, name)) return true;
+    return false;
+}
+
 inline bool canonicalDnsDomain(const QString &name)
 {
     if (name.isEmpty() || name.size() > 253) return false;

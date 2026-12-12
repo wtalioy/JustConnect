@@ -246,6 +246,9 @@ int main(int argc,char **argv)
             changingNetwork = false;
         }
         originalView();
+        if (!originalDNS)
+            check(session.hasDnsRule("campus.test")==true && session.hasDnsRule("notcampus.test")==false,
+                "confirmed macOS supplemental domains retain DNS label boundaries");
         if(originalDNS){
             until([&]{return !policy.isBusy();});
             check(policy.setCampusName("campus.test",true),"Select the exact campus name within its original native namespace");

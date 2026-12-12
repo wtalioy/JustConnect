@@ -1,5 +1,6 @@
 #include "infrastructure/networkhelper/linux/networkhelperpreparation.h"
 #include "application/campuscapture.h"
+#include "infrastructure/dns/dnsdomains.h"
 #include <QHostAddress>
 #include <QNetworkInterface>
 #include <algorithm>
@@ -104,16 +105,15 @@ std::optional<LinuxDnsCapture> linuxDnsCapture(const QJsonObject &resources, con
 
     const auto links = dns["resolved"].toObject()["links"].toArray();
     const auto protectedNames = policy["protected_names"].toArray();
-    const auto covers = [](const QString &scope, const QString &host) { return host == scope || host.endsWith('.' + scope); };
     for (const auto &host : *exact) {
-        if (std::any_of(capture.domains.begin(), capture.domains.end(), [&](const auto &scope) { return covers(scope, host); })) continue;
+        if (matchesTunDnsRule(capture.domains, host)) continue;
         // A resolved route-only domain also catches descendants, so keep native split DNS in place.
-        if (covers("local", host) || covers("in-addr.arpa", host) || covers("ip6.arpa", host)) continue;
+        if (dnsScopeCovers("local", host) || dnsScopeCovers("in-addr.arpa", host) || dnsScopeCovers("ip6.arpa", host)) continue;
         if (std::any_of(protectedNames.begin(), protectedNames.end(), [&](const auto &entry) {
             const auto rule = entry.toObject();
             const auto kind = rule["kind"].toString(), scope = rule["value"].toString();
-            return kind == "prefix" || ((kind == "exact" || kind == "suffix") && covers(host, scope))
-                || (kind == "suffix" && covers(scope, host));
+            return kind == "prefix" || ((kind == "exact" || kind == "suffix") && dnsScopeCovers(host, scope))
+                || (kind == "suffix" && dnsScopeCovers(scope, host));
         })) continue;
         const QJsonObject rule{{"kind", "suffix"}, {"value", host}};
         const auto servers = resolvedEndpoints(links, rule, true);

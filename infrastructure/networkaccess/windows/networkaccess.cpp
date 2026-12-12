@@ -16,6 +16,12 @@ using HelperState=WindowsNetworkHelperClient::State;
 using Operation=WindowsNetworkHelperClient::Operation;
 Q_LOGGING_CATEGORY(windowsNetworkAccessLog,"justconnect.networkaccess.windows",QtWarningMsg)
 
+std::optional<bool> WindowsNetworkAccess::hasDnsRule(const QString &name) const
+{
+    if (stage!=Stage::Ready || helper.state()!=HelperState::Active) return {};
+    return hasWindowsDnsRule(helper.ownedConfiguration(),name);
+}
+
 WindowsNetworkAccess::WindowsNetworkAccess(CoreEngine *core,NetworkPolicySession *policy,QObject *parent,
     WindowsNetworkHelperClient::AuthorizationProvider authorization,NetworkPolicySession::DnsReader readDns)
     :NetworkAccess(parent),core(core),policy(policy),helper(nullptr,std::move(authorization)),

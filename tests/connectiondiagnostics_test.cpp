@@ -31,6 +31,9 @@ class Engine final : public CoreEngine
     {
         emit responseAccepted();
     }
+    void describeRoute(const QString &id, quint64 query, const QString &, const QString &, quint16) override {
+        emit routeDescribed(id,query,{{"grant","unknown"},{"dns","override"},{"protection","none"}},RequestStatus::Success);
+    }
     void readSnapshot(Snapshot kind, const QString &id) override
     {
         ++reads;
@@ -61,6 +64,7 @@ class Network final : public NetworkAccess
 {
   public:
     PlatformOperationResult activation;
+    std::optional<bool> hasDnsRule(const QString &name) const override { return name=="portal.example.edu"; }
     void prepare(const QUuid &id) override
     {
         emit prepared(id, {});
@@ -126,6 +130,14 @@ try
     check(visible.join('\n').contains("campus 192.0.2.53") && visible.join('\n').replace("192.0.2.53","Configured")==report,
         "only the local view contains the actual campus DNS server");
     const auto confirmedFields=diagnostics.fields();
+    diagnostics.describeRoute("Portal.Example.EDU.", "tcp", 443);
+    check(diagnostics.routeFields().at(3).value.contains("covers this name"),
+          "use the canonical destination name to match confirmed system DNS");
+    diagnostics.describeRoute("unpublished.example.edu", "tcp", 443);
+    const auto rule=diagnostics.routeFields();
+    check(rule.at(0).value.contains("receives the hostname") && rule.at(2).value.contains("custom DNS")
+        && rule.at(3).value.contains("No dedicated") && diagnostics.report()==report,
+        "a configured resolver is not evidence of a system rule and is omitted from sharing");
     check(policy.refresh() && policy.status()==CoreEngine::RequestStatus::Pending && policy.model().isEmpty()
         && diagnostics.fields()==confirmedFields,
         "an in-flight read retains confirmed display rows without publishing an incomplete policy model");
@@ -177,6 +189,8 @@ try
     check(engine->reads == reads, "rendering diagnostics must not create network reads or polling");
     connection.stop();
     report = diagnostics.report();
+    check(diagnostics.routeFields().isEmpty() && !connection.hasDnsRule("portal.example.edu"),
+        "a disconnected profile cannot report old DNS ownership");
     check(report.contains("System capture: Not active") && !report.contains("HTTP 18080"),
           "disconnect clears stale entry and policy evidence");
     network->activation={PlatformOperationResult::Status::Unsupported, "internal.campus.test", false, false,

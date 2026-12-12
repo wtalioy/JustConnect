@@ -197,6 +197,13 @@ static void captureTargets()
         && exact.configuration["capture_prefixes"]==prepared.configuration["capture_prefixes"]
         && updatedWindowsCapturePrefixes(named,namePolicy,exact.configuration,exact.originalSources).has_value(),
         "An exact DNS rule must preserve protected names and must not add IP routes");
+    check(hasWindowsDnsRule(exact.configuration,"service.custom.test")==true
+        && hasWindowsDnsRule(exact.configuration,"child.service.custom.test")==false
+        && hasWindowsDnsRule(exact.configuration,"peer.mesh.test")==false
+        && hasWindowsDnsRule(exact.configuration,"inside.campus.test")==true
+        && hasWindowsDnsRule(exact.configuration,"notcampus.test")==false
+        && !hasWindowsDnsRule({},"campus.test").has_value(),
+        "Windows DNS evidence separates exact rules, suffixes, protected omissions and unknown ownership");
     for(const auto &field:{"address","peer"}){
         const QHostAddress address(prepared.configuration[field].toString());
         check(!address.isInSubnet(QHostAddress::parseSubnet("10.0.0.0/8"))

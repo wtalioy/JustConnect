@@ -1,6 +1,7 @@
 #include "connectiondiagnostics.h"
 #include "application/connectionsession.h"
 #include "application/networkpolicysession.h"
+#include "application/networkprotection.h"
 #include "application/systemproxysession.h"
 #include "application/applicationconstants.h"
 #include <QCoreApplication>
@@ -177,6 +178,7 @@ void ConnectionDiagnostics::clearRoute()
 {
     if (!routeStatus) return;
     routeStatus.reset();
+    systemDnsRule.reset();
     route = {};
     emit changed();
 }
@@ -185,11 +187,18 @@ void ConnectionDiagnostics::describeRoute(const QString &host, const QString &pr
 {
     if (!routeAvailable() || routePending()) return;
     route = {};
+    const auto target = host.trimmed();
+    const auto name = canonicalProtectionName(target);
+    if (!name && QHostAddress(target).isNull()) {
+        routeStatus = CoreEngine::RequestStatus::Invalid;
+        emit changed();
+        return;
+    }
+    systemDnsRule = name ? connection->hasDnsRule(*name) : std::nullopt;
     routeStatus = CoreEngine::RequestStatus::Pending;
     const auto request = ++routeRequest;
     emit changed();
-    const auto name = host.trimmed();
-    engine->describeRoute(generation, request, name.contains(':') ? name : QString::fromLatin1(QUrl::toAce(name)), protocol, port);
+    engine->describeRoute(generation, request, name.value_or(target), protocol, port);
 }
 
 QString ConnectionDiagnostics::routeMessage() const
@@ -235,6 +244,8 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::routeFields() const
     if (protection=="original") path=tr("Original network protected");
     else if (protection=="sign_in") path=tr("Sign-in address on the original network");
     else if (grant=="ipv6" || grant=="none") path=tr("No campus route for this address");
+    else if (systemDnsRule==false && (dns=="override" || dns=="gateway_rule"))
+        path=tr("The domain rule applies when JustConnect receives the hostname");
     else if (grant=="domain" || grant=="binding" || grant=="ip") {
         if (dns=="unavailable" && record.isEmpty()) path=tr("A DNS answer is still needed");
         else if (localProxyActive()) path=tr("Campus via the local proxy if the app uses it");
@@ -243,6 +254,14 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::routeFields() const
     else path=tr("Insufficient evidence for a campus route");
 
     QList<Field> rows{{tr("Expected path"),path,{}},{tr("Gateway grant"),access,{}},{tr("DNS source"),source,{}}};
+    if (dns!="literal") {
+        QString system;
+        if (localProxyActive()) system=tr("Unchanged in local proxy mode");
+        else if (systemDnsRule==true) system=tr("A JustConnect rule covers this name");
+        else if (systemDnsRule==false) system=tr("No dedicated JustConnect rule for this name");
+        else system=tr("Unconfirmed");
+        rows.append({tr("System DNS"),system,{}});
+    }
     if (protection=="campus") rows.append({tr("Network protection"),tr("Campus selected for this destination"),{}});
     if (dns!="literal" && dns!="original") {
         QString evidence;

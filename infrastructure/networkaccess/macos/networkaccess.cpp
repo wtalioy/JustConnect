@@ -2,6 +2,7 @@
 #include "infrastructure/networkhelper/macos/networkownership.h"
 #include "infrastructure/routing/macos/tunroutes.h"
 #include "application/campuscapture.h"
+#include "infrastructure/dns/dnsdomains.h"
 #include "infrastructure/dns/dnsroutepublisher.h"
 #include <QDir>
 #include <QFileInfo>
@@ -13,6 +14,14 @@ using Result = PlatformOperationResult;
 using Status = Result::Status;
 using HelperState = MacNetworkHelperClient::State;
 using Operation = MacNetworkHelperClient::Operation;
+
+std::optional<bool> MacNetworkAccess::hasDnsRule(const QString &name) const
+{
+    if (stage != Stage::Ready || helper.state() != HelperState::Active) return {};
+    const auto owned = helper.ownedConfiguration();
+    if (!owned) return {};
+    return matchesTunDnsRule(owned->dnsDomains, name);
+}
 
 MacNetworkAccess::MacNetworkAccess(CoreEngine *core,NetworkPolicySession *policy,QObject *parent,
     MacNetworkHelperClient::AuthorizationProvider authorization)
