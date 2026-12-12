@@ -26,7 +26,7 @@ Set the install prefix to `/usr` so the compiled-in helper path matches the Debi
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON
 cmake --build build --parallel 3
-xvfb-run -a ctest --test-dir build --output-on-failure
+xvfb-run -a -s "-screen 0 1920x1440x24" ctest --test-dir build --output-on-failure
 ```
 
 Run `./build/JustConnect` to try **Local proxy only**. The package in the next step installs the network helper and polkit policy for **Automatic routing**. See the [Linux runtime requirements](../README.md#linux-requirements).
