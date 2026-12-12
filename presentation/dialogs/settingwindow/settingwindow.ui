@@ -145,9 +145,6 @@
             <property name="bottomMargin">
              <number>0</number>
             </property>
-            <property name="horizontalSpacing">
-             <number>12</number>
-            </property>
             <property name="labelAlignment">
              <set>Qt::AlignLeft|Qt::AlignVCenter</set>
             </property>
@@ -258,9 +255,6 @@
             <property name="verticalSpacing">
              <number>8</number>
             </property>
-            <property name="horizontalSpacing">
-             <number>12</number>
-            </property>
             <property name="labelAlignment">
              <set>Qt::AlignLeft|Qt::AlignVCenter</set>
             </property>
@@ -333,9 +327,6 @@
           </property>
           <property name="bottomMargin">
            <number>0</number>
-          </property>
-          <property name="horizontalSpacing">
-           <number>12</number>
           </property>
           <property name="labelAlignment">
            <set>Qt::AlignLeft|Qt::AlignVCenter</set>

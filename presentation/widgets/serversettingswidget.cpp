@@ -51,7 +51,6 @@ ServerSettingsWidget::ServerSettingsWidget(QFormLayout *endpointForm, QWidget *p
     form->setRowWrapPolicy(QFormLayout::WrapLongRows);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     form->setContentsMargins(0,0,0,0);
-    form->setHorizontalSpacing(12);
     form->setVerticalSpacing(8);
     form->setLabelAlignment(Qt::AlignLeft|Qt::AlignVCenter);
     const auto labelFor=[](QWidget *field) {

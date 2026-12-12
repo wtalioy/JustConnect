@@ -82,6 +82,7 @@ void setButtonIcon(QAbstractButton *button,const QString &path);
 std::function<void(const QString &)> copyWithFeedback(QAbstractButton *button);
 void setButtonStyleFlag(QAbstractButton *button,const char *property,bool enabled);
 void setSubmitText(QDialogButtonBox *buttons,const QString &text);
+void alignFormLabels(QWidget *page);
 bool setTreeRows(QTreeWidget *tree,const QList<QStringList> &rows);
 }
 

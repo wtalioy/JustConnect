@@ -10,6 +10,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QEvent>
+#include <QFormLayout>
 #include <QLabel>
 #include <QLocale>
 #include <QProgressBar>
@@ -32,6 +33,27 @@
 #include <QTreeWidget>
 #include <QSignalBlocker>
 #include <utility>
+
+void PresentationHelpers::alignFormLabels(QWidget *page)
+{
+    QList<QWidget *> labels;
+    int width=0;
+    for (auto *form:page->findChildren<QFormLayout *>()) {
+        // WrapLongRows counts the label width but omits horizontal form spacing.
+        form->setHorizontalSpacing(0);
+        for (int row=0;row<form->rowCount();++row) {
+            auto *item=form->itemAt(row,QFormLayout::LabelRole);
+            if (!item || !item->widget()) continue;
+            auto *label=item->widget();
+            label->setContentsMargins(0,0,12,0);
+            label->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Expanding);
+            label->setMinimumWidth(0);
+            width=qMax(width,label->sizeHint().width());
+            labels.append(label);
+        }
+    }
+    for (auto *label:labels) label->setMinimumWidth(width);
+}
 
 void PresentationHelpers::blendWindowTitleBar(QWidget &window)
 {
