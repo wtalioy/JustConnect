@@ -77,6 +77,7 @@ static void exerciseSettings(QApplication &app,const QTemporaryDir &directory) {
     settings.setValue("Credential/Username","fixture-user");
     settings.setValue("Credential/Password",QString::fromLatin1(QByteArray("fixture-password").toBase64()));
     settings.setValue("JustConnect/ServerAddress","vpn.example.invalid");
+    settings.setValue("JustConnect/ServerPort",65535);
     settings.setValue("JustConnect/AuthID","persisted-id"); settings.setValue("JustConnect/AuthSubType","password");
     settings.setValue(DefaultSettings::SignInMethodName,"Campus password");
     settings.setValue("Credential/OtherAccount/Ticket","retained-ticket");
@@ -151,8 +152,10 @@ static void exerciseSettings(QApplication &app,const QTemporaryDir &directory) {
           && reset->mapTo(initial,reset->rect().topRight()).x()+12<footer->x(),
           "a wide footer keeps file operations and the separated save group on one row");
       initial->resize(460,480);app.processEvents();
+      const auto *digits=port->findChild<QLineEdit *>();
       check(scroll->horizontalScrollBar()->maximum()==0 && address->width()>=address->sizeHint().width()
-          && address->y()==port->y() && port->findChild<QLineEdit *>()->width()>=port->fontMetrics().horizontalAdvance("65535"),
+          && address->y()==port->y() && port->value()==65535
+          && digits->rect().marginsRemoved(digits->textMargins()).width()>=digits->fontMetrics().horizontalAdvance(port->text())+4,
           "a narrow editor keeps the address and all five port digits usable without horizontal scrolling");
       QStyleOptionComboBox option;option.initFrom(method);
       const auto content=method->style()->subControlRect(QStyle::CC_ComboBox,&option,QStyle::SC_ComboBoxEditField,method);

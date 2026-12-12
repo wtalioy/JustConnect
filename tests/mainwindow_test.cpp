@@ -221,7 +221,7 @@ static void accessPath(MainWindow &window,ApplicationLogger &logger,ApplicationL
         void stop() override { emit finished(ConnectionError::NONE); }
         void respond(const QJsonObject &) override {}
         void describeRoute(const QString &id,quint64 request,const QString &host,const QString &protocol,quint16 port) override {
-            check(id=="71" && host=="portal.example.edu" && protocol=="tcp" && (port==443 || port==8443),
+            check(id=="71" && host=="portal.example.edu" && protocol=="tcp" && (port==443 || port==65535),
                 "look up only the requested target in the active session");
             query=request;
         }
@@ -268,7 +268,10 @@ static void accessPath(MainWindow &window,ApplicationLogger &logger,ApplicationL
     QApplication::sendEvent(host,&enter);
     const auto previous=core->query;
     check(previous && !button->isEnabled(),"Enter checks once and blocks duplicate submissions");
-    port->setValue(8443);
+    port->setValue(65535);
+    const auto *digits=port->findChild<QLineEdit *>();
+    check(digits->rect().marginsRemoved(digits->textMargins()).width()>=digits->fontMetrics().horizontalAdvance(port->text())+4,
+        "the route editor shows all five port digits next to the step buttons");
     button->click();
     const QJsonObject match{{"grant","domain"},{"dns","gateway_rule"},{"record","cache"},{"protection","none"}};
     emit core->routeDescribed("71",previous,match,CoreEngine::RequestStatus::Success);
@@ -288,7 +291,7 @@ static void accessPath(MainWindow &window,ApplicationLogger &logger,ApplicationL
             (chinese?QString::fromUtf8("预计路径"):QString("Expected path")) &&
             results->topLevelItem(3)->text(1).contains(chinese?QString::fromUtf8("未改动"):QString("Unchanged")) &&
             results->topLevelItem(5)->text(1).contains("Firefox") && host->text().trimmed()=="portal.example.edu" &&
-            port->value()==8443 && button->isEnabled() && !diagnostics.report().contains("portal.example.edu"),
+            port->value()==65535 && button->isEnabled() && !diagnostics.report().contains("portal.example.edu"),
             "switching language preserves the target and result without adding them to diagnostics");
         if (!report.isEmpty()) check(details.grab().save(QDir(report).filePath(chinese?"access-path-zh.png":"access-path.png")),
             "capture translated rule viewer");
