@@ -147,8 +147,9 @@ func TestNativeNamespaceIgnoresCampusRecordsCacheAndDNSFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	clear(r.dnsCache)
-	ctx, ip, err = r.Resolve(t.Context(), "host.mesh.test")
-	if err != nil || !ip.Equal(net.IPv4(198, 51, 100, 1)) || ctx.Value(ContextKeyDomainResource) == nil || original.Load() != queries {
+	ctx, ip, err = r.Resolve(t.Context(), " HOST.MESH.TEST. ")
+	if err != nil || !ip.Equal(net.IPv4(198, 51, 100, 1)) || ctx.Value(ContextKeyDomainResource) == nil ||
+		ctx.Value(ContextKeyResolveHost) != "host.mesh.test" || original.Load() != queries {
 		t.Fatal("exact campus choice did not use authorized campus resolution", ip, err)
 	}
 	p, _ = policy.NewProtectionPolicy(nil, nil, []policy.NameRule{{Kind: "suffix", Value: "mesh.test"}}, nil)

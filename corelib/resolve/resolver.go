@@ -126,18 +126,18 @@ func (r *Resolver) ResolveCampus(ctx context.Context, host string, allowDNS bool
 	return r.resolve(ctx, host, true, allowDNS)
 }
 
-func (r *Resolver) resolve(ctx context.Context, host string, campusOnly, allowDNS bool) (resCtx context.Context, resIP net.IP, resErr error) {
+func (r *Resolver) resolve(ctx context.Context, requestedHost string, campusOnly, allowDNS bool) (resCtx context.Context, resIP net.IP, resErr error) {
 	if err := ctx.Err(); err != nil {
 		return ctx, nil, err
 	}
 	if r.resolutionClosed.Load() {
 		return ctx, nil, net.ErrClosed
 	}
-	nativeHost := host
-	host = normalizeHostname(host)
+	host := normalizeHostname(requestedHost)
+	resolvedHost := host
 	defer func() {
 		if resErr == nil {
-			resCtx = context.WithValue(resCtx, ContextKeyResolveHost, host)
+			resCtx = context.WithValue(resCtx, ContextKeyResolveHost, resolvedHost)
 		}
 	}()
 	if r.ProtectionPolicy != nil {
@@ -149,9 +149,10 @@ func (r *Resolver) resolve(ctx context.Context, host string, campusOnly, allowDN
 					if campusOnly {
 						return ctx, nil, policy.ErrProtectedTarget
 					}
-					host = strings.TrimSpace(nativeHost)
-					ip, err := r.resolveCoordinated(ctx, "original:"+host, func(ctx context.Context) (net.IP, error) {
-						ips, err := net.DefaultResolver.LookupIP(ctx, "ip", host)
+					nativeHost := strings.TrimSpace(requestedHost)
+					resolvedHost = nativeHost
+					ip, err := r.resolveCoordinated(ctx, "original:"+nativeHost, func(ctx context.Context) (net.IP, error) {
+						ips, err := net.DefaultResolver.LookupIP(ctx, "ip", nativeHost)
 						if err != nil {
 							return nil, err
 						}
@@ -187,7 +188,6 @@ func (r *Resolver) resolve(ctx context.Context, host string, campusOnly, allowDN
 	}
 
 	if cachedIP, found := r.getDNSCache(host, campusOnly); found {
-
 		return ctx, cachedIP, nil
 	}
 
