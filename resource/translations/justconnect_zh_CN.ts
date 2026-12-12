@@ -1601,6 +1601,18 @@ The account stays linked. To use another account, add a connection.</source>
         <translation>需要重新认证</translation>
     </message>
     <message>
+        <source>Select Connect to start a new session.</source>
+        <translation>点击“连接”开始新会话。</translation>
+    </message>
+    <message>
+        <source>Sign-in failed</source>
+        <translation>登录失败</translation>
+    </message>
+    <message>
+        <source>Check the sign-in method and try again.</source>
+        <translation>请核对登录方式后重试。</translation>
+    </message>
+    <message>
         <location filename="../../presentation/main/mainwindow.cpp" line="434"/>
         <location filename="../../presentation/main/mainwindow.cpp" line="445"/>
         <source>Tunnel ready</source>

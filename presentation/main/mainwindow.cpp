@@ -615,14 +615,20 @@ void MainWindow::updateConnectionState(ConnectionState state)
         if (!connectionSession->dnsConflictSource().isEmpty()) {
             title=tr("Automatic routing stopped");
             detail=tr("Signed in, then stopped due to a DNS conflict. Network recovery is complete.");
+        } else if (phase==ConnectionPhase::ReauthenticationRequired) {
+            title=tr("Sign in again");
+            detail=tr("Select Connect to start a new session.");
+        } else if (connectionSession->signInRejected()) {
+            title=tr("Sign-in failed");
+            detail=tr("Check the sign-in method and try again.");
         } else if (connectionSession->signInUnconfirmed()) {
             title=tr("Sign-in incomplete");
             detail=tr("See Details for the last sign-in step.");
-        } else if(phase==ConnectionPhase::NetworkRestoring){
+        } else if (phase==ConnectionPhase::NetworkRestoring) {
             title=tr("Disconnected");
             detail=tr("Network recovery is confirmed. See Details for the earlier error.");
-        }else{
-            title = phase==ConnectionPhase::ReauthenticationRequired ? tr("Sign in again") : tr("Connection failed");
+        } else {
+            title = tr("Connection failed");
             detail = tr("Check your network and account settings. See Details for the log.");
         }
         break;

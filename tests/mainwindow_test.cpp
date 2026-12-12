@@ -351,7 +351,20 @@ static void localProxyDetails(MainWindow &window,bool enableHttp) {
     check(session->start(profile,{}),"start a local session on loopback");
     UiWait::until(__FILE__,__LINE__,[&]{return gateway.hasPendingConnections() && !generation.isEmpty();});
     const auto waiting=indicator->grab().toImage();
-    // Supply just the ready event while the isolated gateway holds the handshake.
+    // Present terminal sign-in outcomes while the loopback fixture holds the handshake.
+    auto *hint=window.findChild<QLabel *>("statusHintLabel");
+    if (!enableHttp) {
+        const auto now=QDateTime::currentDateTimeUtc();
+        emit core->observation("authentication","required",now);
+        emit session->stateChanged(ConnectionState::Failed);
+        check(hint->isVisible() && hint->text().contains("Select Connect"),
+            "a session that needs sign-in again points to the primary action");
+        emit core->observation("authentication","failed",now);
+        emit session->stateChanged(ConnectionState::Failed);
+        check(hint->isVisible() && hint->text().contains("sign-in method"),
+            "a rejected sign-in leaves a specific next step after dismissing the alert");
+        emit core->observation("authentication","succeeded",now);
+    }
     emit core->connectionEstablished();
     const auto ready=indicator->grab().toImage();
     check(waiting!=idle && ready!=idle && ready!=waiting,"the home distinguishes idle, sign-in and proxy readiness");
@@ -408,7 +421,6 @@ static void localProxyDetails(MainWindow &window,bool enableHttp) {
     }
     actions.last()->trigger();
     check(QApplication::clipboard()->text().contains("Routing mode: Local proxy only"),"the same menu copies diagnostics");
-    auto *hint=window.findChild<QLabel *>("statusHintLabel");
     auto *script=window.findChild<QAction *>("copyClashScriptAction");
     auto *install=window.findChild<QAction *>("importClashScriptAction");
     auto *destinations=details->findChild<QTreeWidget *>("diagnosticReport");
