@@ -376,7 +376,7 @@
      <property name="rowWrapPolicy"><enum>QFormLayout::WrapLongRows</enum></property>
      <property name="fieldGrowthPolicy"><enum>QFormLayout::AllNonFixedFieldsGrow</enum></property>
      <property name="labelAlignment"><set>Qt::AlignLeft|Qt::AlignVCenter</set></property>
-     <property name="horizontalSpacing"><number>24</number></property>
+     <property name="horizontalSpacing"><number>0</number></property>
      <property name="verticalSpacing"><number>8</number></property>
      <property name="rightMargin">
       <number>16</number>
@@ -438,8 +438,9 @@
         <property name="topMargin">
          <number>0</number>
         </property>
+        <!-- WrapLongRows measures the groups without the form's horizontal spacing. -->
         <property name="rightMargin">
-         <number>0</number>
+         <number>24</number>
         </property>
         <property name="bottomMargin">
          <number>0</number>

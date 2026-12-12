@@ -163,7 +163,13 @@ static void exerciseSettings(QApplication &app,const QTemporaryDir &directory) {
       check(keyLabel->geometry().right()<authenticator->x()
           && std::abs(keyLabel->geometry().center().y()-authenticator->geometry().center().y())<=1,
           "a taller font keeps the authenticator label aligned with the input on short screens");
-      initial->prepareToConnect();int intents=0;
+      initial->prepareToConnect();
+      initial->resize(760,480);app.processEvents();
+      initial->resize(initial->width()-footer->width()+footer->minimumSizeHint().width()-1,480);
+      app.processEvents();
+      check(reset->mapTo(initial,reset->rect().bottomRight()).y()<footer->y(),
+          "the save group wraps before the gap between groups can squeeze Save and connect");
+      int intents=0;
       QObject::connect(initial,&SettingWindow::connectRequested,[&]{++intents;});
       initial->findChild<QPushButton *>("saveProfileButton")->click(); ready();
       check(intents==1,"implicit setup resumes the requested connection once after a successful save");
@@ -317,6 +323,8 @@ static void exerciseSettings(QApplication &app,const QTemporaryDir &directory) {
         scroll->verticalScrollBar()->setValue(0);
         window->prepareToConnect(reason);
         app.processEvents();
+        for (auto *button : window->findChild<QDialogButtonBox *>("buttonBox")->buttons())
+            check(button->width()>=button->sizeHint().width(),"the full action labels fit when repairing a port conflict");
         auto *field=window->findChild<QSpinBox *>(reason==ConnectionError::LOCAL_HTTP_LISTEN ? "localHttpPortSpinBox" : "localSocksPortSpinBox");
         capture(window,reason==ConnectionError::LOCAL_PROXY_LISTEN ? "repair-socks" : "repair-http");
         check(window->focusWidget()==field && field->findChild<QLineEdit *>()->hasSelectedText()
