@@ -1061,11 +1061,12 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     const QRect detailsRect(detailsButton->mapTo(&window,QPoint()),detailsButton->size());
     check(window.width()==320 && window.rect().contains(actionRect) && button->height()>=44,"compact home keeps its main action in bounds at 320 logical pixels");
     check(window.rect().contains(detailsRect) && detailsRect.left()-actionRect.right()==9
-        && actionRect.height()==detailsRect.height() && detailsRect.width()==detailsRect.height()
+        && actionRect.height()==detailsRect.height() && detailsRect.width()>=detailsButton->sizeHint().width()
         && qAbs(actionRect.united(detailsRect).center().x()-window.rect().center().x())<=1,
-        "the centered action pair uses a square, aligned details control at narrow widths");
-    check(detailsButton->text().isEmpty() && !detailsButton->icon().isNull() && !detailsButton->toolTip().isEmpty()
-        && !detailsButton->accessibleName().isEmpty(),"the diagnostics icon remains discoverable and accessible");
+        "the centered action pair keeps aligned heights and enough space for the full details caption");
+    check(detailsButton->text()=="Details" && button->icon().isNull() && detailsButton->icon().isNull()
+        && !detailsButton->isFlat() && !button->isFlat() && !detailsButton->toolTip().isEmpty()
+        && !detailsButton->accessibleName().isEmpty(),"the home actions use the same text button style with an accessible details label");
     auto *profile=window.findChild<QToolButton *>("profileMenuButton");
     check(profile->width()<=profile->sizeHint().width()+1,
         "the preset selector uses its natural width instead of stretching toward the settings gear");

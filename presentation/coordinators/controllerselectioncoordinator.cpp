@@ -1,6 +1,6 @@
 #include "controllerselectioncoordinator.h"
+#include "presentation/presentationhelpers.h"
 #include <QComboBox>
-#include <QIcon>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
@@ -75,15 +75,11 @@ void ControllerSelectionCoordinator::showChoice(const EmbeddedCoreEngine::Contro
         choices->setItemData(choices->count()-1,caption,Qt::ToolTipRole);
     }
     const auto manualIndex=choices->count();choices->addItem(tr("Enter local address…"));
-    auto *retry = new QPushButton(view);
+    auto *retry = new QPushButton(tr("Refresh"),view);
     retry->setObjectName("refreshControllersButton");
-    retry->setIcon(QIcon(":/resource/refresh.svg"));
-    retry->setIconSize(QSize(18,18));
-    retry->setToolTip(tr("Refresh"));
-    retry->setAccessibleName(tr("Refresh"));
-    retry->setProperty("iconOnly",true);
+    PresentationHelpers::setButtonIcon(retry,":/resource/refresh.svg");
+    retry->setAccessibleName(tr("Refresh controllers"));
     retry->setAutoDefault(false);
-    retry->setFlat(true);
 
     auto *selector = new QHBoxLayout;
     selector->setSpacing(8);

@@ -691,10 +691,6 @@ This connection remains usable. You may need to sign in again later.</source>
 <context>
     <name>ConnectionUiController</name>
     <message>
-        <source>Automatic routing unavailable</source>
-        <translation>自动分流暂不可用</translation>
-    </message>
-    <message>
         <location filename="../../presentation/coordinators/connectionuicontroller.cpp" line="144"/>
         <source>Connect</source>
         <translation>连接</translation>
@@ -1045,6 +1041,10 @@ Network recovery is complete. Choose “Local proxy only” in connection settin
         <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="112"/>
         <source>The preference could not be saved. Your previous choice is unchanged.</source>
         <translation>无法保存偏好，原选择保持不变。</translation>
+    </message>
+    <message>
+        <source>Refresh controllers</source>
+        <translation>刷新控制器列表</translation>
     </message>
 </context>
 <context>
@@ -2393,6 +2393,14 @@ Wildcards and whole scopes are not accepted. Server authorization still applies.
         <location filename="../../presentation/dialogs/networkpolicywindow.cpp" line="429"/>
         <source>%1 original scopes · %2 campus overlaps · %3 DNS sources</source>
         <translation>检测到 %1 个原网络范围、%2 项校园地址重叠、%3 项 DNS 名称来源。</translation>
+    </message>
+    <message>
+        <source>Resolver domain</source>
+        <translation>解析器域名</translation>
+    </message>
+    <message>
+        <source>System resolver search list</source>
+        <translation>系统解析器搜索列表</translation>
     </message>
 </context>
 <context>

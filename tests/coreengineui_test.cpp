@@ -915,6 +915,7 @@ static void controllerSelectionContracts() {
     auto *retry=dialog->findChild<QPushButton *>("refreshControllersButton");
     auto *footer=dialog->findChild<QDialogButtonBox *>();
     check(retry && !footer->buttons().contains(retry)
+        && !retry->isFlat() && retry->text()=="Refresh" && !retry->icon().isNull() && !retry->accessibleName().isEmpty()
         && qAbs(retry->geometry().center().y()-choices->geometry().center().y())<=1
         && retry->x()>choices->geometry().right(),
         "refresh sits beside the controller field, away from confirmation actions");
