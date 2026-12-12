@@ -73,11 +73,6 @@ install(FILES "${REPO}/ThirdPartyNotices.txt" "${REPO}/LICENSE" "${REPO}/resourc
 install(FILES "${CORE}/internal/ping/LICENSE"
     DESTINATION "${CORE_DATA_DESTINATION}/licenses" RENAME LICENSE.ping COMPONENT CoreRuntime)
 
-include(cmake/UiResources.cmake)
-set(justconnect_appearance_sources presentation/appearance/applicationappearance.cpp)
-if(APPLE)
-    list(APPEND justconnect_appearance_sources presentation/appearance/macos/windowappearance.mm)
-endif()
 set(justconnect_update_sources
     infrastructure/update/updatechecker.cpp
     infrastructure/update/updatepackage.cpp)
@@ -94,7 +89,6 @@ endif()
 add_library(justconnect_desktop OBJECT
     infrastructure/process/applicationinstancelock.cpp
     infrastructure/process/terminationrequests.cpp
-    ${justconnect_appearance_sources}
     presentation/main/mainwindow.cpp
     presentation/main/mainwindowprofiles.cpp
     presentation/main/mainwindowupdates.cpp
@@ -114,7 +108,7 @@ add_library(justconnect_desktop OBJECT
 )
 include(cmake/ConnectionUi.cmake)
 justconnect_add_connection_ui(justconnect_desktop)
-target_sources(justconnect_desktop INTERFACE "$<TARGET_OBJECTS:justconnect_ui_resources>")
+target_sources(justconnect_desktop INTERFACE "$<TARGET_OBJECTS:justconnect_appearance>")
 if(APPLE)
     target_sources(justconnect_desktop PRIVATE presentation/main/macos/mainwindow.mm)
     set_target_properties(justconnect_desktop PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
@@ -240,13 +234,8 @@ include(CTest)
 
 
 if(BUILD_TESTING)
-    add_executable(appearance_test tests/appearance_test.cpp ${justconnect_appearance_sources} presentation/presentationhelpers.cpp)
-    target_link_libraries(appearance_test PRIVATE Qt6::Widgets justconnect_ui_resources)
-    if(APPLE)
-        set_target_properties(appearance_test PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
-        target_link_libraries(appearance_test PRIVATE "-framework AppKit")
-    endif()
-    target_include_directories(appearance_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_executable(appearance_test tests/appearance_test.cpp)
+    target_link_libraries(appearance_test PRIVATE justconnect_appearance)
     add_test(NAME appearance_test COMMAND appearance_test)
     add_test(NAME appearance_scaled_test COMMAND appearance_test)
     set_tests_properties(appearance_scaled_test PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=${JC_BROWSER_QPA};QT_SCALE_FACTOR=2")
@@ -261,11 +250,10 @@ if(BUILD_TESTING)
     add_test(NAME applicationinstancelock_test COMMAND applicationinstancelock_test)
     set_tests_properties(applicationinstancelock_test PROPERTIES TIMEOUT 40)
     add_executable(serversettingswidget_test tests/serversettingswidget_test.cpp
-        presentation/presentationhelpers.cpp
         presentation/widgets/serversettingswidget.cpp)
     # The settings widget consults linuxNetworkHelperAvailability() on Linux,
     # which lives in the platform archive.
-    target_link_libraries(serversettingswidget_test PRIVATE Qt6::Widgets justconnect_application justconnect_platform justconnect_ui_resources)
+    target_link_libraries(serversettingswidget_test PRIVATE justconnect_application justconnect_platform justconnect_appearance)
     add_test(NAME serversettingswidget_test COMMAND serversettingswidget_test)
     set_tests_properties(serversettingswidget_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
     justconnect_system_integration_tests(platformbackend_test justconnect_platform)
@@ -435,11 +423,9 @@ if(BUILD_TESTING)
 
     add_executable(graphcaptchawindow_test
         tests/graphcaptchawindow_test.cpp
-        presentation/presentationhelpers.cpp
         presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp
         presentation/dialogs/graphcaptchawindow/captchacanvas.cpp)
-    target_include_directories(graphcaptchawindow_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(graphcaptchawindow_test Qt::Core Qt::Gui Qt::Widgets justconnect_ui_resources)
+    target_link_libraries(graphcaptchawindow_test PRIVATE justconnect_appearance)
     add_test(NAME graphcaptchawindow_test COMMAND graphcaptchawindow_test)
     set_tests_properties(graphcaptchawindow_test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

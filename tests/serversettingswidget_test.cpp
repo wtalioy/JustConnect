@@ -1,4 +1,5 @@
 #include "application/savedconnectionservice.h"
+#include "presentation/appearance/applicationappearance.h"
 #include "presentation/widgets/serversettingswidget.h"
 #include "application/defaultsettings.h"
 #include "application/clashextension.h"
@@ -22,8 +23,8 @@
 static void check(bool ok,const char *message) { if (!ok) { std::cerr<<message<<'\n'; std::exit(1); } }
 int main(int argc,char **argv) {
     QApplication app(argc,argv);
-    QFile style(":/resource/appearance.qss");check(style.open(QIODevice::ReadOnly),"load the real shared input styles");
-    app.setStyleSheet(QString::fromUtf8(style.readAll()));
+    ApplicationAppearance::install();
+    check(!app.styleSheet().isEmpty(),"load the real shared input styles");
     QTemporaryDir directory;
     check(directory.isValid(),"isolated server settings");
     const auto path=directory.filePath("profile.ini");

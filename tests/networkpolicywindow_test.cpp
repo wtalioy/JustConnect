@@ -1,11 +1,11 @@
 #include "presentation/dialogs/networkpolicywindow.h"
+#include "presentation/appearance/applicationappearance.h"
 #include "application/networkpolicysession.h"
 #include <QAccessible>
 #include <QApplication>
 #include <QPersistentModelIndex>
 #include <QElapsedTimer>
 #include <QDir>
-#include <QFile>
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
@@ -65,9 +65,8 @@ public:
 int main(int argc, char **argv) try
 {
     QApplication app(argc, argv);
-    QFile style(":/resource/appearance.qss");
-    check(style.open(QIODevice::ReadOnly),"load the shared network protection styles");
-    app.setStyleSheet(QString::fromUtf8(style.readAll()));
+    ApplicationAppearance::install();
+    check(!app.styleSheet().isEmpty(),"load the shared network protection styles");
     Engine engine;
     std::atomic_bool fail = false;
     const auto readDns = [&] {
