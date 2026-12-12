@@ -18,8 +18,7 @@
 #include <QTimer>
 
 namespace UpdateInstaller {
-bool installPackage(const UpdatePackage &package,const QString &path);
-bool reopen(const QString &option);
+bool reopen(const QStringList &arguments);
 }
 
 namespace {
@@ -68,7 +67,7 @@ int UpdateInstaller::installAfterExit(const QStringList &arguments)
     static const QRegularExpression stagingName(QStringLiteral("\\AJustConnect-update-[a-zA-Z0-9]{6}\\z"));
     if (!directory.isDir() || directory.isSymLink() || !stagingName.match(directory.fileName()).hasMatch()
         || directory.dir().canonicalPath()!=QDir::temp().canonicalPath()) return 1;
-    bool installed=false;
+    QString failure;
     {
         const ApplicationInstanceLock lock(30000);
         if (lock.error()!=QLockFile::NoError) return 1;
@@ -76,9 +75,12 @@ int UpdateInstaller::installAfterExit(const QStringList &arguments)
         // The stage owns a single expected asset. Never recursively remove a path supplied on the command line.
         const auto path=QDir(directory.absoluteFilePath()).filePath("JustConnect-v"+arguments[3]+'-'+suffix);
         const QFileInfo file(path);
-        if (package && file.isFile() && !file.isSymLink() && file.size()==package->size) installed=installPackage(*package,path);
+        if (!package) failure=ReleaseUnavailable;
+        else if (!file.isFile() || file.isSymLink() || file.size()!=package->size) failure=VerificationFailed;
+        else failure=installPackage(*package,path);
         QFile::remove(path);
         QDir().rmdir(directory.absoluteFilePath());
     }
-    return reopen(installed ? arguments[4] : QString::fromLatin1(FailedOption)) && installed ? 0 : 1;
+    const auto restart=failure.isEmpty() ? QStringList{arguments[4]} : QStringList{FailedOption,failure};
+    return reopen(restart) && failure.isEmpty() ? 0 : 1;
 }

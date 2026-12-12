@@ -399,9 +399,24 @@ MainWindow::MainWindow(
                     : connectAtStartup || arguments.contains("--connect"))
         connectionUiController->enableCampusAccess();
 
-    if (updateFailed) QTimer::singleShot(0,this,[this] {
-        PresentationHelpers::showMessage(this,tr("Update incomplete"),
-            tr("The update could not be installed. Check for updates to try again."),PromptDialog::Tone::Warning);
+    if (updateFailed) QTimer::singleShot(0,this,[this,reason=arguments.value(2)] {
+        const bool cancelled=reason==UpdateInstaller::AuthorizationCancelled;
+        QString message;
+        if (cancelled) message=tr("System authorization was cancelled. The update was not installed.");
+        else if (reason==UpdateInstaller::AuthorizationFailed)
+            message=tr("The installer could not get system authorization. Check your permissions before trying again.");
+        else if (reason==UpdateInstaller::ReleaseUnavailable)
+            message=tr("JustConnect could not confirm the release on GitHub after closing. Check your internet connection and try again later.");
+        else if (reason==UpdateInstaller::VerificationFailed)
+            message=tr("JustConnect could not verify the downloaded installer. Check for updates to download a new copy.");
+        else message=tr("The update could not be installed. Check available disk space and installation permissions.");
+        message+="\n\n"+tr("Running version %1").arg(QCoreApplication::applicationVersion());
+        auto *prompt=new PromptDialog(this,cancelled ? tr("Update cancelled") : tr("Update incomplete"),message,
+            cancelled ? PromptDialog::Tone::Information : PromptDialog::Tone::Warning,tr("Check for updates"),true);
+        prompt->dismissButton()->setText(tr("Later"));
+        prompt->setAttribute(Qt::WA_DeleteOnClose);
+        connect(prompt,&QDialog::accepted,ui->checkUpdateAction,&QAction::trigger);
+        prompt->open();
     });
     else if (!afterUpdate && preferences.checkUpdatesAtStartup())
     {

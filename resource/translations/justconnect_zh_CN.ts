@@ -1935,10 +1935,6 @@ Complete the legacy credential migration first, or add a new connection.</source
         <translation>更新未完成</translation>
     </message>
     <message>
-        <source>The update could not be installed. Check for updates to try again.</source>
-        <translation>无法安装更新。请重新检查更新后重试。</translation>
-    </message>
-    <message>
         <source>Update download failed</source>
         <translation>更新下载失败</translation>
     </message>
@@ -2157,6 +2153,34 @@ Complete the legacy credential migration first, or add a new connection.</source
     <message>
         <source>JustConnect could not use a system keyring. Set up a Secret Service keyring to keep future sign-ins after restarting.</source>
         <translation>JustConnect 暂时无法使用系统密钥环。启用支持 Secret Service 的密钥环后，再次登录即可在重启后继续使用。</translation>
+    </message>
+    <message>
+        <source>System authorization was cancelled. The update was not installed.</source>
+        <translation>已取消系统授权，更新未安装。</translation>
+    </message>
+    <message>
+        <source>The installer could not get system authorization. Check your permissions before trying again.</source>
+        <translation>安装程序未能获得系统授权。请检查权限后重试。</translation>
+    </message>
+    <message>
+        <source>JustConnect could not confirm the release on GitHub after closing. Check your internet connection and try again later.</source>
+        <translation>JustConnect 退出后未能在 GitHub 上复核发布信息。请检查网络连接，稍后再试。</translation>
+    </message>
+    <message>
+        <source>JustConnect could not verify the downloaded installer. Check for updates to download a new copy.</source>
+        <translation>无法验证下载的安装包。请检查更新，重新下载安装包。</translation>
+    </message>
+    <message>
+        <source>The update could not be installed. Check available disk space and installation permissions.</source>
+        <translation>无法安装更新。请检查可用磁盘空间和安装权限。</translation>
+    </message>
+    <message>
+        <source>Running version %1</source>
+        <translation>当前版本 %1</translation>
+    </message>
+    <message>
+        <source>Update cancelled</source>
+        <translation>已取消更新</translation>
     </message>
 </context>
 <context>

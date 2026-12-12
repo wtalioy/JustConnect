@@ -1302,6 +1302,7 @@ int main(int argc,char **argv) {
 #endif
     const auto startup=app.arguments().value(1);
     if (UpdateInstaller::isRestartOption(startup) || startup==UpdateInstaller::FailedOption) {
+        QApplication::setApplicationVersion("0.1.0");
         SavedConnectionStore store;
         QSettings profile(store.connectionPath(""),QSettings::IniFormat);
         profile.setValue("Common/ConnectAfterStart",true);
@@ -1316,16 +1317,27 @@ int main(int argc,char **argv) {
                 "only an explicitly resumed update starts the selected connection and no restart rechecks immediately");
             if (editor) editor->reject();
             if (startup==UpdateInstaller::FailedOption) {
-                QTimer close;
-                bool warned=false;
-                QObject::connect(&close,&QTimer::timeout,[&] {
-                    if (auto *dialog=qobject_cast<PromptDialog *>(QApplication::activeModalWidget())) {
-                        warned=dialog->text().contains("could not be installed");
-                        dialog->accept();
-                    }
-                });
-                close.start(5);
-                UiWait::until(__FILE__,__LINE__,[&]{return warned;});
+                const auto reason=app.arguments().value(2);
+                const auto fragment=reason==UpdateInstaller::ReleaseUnavailable ? "confirm the release on GitHub"
+                    : reason==UpdateInstaller::VerificationFailed ? "verify the downloaded installer"
+                    : reason==UpdateInstaller::AuthorizationFailed ? "could not get system authorization"
+                    : reason==UpdateInstaller::AuthorizationCancelled ? "authorization was cancelled" : "could not be installed";
+                UiWait::until(__FILE__,__LINE__,[]{return QApplication::activeModalWidget()!=nullptr;});
+                auto *dialog=qobject_cast<PromptDialog *>(QApplication::activeModalWidget());
+                check(dialog && dialog->text().contains(fragment) && dialog->text().contains(QApplication::applicationVersion())
+                    && dialog->dismissButton()->isDefault() && dialog->primaryButton()->text()=="Check for updates",
+                    "restart explains the update failure and requires an explicit retry");
+                if (const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");!report.isEmpty() && reason==UpdateInstaller::ReleaseUnavailable)
+                    check(dialog->grab().save(QDir(report).filePath("update-retry.png")),"capture update recovery");
+                if (reason==UpdateInstaller::ReleaseUnavailable) {
+                    dialog->primaryButton()->click();
+                    auto *reply=window.findChild<UpdateChecker *>()->findChild<QNetworkReply *>();
+                    check(reply,"retry makes a fresh release check");
+                    reply->abort();
+                } else {
+                    dialog->dismissButton()->click();
+                    check(!window.findChild<UpdateChecker *>()->findChild<QNetworkReply *>(),"Later keeps the release check idle");
+                }
             }
             check(profile.value("Common/ConnectAfterStart").toBool() && store.checkUpdatesAtStartup() && store.silentStartEnabled(),
                 "update restarts do not modify future startup preferences");
