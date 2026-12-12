@@ -3,6 +3,9 @@
  <class>MainWindow</class>
  <widget class="QMainWindow" name="MainWindow">
   <widget class="QWidget" name="centralWidget">
+   <property name="focusPolicy">
+    <enum>Qt::ClickFocus</enum>
+   </property>
    <layout class="QVBoxLayout" name="pageLayout">
     <property name="spacing">
      <number>0</number>
@@ -403,6 +406,7 @@
  </resources>
  <connections />
  <tabstops>
+  <tabstop>centralWidget</tabstop>
   <tabstop>connectButton</tabstop>
   <tabstop>detailsButton</tabstop>
   <tabstop>profileMenuButton</tabstop>

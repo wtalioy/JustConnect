@@ -1434,16 +1434,20 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     check(window.width()==320 && profile->text()==longName && profile->width()<=window.width(),
         "a long profile name must keep its full value without expanding the compact window");
     profile->setText(profileName);QCoreApplication::processEvents();
-    PresentationHelpers::activateWindow(&window);profile->setFocus();
+    PresentationHelpers::activateWindow(&window);
+    window.centralWidget()->setFocus();
+    waitForUi([&]{return QApplication::focusWidget()==window.centralWidget();});
+    QKeyEvent tab(QEvent::KeyPress,Qt::Key_Tab,Qt::NoModifier);
+    QApplication::sendEvent(window.centralWidget(),&tab);
+    check(button->hasFocus(),"the first Tab from the home surface reaches Connect");
+    profile->setFocus();
     waitForUi([&]{return QApplication::focusWidget()==profile;});
     for (int i=0;i<16 && QApplication::focusWidget()!=button;++i) {
-        QKeyEvent tab(QEvent::KeyPress,Qt::Key_Tab,Qt::NoModifier);
         auto *focused=QApplication::focusWidget();check(focused,"home keeps an accessible keyboard focus");
         QApplication::sendEvent(focused,&tab);
     }
     check(QApplication::focusWidget()==button,"Tab navigation reaches the main connection action without opening details");
     if (!report.isEmpty()) check(window.grab().save(QDir(report).filePath("home-320.png")),"save narrow Qt screenshot");
-    QKeyEvent tab(QEvent::KeyPress,Qt::Key_Tab,Qt::NoModifier);
     QApplication::sendEvent(button,&tab);
     check(detailsButton->hasFocus(),"the secondary action follows the main action by keyboard");
     for (auto type:{QEvent::KeyPress,QEvent::KeyRelease}) {
