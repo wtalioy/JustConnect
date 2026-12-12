@@ -4,7 +4,7 @@
 <policyconfig>
   <vendor>JustConnect</vendor>
   <vendor_url>https://github.com/wtalioy/JustConnect</vendor_url>
-  <action id="org.justconnect.network-helper">
+  <action id="@JUSTCONNECT_POLKIT_ACTION@">
     <description>Configure the JustConnect automatic network routing</description>
     <message>JustConnect wants to set up its campus routing device and split DNS and needs the administrator password</message>
     <defaults>

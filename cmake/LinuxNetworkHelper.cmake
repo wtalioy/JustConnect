@@ -11,12 +11,19 @@ function(justconnect_linux_network_helper)
     endif()
     include(GNUInstallDirs)
     set(JUSTCONNECT_HELPER_PATH "${CMAKE_INSTALL_PREFIX}/libexec/justconnect-network-helper")
+    set(JUSTCONNECT_POLKIT_ACTION "org.justconnect.network-helper")
+    if(CMAKE_INSTALL_PREFIX STREQUAL "/usr/local")
+        # Both packages register actions in /usr/share, but authorize different binaries.
+        string(APPEND JUSTCONNECT_POLKIT_ACTION ".portable")
+        install(PROGRAMS "${REPO}/scripts/setup-network-helper.sh"
+            DESTINATION "." COMPONENT CoreRuntime)
+    endif()
     # Sources include the nested relative path, so generate the header where
     # that lookup succeeds from the build root include directory.
     configure_file("${REPO}/infrastructure/networkhelper/linux/networkhelperpaths.h.in"
         "${CMAKE_CURRENT_BINARY_DIR}/infrastructure/networkhelper/linux/networkhelperpaths.h" @ONLY)
     configure_file("${REPO}/resource/network-helper-linux.policy.in"
-        "${CMAKE_CURRENT_BINARY_DIR}/org.justconnect.network-helper.policy" @ONLY)
+        "${CMAKE_CURRENT_BINARY_DIR}/${JUSTCONNECT_POLKIT_ACTION}.policy" @ONLY)
     file(GLOB LINUX_HELPER_SOURCES CONFIGURE_DEPENDS "${REPO}/infrastructure/networkhelper/linux/helper/*.go")
     list(FILTER LINUX_HELPER_SOURCES EXCLUDE REGEX "_test\\.go$")
     add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/justconnect-network-helper"
@@ -33,11 +40,6 @@ function(justconnect_linux_network_helper)
         DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/justconnect-network-helper")
     install(PROGRAMS "${CMAKE_CURRENT_BINARY_DIR}/justconnect-network-helper"
         DESTINATION libexec COMPONENT CoreRuntime)
-    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/org.justconnect.network-helper.policy"
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${JUSTCONNECT_POLKIT_ACTION}.policy"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/polkit-1/actions" COMPONENT CoreRuntime)
-    # Portable packages ship a root-runnable script at the package root that
-    # fixes the helper's ownership after extraction (pkexec refuses user-owned
-    # helpers, and extraction recreates libexec/ with the extractor's owner).
-    install(PROGRAMS "${REPO}/scripts/setup-network-helper.sh"
-        DESTINATION "." COMPONENT CoreRuntime)
 endfunction()

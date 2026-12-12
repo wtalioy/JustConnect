@@ -49,13 +49,15 @@ mv "$stage/usr/licenses/LICENSE" "$doc/copyright"
 mv "$stage/usr/licenses/ThirdPartyNotices.txt" "$stage/usr/licenses/LICENSE.lucide" \
    "$stage/usr/licenses/LICENSE.ping" "$doc/"
 rmdir "$stage/usr/licenses"
-rm -f "$stage/usr/core-toolchain.txt" "$stage/usr/source-revision.txt" "$stage/usr/setup-network-helper.sh"
+rm -f "$stage/usr/core-toolchain.txt" "$stage/usr/source-revision.txt"
 
 # Sanity: the compiled-in helper path and the polkit annotation must match
 # the installed location, or pkexec falls back to its generic prompt.
 policy="$stage/usr/share/polkit-1/actions/org.justconnect.network-helper.policy"
 helper_path="/usr/libexec/justconnect-network-helper"
-grep -q "$helper_path" "$policy" || { echo "polkit policy does not annotate $helper_path; configure with -DCMAKE_INSTALL_PREFIX=/usr" >&2; exit 1; }
+grep -Fq '<action id="org.justconnect.network-helper">' "$policy" &&
+    grep -Fq "<annotate key=\"org.freedesktop.policykit.exec.path\">$helper_path</annotate>" "$policy" ||
+    { echo "polkit policy does not annotate $helper_path; configure with -DCMAKE_INSTALL_PREFIX=/usr" >&2; exit 1; }
 grep -rq "$helper_path" "$stage/usr/bin/JustConnect" || { echo "application does not embed $helper_path; configure with -DCMAKE_INSTALL_PREFIX=/usr" >&2; exit 1; }
 
 # Release payloads carry no debug sections: the Go core's DWARF dominates the

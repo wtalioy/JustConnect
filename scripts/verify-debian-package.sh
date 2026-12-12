@@ -16,6 +16,9 @@ helper=/usr/libexec/justconnect-network-helper
 test -x "$helper"
 test "$(stat -c '%u:%g:%a' "$helper")" = '0:0:755'
 policy=/usr/share/polkit-1/actions/org.justconnect.network-helper.policy
+grep -Fq '<action id="org.justconnect.network-helper">' "$policy"
+test ! -e /usr/setup-network-helper.sh
+test ! -e "${policy%.policy}.portable.policy"
 grep -Fq "<annotate key=\"org.freedesktop.policykit.exec.path\">$helper</annotate>" "$policy"
 identity=$("$helper" --version)
 grep -F "\"revision\":\"$revision\"" <<< "$identity"

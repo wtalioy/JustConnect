@@ -267,6 +267,28 @@ jobs:
           tar -xzf "$ARCHIVE_NAME.tar.gz" -C "$RUNNER_TEMP/package-check"
           python scripts/verify-package.py "$RUNNER_TEMP/package-check/$TARGET_NAME" "$RUNNER_TEMP/package-check/$TARGET_NAME/bin/$TARGET_NAME" --revision "$GITHUB_SHA" --version "$APP_VERSION" --archive "$ARCHIVE_NAME.tar.gz" --output "build/$ARCHIVE_NAME.json" --browser-probe "build/signinbrowser_test"
 
+      - name: Install and remove the portable helper in isolation
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -i --network none -v "$RUNNER_TEMP/package-check/$TARGET_NAME:/portable:ro" debian:13 sh -eu <<'EOF'
+          mkdir -p /usr/share/polkit-1/actions /run/justconnect
+          base=/usr/share/polkit-1/actions/org.justconnect.network-helper
+          helper=/usr/local/libexec/justconnect-network-helper
+          echo system-package > "$base.policy"
+          /portable/setup-network-helper.sh
+          cmp "$helper" /portable/libexec/justconnect-network-helper
+          cmp "$base.portable.policy" "/portable${base#/usr}.portable.policy"
+          touch /run/justconnect/owner-42.json
+          if /portable/setup-network-helper.sh --remove; then exit 1; fi
+          test -f /run/justconnect/owner-42.json
+          test -x "$helper"
+          rm /run/justconnect/owner-42.json
+          /portable/setup-network-helper.sh --remove
+          test ! -e "$helper"
+          test ! -e "$base.portable.policy"
+          grep -Fx system-package "$base.policy"
+          EOF
+
       - name: Upload install package
         id: package
         uses: actions/upload-artifact@v7.0.2

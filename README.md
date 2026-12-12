@@ -47,7 +47,7 @@ Always remember your saved sign-in between launches. As long as it’s still val
 | **macOS** · 14.4 or later, Apple silicon or Intel | Open the DMG and drag JustConnect into Applications. |
 | **Linux** · x64 | Extract the portable archive and run `bin/JustConnect`, or use `sudo apt install ./JustConnect-…-linux-x64.deb` on a compatible system. |
 
-Windows installers are unsigned, so Windows may show a warning.
+Windows installers are unsigned, so Windows may show a warning. If you authorize **Automatic routing**, Windows installs a shared helper under Program Files. Uninstalling the app for one user leaves that helper and the `JustConnectNetworkRecovery` service in place so other users and pending network recovery can still use them.
 
 macOS builds are not notarized. If macOS blocks the first launch, confirm you downloaded the DMG from [JustConnect Releases](https://github.com/wtalioy/JustConnect/releases), then go to **System Settings → Privacy & Security → Open Anyway**.
 
@@ -58,6 +58,8 @@ macOS builds are not notarized. If macOS blocks the first launch, confirm you do
 - **Saved sign-in** requires a Secret Service keyring. Without one, JustConnect keeps the sign-in in memory until you quit.
 
 The `.deb` is built and tested on Debian 13. See [Building on Linux](docs/build-linux.md) for source builds and packaging details.
+
+The portable helper is shared by all users of the portable build. To remove it, close JustConnect for all users and run `sudo ./setup-network-helper.sh --remove` from the same archive before deleting it. The script leaves the Debian package and network recovery records in place. If an older portable install replaced the Debian polkit action, reinstall the `.deb` to restore it.
 
 ### Update
 

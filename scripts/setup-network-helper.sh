@@ -1,49 +1,71 @@
 #!/bin/sh
-# Install the bundled privileged network helper (libexec/justconnect-network-helper)
-# to /usr/local/libexec together with its polkit action, so automatic (TUN)
-# routing can request administrator privileges.
-#
-# The helper must live in a root-owned system directory: pkexec-eligible
-# programs are only honored when root owns every path component, and a helper
-# inside an extracted archive keeps the extractor's ownership. There is no
-# in-place promotion of the shipped copy; the application also refuses to
-# launch helpers from unpacked package trees (see docs/build-linux.md).
-#
-# Usage:
-#   sudo ./setup-network-helper.sh   install the helper plus the polkit action
+# The portable helper and the system package have separate executables and polkit actions.
+# Run from the extracted archive with sudo. Use --remove before deleting the archive.
 set -eu
 
 die() { echo "setup-network-helper: $*" >&2; exit 1; }
 
+[ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && [ "$1" = --remove ]; } || die "usage: $0 [--remove]"
+[ "$(id -u)" = 0 ] || die "run this script with sudo"
 package="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 helper="$package/libexec/justconnect-network-helper"
-policy="$package/share/polkit-1/actions/org.justconnect.network-helper.policy"
-system_helper="/usr/local/libexec/justconnect-network-helper"
-system_policy="/usr/share/polkit-1/actions/org.justconnect.network-helper.policy"
+action=org.justconnect.network-helper.portable
+policy="$package/share/polkit-1/actions/$action.policy"
+system_helper=/usr/local/libexec/justconnect-network-helper
+system_policy="/usr/share/polkit-1/actions/$action.policy"
 
-[ "$(id -u)" = 0 ] || die "needs root to install into the system directories: run 'sudo $0'"
-[ -f "$helper" ] || die "missing helper: $helper"
+[ -f "$helper" ] && [ ! -L "$helper" ] || die "missing portable helper: $helper"
+[ -f "$policy" ] && [ ! -L "$policy" ] &&
+    grep -Fq "<action id=\"$action\">" "$policy" &&
+    grep -Fq "<annotate key=\"org.freedesktop.policykit.exec.path\">$system_helper</annotate>" "$policy" ||
+    die "missing or mismatched portable polkit action"
 
-install -D -o root -g root -m 0755 "$helper" "$system_helper"
-if [ -f "$policy" ]; then
-    install -D -o root -g root -m 0644 "$policy" "$system_policy"
-else
-    echo "setup-network-helper: $policy is missing; pkexec falls back to its generic prompt" >&2
+for file in "$system_helper" "$system_policy"; do
+    # Match the application's ownership checks before writing or executing a helper.
+    dir=${file%/*}
+    while [ -n "$dir" ]; do
+        [ ! -L "$dir" ] || die "refusing to install through a symbolic link at $dir"
+        if [ -e "$dir" ]; then
+            mode=$(stat -c %a "$dir")
+            [ -d "$dir" ] && [ "$(stat -c %u "$dir")" = 0 ] && [ $((0$mode & 022)) = 0 ] ||
+                die "expected a protected root-owned directory at $dir"
+        fi
+        dir=${dir%/*}
+    done
+    [ ! -L "$file" ] || die "refusing to change a symbolic link at $file"
+    [ ! -e "$file" ] || { [ -f "$file" ] && [ "$(stat -c '%u:%g' "$file")" = 0:0 ]; } ||
+        die "unexpected file or ownership at $file"
+done
+[ ! -e "$system_policy" ] || cmp -s "$policy" "$system_policy" ||
+    die "the installed portable polkit action has changed; leaving both files in place"
+legacy=${system_policy%.portable.policy}.policy
+if [ -f "$legacy" ] && grep -Fq ">$system_helper</annotate>" "$legacy"; then
+    echo "Leaving the older shared action at $legacy untouched. If the Debian package is installed, reinstall it to restore its action." >&2
 fi
 
-# The installed copy — not the shipped one — is what pkexec will execute, so
-# verify its ownership and permissions after the install.
-owner="$(stat -c '%U:%G' "$system_helper")"
-mode="$(stat -c '%a' "$system_helper")"
-[ "$owner" = "root:root" ] || die "the installed helper is $owner-owned; pkexec requires root:root"
-[ "$mode" = "755" ] || die "the installed helper has mode $mode; expected 755"
-[ -x "$system_helper" ] || die "the installed helper is not executable"
+# The helper holds a per-user lock for its lifetime. Never delete recovery records.
+for lock in /run/justconnect/owner-*.lock; do
+    [ -e "$lock" ] || continue
+    flock -n "$lock" true || die "close JustConnect for all users before changing the portable helper"
+done
+if [ "${1-}" = --remove ]; then
+    for record in /run/justconnect/owner-*.json*; do
+        [ ! -e "$record" ] || die "network recovery is pending; reopen JustConnect and complete recovery first"
+    done
+    [ ! -e "$system_helper" ] || cmp -s "$helper" "$system_helper" ||
+        die "the installed helper differs from this archive; use the matching portable archive"
+    rm -f -- "$system_policy" "$system_helper"
+    echo "Removed the matching portable network helper and its polkit action."
+    exit 0
+fi
 
-echo "Installed the network helper for system-wide use:"
-ls -l "$system_helper"
-echo
-echo "Rerun this script after every package update so the installed helper"
-echo "matches the application's helper protocol."
+install -D -T -o root -g root -m 0755 "$helper" "$system_helper"
+install -D -T -o root -g root -m 0644 "$policy" "$system_policy"
+[ "$(stat -c '%u:%g:%a' "$system_helper")" = 0:0:755 ] && [ -x "$system_helper" ] ||
+    die "the installed helper must be executable and owned by root:root with mode 0755"
+[ "$(stat -c '%u:%g:%a' "$system_policy")" = 0:0:644 ] ||
+    die "the installed polkit action must be owned by root:root with mode 0644"
 
+echo "Installed $system_helper for all users."
 "$system_helper" --version
-echo "The helper above reports its identity; automatic routing can now request administrator privileges."
+echo "Run this script again after each portable update. Use --remove from this archive to uninstall."
