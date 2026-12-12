@@ -1566,15 +1566,22 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     waitForUi([&] { return preferencesScroll->verticalScrollBar()->isVisible(); });
     if (const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR"); !report.isEmpty())
         check(settings->grab().save(QDir(report).filePath("settings-compact.png")),"save narrow preferences");
-    for (auto *choice:settings->findChildren<QComboBox *>()) {
-        const auto x=choice->mapTo(preferencesScroll->viewport(),QPoint()).x();
-        check(x>=0 && x+choice->width()<=preferencesScroll->viewport()->width()
-            && choice->width()>=choice->sizeHint().width(),
-            "narrow preferences keep both choices and their chevrons fully visible");
-    }
     auto *preferencesBar=preferencesScroll->verticalScrollBar();
     check(settings->width()-(preferencesBar->mapTo(settings,QPoint()).x()+preferencesBar->width())<=10,
         "application settings use the same scrollbar inset when they need to scroll");
+    const auto choices=settings->findChildren<QComboBox *>();
+    auto *viewport=preferencesScroll->viewport();
+    for (int width=320;width<=416;width+=8) {
+        settings->resize(width,360);
+        QCoreApplication::processEvents();
+        const int right=controllerButton->mapTo(viewport,controllerButton->rect().topRight()).x();
+        for (auto *choice:choices) {
+            const auto x=choice->mapTo(viewport,QPoint()).x();
+            check(x>=0 && x+choice->width()<=viewport->width() && choice->width()>=choice->sizeHint().width()
+                && choice->parentWidget()->contentsRect().contains(choice->geometry()) && x+choice->width()-1==right,
+                "preferences keep both choices aligned and fully inside their group while wrapping");
+        }
+    }
     settings->reject();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     window.findChild<QAction *>("settingAction")->trigger();
     auto *editor=window.findChild<SettingWindow *>();

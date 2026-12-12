@@ -27,7 +27,7 @@ ApplicationPreferencesWidget::ApplicationPreferencesWidget(QWidget *parent) : QW
     layout->addWidget(behaviorGroup);
     auto *form=new QFormLayout(behaviorGroup);
     form->setContentsMargins(0,0,0,0);
-    form->setHorizontalSpacing(12);
+    form->setHorizontalSpacing(0);
     form->setVerticalSpacing(8);
     form->setLabelAlignment(Qt::AlignLeft|Qt::AlignVCenter);
     form->setRowWrapPolicy(QFormLayout::WrapLongRows);
@@ -37,6 +37,8 @@ ApplicationPreferencesWidget::ApplicationPreferencesWidget(QWidget *parent) : QW
         combo->setObjectName(name);
         combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
         label=new QLabel(behaviorGroup);
+        // WrapLongRows counts the label width but omits horizontal form spacing.
+        label->setContentsMargins(0,0,12,0);
         label->setBuddy(combo);
         label->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Expanding);
         form->addRow(label,combo);
@@ -158,8 +160,10 @@ void ApplicationPreferencesWidget::retranslate() {
     languageLabel->setText(tr("Language"));behaviorLabel->setText(tr("When closing"));
     const QSignalBlocker blocker(behavior);
     behavior->setItemText(0,tr("Keep in system tray"));behavior->setItemText(1,tr("Disconnect and exit"));
-    language->ensurePolished();
-    behavior->ensurePolished();
+    behaviorGroup->ensurePolished();
+    for (auto *label:{languageLabel,behaviorLabel}) label->setMinimumWidth(0);
+    const int labelWidth=qMax(languageLabel->sizeHint().width(),behaviorLabel->sizeHint().width());
+    for (auto *label:{languageLabel,behaviorLabel}) label->setMinimumWidth(labelWidth);
     const auto width=qMax(language->sizeHint().width(),behavior->sizeHint().width());
     language->setFixedWidth(width);
     behavior->setFixedWidth(width);
