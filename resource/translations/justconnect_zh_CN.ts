@@ -2728,11 +2728,6 @@ Some system settings may have changed. Check them before retrying.</source>
         <translation>用户名</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/settingwindow/settingwindow.ui" line="226"/>
-        <source>Authenticator key (optional)</source>
-        <translation>TOTP 密钥</translation>
-    </message>
-    <message>
         <location filename="../../presentation/dialogs/settingwindow/settingwindow.ui" line="405"/>
         <location filename="../../presentation/dialogs/settingwindow/settingwindow.ui" line="422"/>
         <location filename="../../presentation/dialogs/settingwindow/settingwindow.cpp" line="109"/>
@@ -3157,6 +3152,14 @@ Some system settings may have changed. Check them before retrying.</source>
     <message>
         <source>Import into draft</source>
         <translation>导入到草稿</translation>
+    </message>
+    <message>
+        <source>Authenticator key</source>
+        <translation>TOTP 密钥</translation>
+    </message>
+    <message>
+        <source>Optional. Leave blank to keep saved key.</source>
+        <translation>可选。留空保留已保存的密钥。</translation>
     </message>
 </context>
 <context>

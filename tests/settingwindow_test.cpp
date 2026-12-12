@@ -152,6 +152,12 @@ int main(int argc,char **argv) {
       initial->findChild<QCheckBox *>("tlsVerifyCheckBox")->setChecked(false);
       check(!initial->findChild<QSpinBox *>("socks5PortSpinBox") && !initial->findChild<QComboBox *>("keepAliveModeComboBox"),
           "technical proxy and traffic-probe controls are absent from everyday settings");
+      auto *keyLabel=initial->findChild<QLabel *>("credentialsFormLabel2");
+      keyLabel->setStyleSheet("font-size: 17px;");
+      app.processEvents();
+      check(keyLabel->geometry().right()<authenticator->x()
+          && std::abs(keyLabel->geometry().center().y()-authenticator->geometry().center().y())<=1,
+          "a taller font keeps the authenticator label aligned with the input on short screens");
       initial->setConnectAfterSave(true);int intents=0;
       QObject::connect(initial,&SettingWindow::connectRequested,[&]{++intents;});
       initial->findChild<QPushButton *>("saveProfileButton")->click(); ready();

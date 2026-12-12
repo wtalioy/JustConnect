@@ -261,7 +261,7 @@ void SettingWindow::retranslate() {
 #endif
     rememberAuthentication->setToolTip(rememberHelp);
     ui->passwordLineEdit->setPlaceholderText(tr("Leave blank to keep saved"));
-    ui->totpSecretLineEdit->setPlaceholderText(tr("Leave blank to keep saved"));
+    ui->totpSecretLineEdit->setPlaceholderText(tr("Optional. Leave blank to keep saved key."));
     clearCredentialButton->setText(tr("Clear saved credentials…"));
     credentialStatus->setText(credentialStatusText ? tr(credentialStatusText) : PresentationHelpers::credentialOperationMessage(credentialLoadStatus));
     updateBusy();
