@@ -2821,6 +2821,14 @@ Wildcards and whole scopes are not accepted. Server authorization still applies.
         <translation>版本 %1</translation>
     </message>
     <message>
+        <source>Powered by %1</source>
+        <translation>由 %1 开发</translation>
+    </message>
+    <message>
+        <source>MMM d, yyyy</source>
+        <translation>yyyy年M月d日</translation>
+    </message>
+    <message>
         <source>Released %1</source>
         <translation>发布于 %1</translation>
     </message>

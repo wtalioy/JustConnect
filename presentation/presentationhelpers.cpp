@@ -406,33 +406,28 @@ void PresentationHelpers::showAboutDialog(QWidget *parent)
     icon->setPixmap(artwork.pixmap(QSize(80, 80), dialog.devicePixelRatioF()));
     layout->addWidget(icon, 0, Qt::AlignHCenter);
 
-    auto *name = new QLabel(QApplication::applicationDisplayName(), &dialog);
-    name->setObjectName("aboutAppName");
-    name->setTextFormat(Qt::PlainText);
-    layout->addWidget(name, 0, Qt::AlignHCenter);
-
-    layout->addSpacing(12);
-    auto *credit = new QLabel(QStringLiteral("Powered by wtalioy"), &dialog);
-    credit->setObjectName("aboutCredit");
-    layout->addWidget(credit, 0, Qt::AlignHCenter);
-
-    auto *version = new QLabel(QCoreApplication::translate("PresentationHelpers", "Version %1")
-        .arg(QApplication::applicationVersion()), &dialog);
-    version->setObjectName("aboutVersion");
-    version->setTextFormat(Qt::PlainText);
+    const auto line=[&](const char *id,const QString &text) {
+        auto *label=new QLabel(text,&dialog);
+        label->setObjectName(id);
+        label->setTextFormat(Qt::PlainText);
+        layout->addWidget(label,0,Qt::AlignHCenter);
+        return label;
+    };
+    line("aboutAppName",QApplication::applicationDisplayName());
+    auto *version=line("aboutVersion",QCoreApplication::translate("PresentationHelpers","Version %1")
+        .arg(QApplication::applicationVersion()));
     version->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
-    layout->addWidget(version, 0, Qt::AlignHCenter);
-
 #ifdef PROJ_RELEASE_DATE
-    const auto releaseDate = QDate::fromString(QStringLiteral(PROJ_RELEASE_DATE), Qt::ISODate);
+    const auto releaseDate=QDate::fromString(QStringLiteral(PROJ_RELEASE_DATE),Qt::ISODate);
     if (releaseDate.isValid()) {
-        layout->addSpacing(10);
-        auto *released = new QLabel(QCoreApplication::translate("PresentationHelpers", "Released %1")
-            .arg(QLocale::c().toString(releaseDate, QStringLiteral("MMM d, yyyy"))), &dialog);
-        released->setObjectName("aboutReleaseDate");
-        layout->addWidget(released, 0, Qt::AlignHCenter);
+        const auto format=QCoreApplication::translate("PresentationHelpers","MMM d, yyyy");
+        line("aboutReleaseDate",QCoreApplication::translate("PresentationHelpers","Released %1")
+            .arg(QLocale().toString(releaseDate,format)))->setProperty("secondary",true);
     }
 #endif
+    layout->addSpacing(12);
+    line("aboutCredit",QCoreApplication::translate("PresentationHelpers","Powered by %1")
+        .arg(QStringLiteral("wtalioy")))->setProperty("secondary",true);
 
     dialog.ensurePolished();
     dialog.setFixedWidth(qMax(300,layout->sizeHint().width()));

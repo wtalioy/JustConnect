@@ -853,6 +853,8 @@ static void changeLanguageFromSettings(MainWindow &window,const QString &languag
     QCoreApplication::processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     check(!window.findChild<QDialog *>("applicationSettingsDialog"),"closing application settings releases its independent dialog");
 }
+static void aboutDialog(MainWindow &window);
+
 static void languagePreferences(MainWindow &window) {
     auto *action=window.findChild<QPushButton *>("connectButton");
     auto *session=window.findChild<ConnectionSession *>();
@@ -861,6 +863,7 @@ static void languagePreferences(MainWindow &window) {
     emit session->diagnostic("persistence_failed");
     check(SavedConnectionStore().language()=="en" && ApplicationLanguage::instance().current()=="en" && action->text()=="Connect","a fresh application defaults to English");
     changeLanguageFromSettings(window,"zh_CN");
+    aboutDialog(window);
     check(ApplicationLanguage::instance().current()=="zh_CN" && SavedConnectionStore().language()=="zh_CN" && action->text()==QString::fromUtf8("连接")
         && window.findChild<QSystemTrayIcon *>()->toolTip().contains(QString::fromUtf8("尚未连接")),"saving Chinese updates the existing main window and tray without recreating them");
     window.findChild<QPushButton *>("detailsButton")->click();
@@ -1224,24 +1227,36 @@ static void waitForBlendedNativeFrame(QWidget &widget, bool isHome = false)
     // Cocoa reports safe-area changes on the next run-loop pass.
     UiWait::until(__FILE__,__LINE__,[&] {return hasBlendedNativeFrame(widget,isHome);});
 }
+#endif
 
-static void nativeDialogChrome(MainWindow &window)
+static void aboutDialog(MainWindow &window)
 {
     QTimer::singleShot(0,&window,[] {
         auto *about = qobject_cast<QDialog *>(QApplication::activeModalWidget());
         check(about && about->objectName() == "aboutDialog","About opens from the application menu");
+#ifdef Q_OS_MACOS
         waitForBlendedNativeFrame(*about);
-        for (const auto name : {"aboutAppName","aboutVersion"}) {
+#endif
+        const bool chinese=ApplicationLanguage::instance().current()=="zh_CN";
+        const auto *version=about->findChild<QLabel *>("aboutVersion");
+        check(version && !QApplication::applicationVersion().isEmpty()
+            && version->text()==(chinese ? "版本 " : "Version ")+QApplication::applicationVersion()
+            && version->textInteractionFlags().testFlag(Qt::TextSelectableByKeyboard),
+            "About displays the actual build version in the current language and permits keyboard selection");
+        for (const auto name : {"aboutAppName","aboutVersion","aboutCredit"}) {
             auto *label = about->findChild<QLabel *>(name);
             check(label && about->contentsRect().contains(label->geometry())
-                && label->height()>=label->sizeHint().height(),"About text fits below the native controls");
+                && label->size().expandedTo(label->sizeHint())==label->size(),"About text fits below the native controls");
         }
-        const auto report = qEnvironmentVariable("JC_UI_REPORT_DIR");
-        if (!report.isEmpty()) check(about->grab().save(QDir(report).filePath("about.png")),"save the native About content");
+        screenshot(about,chinese ? "about-zh.png" : "about.png");
         about->reject();
     });
     window.findChild<QAction *>("aboutAction")->trigger();
+}
 
+#ifdef Q_OS_MACOS
+static void nativeDialogChrome(MainWindow &window)
+{
     using PresentationHelpers::PromptDialog;
     PromptDialog prompt(&window,"Clear authentication cache","Clear the saved sign-in?",PromptDialog::Tone::Question,"Clear",true);
     prompt.show();
@@ -1614,6 +1629,7 @@ int main(int argc,char **argv) {
 #endif
     QApplication::setApplicationName("JustConnect-window-test-"+QUuid::createUuid().toString(QUuid::Id128));
     QApplication::setApplicationDisplayName("JustConnect");
+    QApplication::setApplicationVersion(PROJ_VER);
     QStandardPaths::setTestModeEnabled(true);
 #if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
     if (argc==1) {
@@ -1768,6 +1784,7 @@ int main(int argc,char **argv) {
             check(headerGap >= 0 && headerGap < 16,"the macOS profile selector sits closer to the native controls");
             nativeDialogChrome(window);
 #endif
+            aboutDialog(window);
             nativeHome(window, logger);
             languagePreferences(window);
             updateNotices(window);
