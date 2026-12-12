@@ -60,6 +60,11 @@ SettingWindow::SettingWindow(QWidget *parent,CredentialAccess *credentials,const
     saveButton->setObjectName("saveProfileButton");saveButton->setDefault(true);
     dismissButton=ui->buttonBox->addButton(QString(),QDialogButtonBox::RejectRole);
     dismissButton->setObjectName("dismissSettingsButton");
+    // Align both groups by their styled rectangles, without native button-box insets.
+    ui->buttonBox->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+    ui->buttonBox->layout()->setContentsMargins(0,0,0,0);
+    for (auto *button : {ui->importPushButton,ui->exportPushButton,ui->resetDefaultPushButton,saveButton,dismissButton})
+        button->setAttribute(Qt::WA_LayoutUsesWidgetRect);
     profileHint=new QLabel(this);profileHint->setObjectName("profileReadOnlyHint");profileHint->setWordWrap(true);profileHint->setProperty("secondary",true);profileHint->hide();
     profileHint->setContentsMargins(0,0,ui->footerLayout->contentsMargins().right(),0);
     ui->dialogLayout->insertWidget(0,profileHint);
