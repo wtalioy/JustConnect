@@ -9,7 +9,7 @@ Install the exact Go version in [corelib/go.mod](../corelib/go.mod) and put it o
 ```sh
 sudo apt update
 sudo apt install build-essential cmake git ninja-build pkg-config python3 \
-  qt6-base-dev qt6-svg-dev qt6-tools-dev qt6-l10n-tools qt6-translations-l10n \
+  qt6-base-dev qt6-svg-dev qt6-svg-plugins qt6-tools-dev qt6-l10n-tools qt6-translations-l10n \
   libgl1-mesa-dev libegl-dev libxkbcommon-dev libfontconfig1-dev fonts-wqy-microhei \
   libwebkit2gtk-4.1-dev libx11-dev libssl-dev xvfb xauth
 ```

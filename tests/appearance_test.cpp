@@ -79,8 +79,9 @@ static void actionPromptLayout(QWidget &parent,PromptDialog::Tone tone,const QSt
         check(dialog->accessibleName()==title && heading->text()==title && text->text()==body
             && heading->font().pointSizeF()>text->font().pointSizeF()
             && heading->geometry().bottom()<text->geometry().top(),"the heading and wrapped body form a clear hierarchy");
-        check(icon->size()==QSize(44,44) && !icon->pixmap().isNull() && icon->y()==heading->y(),
-            "the icon starts at the same inset as the heading");
+        check(!icon->pixmap().isNull(),"Qt loads the prompt SVG icon");
+        check(icon->size()==QSize(44,44) && icon->y()==heading->y(),
+            "the icon starts at the same top inset as the heading");
         check(dialog->width()==qMin(504,dialog->screen()->availableGeometry().width()-32)
             && text->height()>=text->heightForWidth(text->width())
             && dialog->contentsRect().contains(text->geometry())
