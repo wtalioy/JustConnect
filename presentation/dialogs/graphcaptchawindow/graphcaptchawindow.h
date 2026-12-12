@@ -25,7 +25,7 @@ protected:
     void changeEvent(QEvent *event) override;
 
 private:
-    void updatePrompt();
+    bool validate();
     Ui::GraphCaptchaWindow *ui;
     bool textInputMode = false;
 };

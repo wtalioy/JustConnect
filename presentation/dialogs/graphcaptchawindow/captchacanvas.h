@@ -25,6 +25,9 @@ public:
         return m_img.size();
     }
 
+signals:
+    void pointsChanged();
+
 protected:
     void paintEvent(QPaintEvent *) override;
     void mousePressEvent(QMouseEvent *ev) override;

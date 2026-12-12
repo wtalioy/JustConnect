@@ -17,7 +17,7 @@ CaptchaCanvas::CaptchaCanvas(QWidget *parent) : QWidget(parent)
 void CaptchaCanvas::setImage(const QPixmap &pm)
 {
     m_img = pm;
-    m_pointsPx.clear();
+    clearAll();
     m_keyboardPoint=pm.rect().center();m_keyboardCursor=false;
     updateGeometry();
     update();
@@ -29,6 +29,7 @@ void CaptchaCanvas::clearAll()
         return;
     m_pointsPx.clear();
     update();
+    emit pointsChanged();
 }
 
 void CaptchaCanvas::paintEvent(QPaintEvent *)
@@ -90,6 +91,7 @@ void CaptchaCanvas::addPoint(const QPointF &point)
 {
     if (m_pointsPx.size()>=JC_MAX_AUTH_POINTS) return;
     m_keyboardPoint=point.toPoint();m_pointsPx.push_back(point);update();
+    emit pointsChanged();
 }
 void CaptchaCanvas::keyPressEvent(QKeyEvent *event)
 {
@@ -104,7 +106,7 @@ void CaptchaCanvas::keyPressEvent(QKeyEvent *event)
     case Qt::Key_Down: next.ry()+=step;break;
     case Qt::Key_Space: addPoint(m_keyboardPoint);event->accept();return;
     case Qt::Key_Backspace:
-        if (!m_pointsPx.isEmpty()) {m_pointsPx.removeLast();update();}
+        if (!m_pointsPx.isEmpty()) {m_pointsPx.removeLast();update();emit pointsChanged();}
         event->accept();return;
     default: QWidget::keyPressEvent(event);return;
     }

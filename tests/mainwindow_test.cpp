@@ -1085,6 +1085,13 @@ static void authenticationLanguageChangesPreserveData(MainWindow &window) {
             "clear, submit and cancel share the same text button style");
     }
     screenshot(captcha,"captcha-points.png");
+    captcha->setGraph({},true);
+    QCoreApplication::processEvents();
+    check(!codeEdit->isVisible() && !canvas->isVisible() && !captchaActions->button(QDialogButtonBox::Ok)->isVisible()
+        && captchaActions->button(QDialogButtonBox::Cancel)->isVisible()
+        && captcha->findChild<QLabel *>("codeLabel")->text().contains(QString::fromUtf8("加载失败")),
+        "an unreadable image explains the failure immediately and offers cancellation");
+    screenshot(captcha,"captcha-error.png");
     captcha->reject();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);switchLanguage("en");
     QTcpServer page;check(page.listen(QHostAddress::LocalHost),"listen on a temporary local sign-in fixture");
     QObject::connect(&page,&QTcpServer::newConnection,&page,[&] {

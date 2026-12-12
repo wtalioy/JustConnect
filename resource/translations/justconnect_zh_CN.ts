@@ -1258,52 +1258,34 @@ The account stays linked. To use another account, add a connection.</source>
         <translation>验证</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.ui" line="14"/>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp" line="76"/>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp" line="85"/>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp" line="94"/>
         <source>Image verification</source>
         <translation>图形验证码</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp" line="76"/>
         <source>The verification image could not be loaded. Retry the connection.</source>
         <translation>验证码图片加载失败，请重试连接。</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp" line="85"/>
-        <source>Enter the characters shown in the image.</source>
-        <translation>请输入图片中的字符验证码。</translation>
+        <source>Verification code is too long</source>
+        <translation>验证码过长</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp" line="94"/>
-        <source>Select the points requested in the image.</source>
-        <translation>请按图片提示点选验证码。</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp" line="121"/>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp" line="121"/>
         <source>Clear points</source>
         <translation>清空选点</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.ui" line="20"/>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp" line="123"/>
         <source>Enter the characters in the image.</source>
         <translation>请输入图片中的字符验证码：</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.ui" line="30"/>
         <source>Verification image</source>
         <translation>验证图片</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.ui" line="33"/>
         <source>Arrow keys move; Shift moves faster. Space selects a point; Backspace removes the last point.</source>
         <translation>方向键移动，Shift 加速；空格选点，退格撤销上一点。</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp" line="123"/>
         <source>Select the requested points. Arrow keys move; Space selects.</source>
         <translation>按图片提示选点，也可用方向键移动、空格选点。</translation>
     </message>

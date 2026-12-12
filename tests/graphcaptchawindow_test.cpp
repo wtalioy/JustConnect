@@ -4,6 +4,7 @@
 #include <QDialogButtonBox>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QKeyEvent>
@@ -46,8 +47,19 @@ bool submitsTextCaptcha()
         return false;
     }
 
+    auto *verify = buttonBox->button(QDialogButtonBox::Ok);
+    codeEdit->setText("  ");
+    if (verify->isEnabled()) return false;
+    const QString oversized(JC_MAX_AUTH_CODE / 2, QChar(0x7801));
+    codeEdit->setText(oversized);
+    if (verify->isEnabled() || codeEdit->text()!=oversized
+        || !window.findChild<QLabel *>("codeLabel")->text().contains("too long")) return false;
+    window.accept();
+    if (!submitted.isEmpty()) return false;
+    codeEdit->setText(QString(JC_MAX_AUTH_CODE, 'a'));
+    if (!verify->isEnabled()) return false;
     codeEdit->setText(" A1b2 ");
-    buttonBox->button(QDialogButtonBox::Ok)->click();
+    verify->click();
     if (submitted["code"] != "A1b2")
     {
         qCritical() << "text captcha submission failed:" << submitted;
@@ -119,10 +131,15 @@ bool rejectsUnsupportedOrOversizedImagesBeforeDecode()
         if(data.isEmpty() || !window.findChild<CaptchaCanvas *>()->image().isNull()){
             qCritical()<<"oversized or unsupported captcha decoded";return false;
         }
+        if (!window.findChild<QLabel *>("codeLabel")->text().contains("could not be loaded")
+            || window.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->isEnabled()) return false;
     }
     for(const auto &data:QList<QByteArray>{createCaptchaImage(16,16,"JPEG"),QByteArray::fromBase64("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")}) {
         GraphCaptchaWindow window;window.setGraph(data,true);
-        if(window.findChild<CaptchaCanvas *>()->image().isNull())return false;
+        if(window.findChild<CaptchaCanvas *>()->image().isNull()) {
+            qCritical()<<"cannot load a supported captcha fixture, check Qt image plugins";
+            return false;
+        }
     }
     return true;
 }
@@ -134,13 +151,20 @@ bool keyboardSelectionRetainsImageCoordinatesAndLimits()
     const auto key=[&](int value,Qt::KeyboardModifiers modifiers=Qt::NoModifier) {
         QKeyEvent event(QEvent::KeyPress,value,modifiers);QApplication::sendEvent(canvas,&event);
     };
+    auto *buttons=window.findChild<QDialogButtonBox *>();
+    const auto ready=[&](bool expected) {
+        return buttons->button(QDialogButtonBox::Ok)->isEnabled()==expected
+            && buttons->button(QDialogButtonBox::Reset)->isEnabled()==expected;
+    };
+    if (!ready(false)) return false;
     for(int i=0;i<4;++i)key(Qt::Key_Right,Qt::ShiftModifier);
     for(int i=0;i<4;++i)key(Qt::Key_Down,Qt::ShiftModifier);
     key(Qt::Key_Space);
-    if(canvas->pointsPx()!=QVector<QPointF>{QPointF(11,7)})return false;
+    if(!ready(true) || canvas->pointsPx()!=QVector<QPointF>{QPointF(11,7)})return false;
     canvas->resize(480,320);key(Qt::Key_Left);key(Qt::Key_Up);key(Qt::Key_Space);
     if(canvas->pointsPx().last()!=QPointF(10,6))return false;
     key(Qt::Key_Backspace);if(canvas->pointsPx().size()!=1)return false;
+    key(Qt::Key_Backspace);if(!ready(false))return false;
     for(int i=0;i<JC_MAX_AUTH_POINTS+2;++i)key(Qt::Key_Space);
     if(canvas->pointsPx().size()!=JC_MAX_AUTH_POINTS)return false;
     window.setGraph(createCaptchaImage(),true);key(Qt::Key_Space);
@@ -166,7 +190,7 @@ bool limitsCapturedPoints()
     }
     if(canvas->pointsPx().size()!=JC_MAX_AUTH_POINTS)return false;
     window.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Reset)->click();
-    return canvas->pointsPx().isEmpty();
+    return canvas->pointsPx().isEmpty() && !reset->isEnabled() && !ok->isEnabled();
 }
 
 

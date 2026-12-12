@@ -16,9 +16,6 @@
   <layout class="QVBoxLayout" name="verticalLayout">
    <item>
     <widget class="QLabel" name="codeLabel">
-     <property name="text">
-      <string>Enter the characters in the image.</string>
-     </property>
      <property name="wordWrap">
       <bool>true</bool>
      </property>
