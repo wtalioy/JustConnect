@@ -63,6 +63,9 @@ ServerSettingsWidget::ServerSettingsWidget(QWidget *parent) : QWidget(parent) {
     httpPort->setRange(0,65535);
     httpPort->setValue(DefaultSettings::DefaultHTTPPort);
     clashHelp=new QLabel(this);
+    routingHelp=new QLabel(this);
+    routingHelp->setObjectName("routingModeHelp");
+    routingHelp->setWordWrap(true);
     connect(routingMode,&QComboBox::currentIndexChanged,this,&ServerSettingsWidget::updateRoutingFields);
     for(auto *field:QList<QWidget *>{address,port,routingMode,socksPort,httpPort}) {
         auto *label=new QLabel(this);label->setBuddy(field);
@@ -70,6 +73,7 @@ ServerSettingsWidget::ServerSettingsWidget(QWidget *parent) : QWidget(parent) {
         field->ensurePolished();
         label->setMinimumHeight(qBound(field->minimumHeight(), field->sizeHint().height(), field->maximumHeight()));
         form->addRow(label,field);
+        if (field==routingMode) form->addRow(routingHelp);
     }
     layout->addLayout(form);
     routingWarning=new QLabel(this);
@@ -119,6 +123,10 @@ ServerSettingsWidget::ServerSettingsWidget(QWidget *parent) : QWidget(parent) {
 }
 void ServerSettingsWidget::updateRoutingFields() {
     const bool local=routingMode->currentData().toString()==DefaultSettings::LocalProxyMode;
+    routingHelp->setText(local
+        ? tr("Configure your browser or SSH client to use this proxy. System routing and DNS stay unchanged.")
+        : tr("Routes campus traffic for your apps, including browsers and SSH. Changing system routes and DNS requires authorization."));
+    routingMode->setAccessibleDescription(routingHelp->text());
     form->setRowVisible(socksPort,local);
     form->setRowVisible(httpPort,local);
     clashHelp->setVisible(local);
@@ -156,7 +164,7 @@ void ServerSettingsWidget::retranslate() {
     }
 #endif
     qobject_cast<QLabel *>(form->labelForField(socksPort))->setText(tr("Local SOCKS5 port"));
-    socksPort->setSpecialValueText(tr("Off"));
+    socksPort->setSpecialValueText(tr("Required"));
     qobject_cast<QLabel *>(form->labelForField(httpPort))->setText(tr("Local HTTP port"));
     httpPort->setSpecialValueText(tr("Off"));
     clashHelp->setText(tr("Import or copy the script from the connection menu. After importing, reactivate profiles in Clash Verge Rev."));

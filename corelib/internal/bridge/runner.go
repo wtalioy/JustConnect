@@ -104,6 +104,9 @@ func RunProtocol(ctx context.Context, config Config, host *Session) Status {
 	if errors.Is(err, corelib.ErrLocalProxyListen) {
 		return LocalProxyListen
 	}
+	if errors.Is(err, corelib.ErrLocalHTTPListen) {
+		return LocalHTTPListen
+	}
 	if errors.Is(err, mihomo.ErrAmbiguous) {
 		return Unsupported
 	}

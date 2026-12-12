@@ -559,12 +559,20 @@ You may need to sign in again. Passwords, TOTP and other accounts are kept.</sou
         <translation>此连接没有已保存的登录缓存。</translation>
     </message>
     <message>
-        <source>The local SOCKS5 port could not be opened. Close the app using it or change the port in connection settings.</source>
-        <translation>无法打开本地 SOCKS5 端口。请关闭占用端口的应用，或在连接设置中更换端口。</translation>
-    </message>
-    <message>
         <source>Clear</source>
         <translation>清除</translation>
+    </message>
+    <message>
+        <source>Local proxy unavailable</source>
+        <translation>本地代理不可用</translation>
+    </message>
+    <message>
+        <source>Could not open %1 port %2. Close the app using it or choose another port.</source>
+        <translation>无法打开 %1 端口 %2。请关闭占用该端口的应用，或换一个端口。</translation>
+    </message>
+    <message>
+        <source>Edit ports</source>
+        <translation>修改端口</translation>
     </message>
 </context>
 <context>
@@ -2153,6 +2161,22 @@ Some system settings may have changed. Check them before retrying.</source>
     <message>
         <source>Optional. One IPv4 address and TCP port per line, e.g. 192.0.2.10:22</source>
         <translation>可选。每行一个 IPv4 地址和 TCP 端口，例如 192.0.2.10:22</translation>
+    </message>
+    <message>
+        <source>Local HTTP port</source>
+        <translation>本地 HTTP 端口</translation>
+    </message>
+    <message>
+        <source>Required</source>
+        <translation>必填</translation>
+    </message>
+    <message>
+        <source>Configure your browser or SSH client to use this proxy. System routing and DNS stay unchanged.</source>
+        <translation>需要在浏览器或 SSH 客户端中设置代理。系统路由和 DNS 保持不变。</translation>
+    </message>
+    <message>
+        <source>Routes campus traffic for your apps, including browsers and SSH. Changing system routes and DNS requires authorization.</source>
+        <translation>自动为浏览器、SSH 等应用分流校园流量。修改系统路由和 DNS 需要授权。</translation>
     </message>
 </context>
 <context>

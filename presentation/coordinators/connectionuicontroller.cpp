@@ -401,8 +401,16 @@ void ConnectionUiController::showConnectionError(ConnectionError error)
         message=tr("The network connection failed. Check DNS, connectivity and the server address.");
         break;
     case ConnectionError::LOCAL_PROXY_LISTEN:
-        message=tr("The local SOCKS5 port could not be opened. Close the app using it or change the port in connection settings.");
-        break;
+    case ConnectionError::LOCAL_HTTP_LISTEN: {
+        const auto proxy=connectionSession->proxyOptions();
+        const bool http=error==ConnectionError::LOCAL_HTTP_LISTEN;
+        const QString port=(http ? proxy.httpBind : proxy.socksBind).section(':',-1);
+        if (PresentationHelpers::actionPrompt(parentWidget,tr("Local proxy unavailable"),
+            tr("Could not open %1 port %2. Close the app using it or choose another port.").arg(http ? "HTTP" : "SOCKS5",port),
+            tr("Edit ports"),PromptDialog::Tone::Warning))
+            emit configurationRequested();
+        return;
+    }
     case ConnectionError::TIMED_OUT:
         message=tr("The connection or sign-in timed out. Please retry.");
         break;

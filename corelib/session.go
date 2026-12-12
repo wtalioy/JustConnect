@@ -28,6 +28,7 @@ const DefaultSessionRefreshInterval = 5 * time.Minute
 const DefaultNodeRefreshInterval = 5 * time.Minute
 
 var ErrLocalProxyListen = errors.New("local SOCKS5 listener unavailable")
+var ErrLocalHTTPListen = errors.New("local HTTP listener unavailable")
 
 type Options struct {
 	Client             atrust.ClientOptions
@@ -194,7 +195,7 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 		if options.HTTP != "" {
 			reservedHTTP, err = service.ListenLoopback(ctx, options.HTTP)
 			if err != nil {
-				return fmt.Errorf("%w: %w", ErrLocalProxyListen, err)
+				return fmt.Errorf("%w: %w", ErrLocalHTTPListen, err)
 			}
 			defer func() {
 				if reservedHTTP != nil {

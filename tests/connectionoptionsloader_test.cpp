@@ -25,6 +25,7 @@ int main(int argc,char **argv) {
         settings.setValue("JustConnect/LoginDomain","selected-domain");
         settings.setValue("JustConnect/PhoneCountryCode","86");
         settings.setValue("JustConnect/PhoneNumber","123456");
+        settings.setValue(DefaultSettings::RoutingModeKey,DefaultSettings::LocalProxyMode);
         settings.setValue("JustConnect/SOCKS5Port",0); settings.setValue("JustConnect/HTTPPort",11081);
         settings.setValue("JustConnect/OutsideAccess",true);
         settings.setValue("JustConnect/ExtraArguments","-password obsolete-argument");

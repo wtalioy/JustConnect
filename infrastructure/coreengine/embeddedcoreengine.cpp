@@ -119,6 +119,7 @@ ConnectionError connectionError(int status) {
     if (status == JC_TLS_PROTOCOL) return ConnectionError::TLS_PROTOCOL;
     if (status == JC_NETWORK_FAILURE) return ConnectionError::NETWORK_FAILED;
     if (status == JC_LOCAL_PROXY_LISTEN) return ConnectionError::LOCAL_PROXY_LISTEN;
+    if (status == JC_LOCAL_HTTP_LISTEN) return ConnectionError::LOCAL_HTTP_LISTEN;
     if (status == JC_TIMEOUT) return ConnectionError::TIMED_OUT;
     if (status == JC_AUTH_UNSUPPORTED) return ConnectionError::AUTHENTICATION_UNSUPPORTED;
     if (status == JC_PERMISSION_DENIED) return ConnectionError::PERMISSION_DENIED;

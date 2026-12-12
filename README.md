@@ -69,7 +69,7 @@ Use the built-in Fudan University profile or add one for your aTrust gateway. Bo
 
 #### Automatic routing
 
-The default. Click **Connect** and follow the sign-in and network permission prompts. JustConnect routes campus traffic through the gateway and leaves the rest on your existing network.
+The default. Click **Connect** and follow the sign-in and network permission prompts. JustConnect routes campus traffic through the gateway and leaves the rest on your existing network. It chooses temporary loopback ports for browser integration. To use fixed proxy ports, select **Local proxy only**.
 
 #### Local proxy only
 

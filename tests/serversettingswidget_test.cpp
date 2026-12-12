@@ -69,9 +69,22 @@ int main(int argc,char **argv) {
 #else
     check(routingWarning->isHidden(), "the Linux setup notice is hidden on other platforms");
 #endif
+    auto *routingHelp=editor.findChild<QLabel *>("routingModeHelp");
+    check(routingHelp && routingHelp->isVisible() && routingHelp->text().contains("authorization"),
+        "automatic routing explains its system scope");
     mode->setCurrentIndex(1);
     check(routingWarning->isHidden(),"local proxy mode hides the automatic routing notice");
     localPort->setValue(32081);
+    httpPort->setValue(0);
+    check(routingHelp->text().contains("SSH") && routingHelp->text().contains("unchanged")
+        && localPort->specialValueText()=="Required","manual setup explains app configuration and the mandatory SOCKS port");
+    mode->setCurrentIndex(0);
+    const auto automatic=SavedConnectionService::load(editor.settingsValues());
+    check(automatic.proxy.httpBind=="127.0.0.1:0" && automatic.proxy.socksBind=="127.0.0.1:0",
+        "automatic browser coexistence gets independent loopback ports even with local HTTP disabled");
+    mode->setCurrentIndex(1);
+    check(SavedConnectionService::load(editor.settingsValues()).proxy.httpBind.isEmpty() && localPort->value()==32081,
+        "returning to local mode preserves disabled HTTP and the user's SOCKS port");
     httpPort->setValue(32082);
     extraRoutes->setPlainText("192.0.2.18:22");
     auto local=SavedConnectionService::load(editor.settingsValues());

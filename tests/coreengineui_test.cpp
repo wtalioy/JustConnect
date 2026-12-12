@@ -520,6 +520,26 @@ static void platformFailureDetailAppearsInTheErrorDialog() {
     });closeError.start(1);
     session.start({},{});emit network->stopped(network->attempt,{});closeError.stop();
     check(errorShown,"failed platform setup surfaces its concrete cause, not only a generic message");
+    closeError.disconnect();
+    ConnectionOptions local;
+    local.routingMode=RoutingMode::LocalProxy;
+    local.proxy.socksBind="127.0.0.1:32100";
+    local.proxy.httpBind="127.0.0.1:32101";
+    int edits=0;
+    QObject::connect(&controller,&ConnectionUiController::configurationRequested,[&]{++edits;});
+    QObject::connect(&closeError,&QTimer::timeout,[&]{
+        for(auto *widget:QApplication::topLevelWidgets()) if(auto *box=qobject_cast<PromptDialog *>(widget);box && box->isVisible()) {
+            check(box->text().contains(edits ? "HTTP port 32101" : "SOCKS5 port 32100")
+                && box->primaryButton()->text()=="Edit ports","a listener failure identifies the editable port");
+            box->primaryButton()->click();
+        }
+    });
+    closeError.start(1);
+    for (auto error : {ConnectionError::LOCAL_PROXY_LISTEN,ConnectionError::LOCAL_HTTP_LISTEN}) {
+        check(session.start(local,{}),"start local proxy after platform cleanup");
+        emit engine->finished(error);
+    }
+    check(edits==2,"each port conflict offers to edit settings before retrying");
 }
 
 static void failedNetworkRecoveryOffersRetryWhileCoreStops() {
@@ -1224,8 +1244,7 @@ static void gateway(const QJsonObject &config) {
     settings.setValue("JustConnect/AuthSubType",p.endpoint.authSubType);settings.setValue("JustConnect/LoginDomain",p.endpoint.loginDomain);
     settings.setValue("JustConnect/PhoneCountryCode",p.endpoint.phone.section('-',0,0));settings.setValue("JustConnect/PhoneNumber",p.endpoint.phone.section('-',1));
     settings.setValue("JustConnect/TLSCAPEM",p.tls.caPem);settings.setValue(DefaultSettings::RememberAuthentication,true);
-    settings.setValue("JustConnect/SOCKS5Port",QUrl("http://"+p.proxy.socksBind).port());
-    settings.setValue("JustConnect/HTTPPort",QUrl("http://"+p.proxy.httpBind).port());settings.sync();
+    settings.setValue(DefaultSettings::HTTPPortKey,0);settings.sync();
     auto backend=std::make_unique<MemoryCredentialStore>();auto *store=backend.get();CredentialAccess access(std::move(backend));
     QPushButton connectButton(&parent);QAction trayAction(&parent);ApplicationLogger logger;
     SystemProxySession systemProxy(std::make_unique<ProxyBackend>());
@@ -1258,6 +1277,7 @@ static void gateway(const QJsonObject &config) {
     until([&] { return session.state() == ConnectionState::Running; });
     until([&]{return resourceSnapshots==2 && networkSnapshots==1 && networkPolicy.status()==CoreEngine::RequestStatus::Success;});
     check(resourceStatus==CoreEngine::RequestStatus::Success,"Qt receives ready resources without another authentication");
+    const auto activeListeners=readyResources["listeners"].toObject();
     engine->updateCoexistence(generation,{});
     until([&]{return coexistenceAcks==1;});
     engine->readSnapshot(CoreEngine::Snapshot::Coexistence,generation);
@@ -1335,7 +1355,7 @@ static void gateway(const QJsonObject &config) {
     });
     check(nativeListening.tryAcquire(1, 5000), "native protection server became ready");
     auto connectProtected = [&](QTcpSocket &socket, bool name) {
-        ProxyCheck::connectProxy(socket, listeners["socks"].toString());
+        ProxyCheck::connectProxy(socket, activeListeners["socks"].toString());
         check(socket.write(QByteArray::fromHex("050100")) == 3
             && (socket.bytesToWrite() == 0 || socket.waitForBytesWritten(5000)), "protected SOCKS greeting");
         check(ProxyCheck::receive(socket, 2) == QByteArray::fromHex("0500"), "protected SOCKS authentication");
@@ -1398,7 +1418,7 @@ static void gateway(const QJsonObject &config) {
     check(networkPolicy.campusAddresses().isEmpty(), "Returning to original removed the confirmed campus exception");
     std::cout << "PASS: initial native address/name protection and live exact campus/original choices\n";
     until([&]{return !access.isBusy(settings.fileName());});
-    ProxyCheck::exercise(listeners, [&] {
+    ProxyCheck::exercise(activeListeners, [&] {
         session.stop();
         until([&] { return completed == 1; });
     });

@@ -145,8 +145,8 @@ int main(int argc,char **argv) {
           && settings.value(DefaultSettings::SignInMethodName)=="Campus password",
           "the selected authentication identity and displayed name survive settings reload/apply");
       const auto reloaded=SavedConnectionService::load(settings);
-      check(!reloaded.tls.verify && reloaded.proxy.socksBind.isEmpty()
-          && reloaded.proxy.httpBind=="127.0.0.1:19443" && reloaded.dns.ttl==61 && reloaded.behavior.rememberAuthentication
+      check(!reloaded.tls.verify && settings.value(DefaultSettings::SocksPortKey).toInt()==0
+          && settings.value(DefaultSettings::HTTPPortKey).toInt()==19443 && reloaded.dns.ttl==61 && reloaded.behavior.rememberAuthentication
           && reloaded.keepAlive.mode=="target" && reloaded.keepAlive.url=="https://campus.example.invalid/status",
           "validated settings draft and reloaded connection share TLS, disabled listener, port and DNS values"); }
     unexpectedMessage.stop();

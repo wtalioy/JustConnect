@@ -45,17 +45,26 @@ func TestLocalProxyOnlyLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer occupied.Close()
-	c.Listeners.SOCKS = occupied.Addr().String()
-	c.Listeners.HTTP = ""
-	if _, status := e.Start(h, configBytes(t, c)); status != OK {
-		t.Fatal(status)
+	free := freeAddress(t)
+	for _, conflict := range []struct {
+		socks, http string
+		want        Status
+	}{
+		{occupied.Addr().String(), "", LocalProxyListen},
+		{free, occupied.Addr().String(), LocalHTTPListen},
+	} {
+		c.Listeners.SOCKS, c.Listeners.HTTP = conflict.socks, conflict.http
+		if _, status := e.Start(h, configBytes(t, c)); status != OK {
+			t.Fatal(status)
+		}
+		if event := next(t, e, h); event.State != "starting" {
+			t.Fatal(event)
+		}
+		if event := next(t, e, h); event.Type != "terminal" || event.Status != conflict.want {
+			t.Fatal("identify the occupied listener before sign-in", event)
+		}
 	}
-	if event := next(t, e, h); event.State != "starting" {
-		t.Fatal(event)
-	}
-	if event := next(t, e, h); event.Type != "terminal" || event.Status != LocalProxyListen {
-		t.Fatal("port conflict should end before sign-in", event)
-	}
+	// Reuse both ports immediately, including the SOCKS listener reserved before HTTP failed.
 	occupied.Close()
 	if _, status := e.Start(h, configBytes(t, c)); status != OK {
 		t.Fatal(status)
