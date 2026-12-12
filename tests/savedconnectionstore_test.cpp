@@ -26,8 +26,10 @@ bool createsIndependentEmptyConnections()
     source.sync();
     const auto original = read(source.fileName());
     if (original.isEmpty() || manager.createConnection("work") != "work"
-        || manager.createConnection("work") != "work_2") return false;
+        || manager.createConnection("work") != "work_2"
+        || manager.createConnection("  ../Work … __ lab/../Two--3. ") != "Work_lab_Two--3") return false;
     return read(source.fileName()) == original
+        && QFileInfo(folder.filePath("connections/Work_lab_Two--3.ini")).isFile()
         && QFileInfo(manager.connectionPath("work")).size() == 0
         && QFileInfo(manager.connectionPath("work_2")).size() == 0;
 }

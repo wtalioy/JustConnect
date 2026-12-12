@@ -154,9 +154,9 @@ bool SavedConnectionStore::removeConnection(const QString &connectionId) const
 
 QString SavedConnectionStore::normalizeConnectionId(const QString &name) const
 {
+    static const QRegularExpression separators(QStringLiteral("[^a-zA-Z0-9-]+"));
     QString normalized = name.trimmed();
-    normalized.replace(QRegularExpression("[^a-zA-Z0-9_-]"), "_");
-    normalized.replace(QRegularExpression("_+"), "_");
+    normalized.replace(separators, QStringLiteral("_"));
     if (normalized.startsWith('_'))
     {
         normalized.remove(0, 1);
