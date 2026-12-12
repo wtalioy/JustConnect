@@ -251,8 +251,8 @@ This connection remains usable. You may need to sign in again later.</source>
     </message>
     <message>
         <location filename="../../presentation/coordinators/connectiondiagnostics.cpp" line="93"/>
-        <source>HTTP %1 · SOCKS %2</source>
-        <translation>HTTP %1 · SOCKS %2</translation>
+        <source>SOCKS5 %1 · HTTP %2</source>
+        <translation>SOCKS5 %1 · HTTP %2</translation>
     </message>
     <message>
         <location filename="../../presentation/coordinators/connectiondiagnostics.cpp" line="106"/>

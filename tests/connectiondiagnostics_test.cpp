@@ -120,7 +120,7 @@ try
     }
     check(policy.status() == CoreEngine::RequestStatus::Success, "confirm the actual shared policy model");
     auto report = diagnostics.report();
-    check(report.contains("System capture: Ready") && report.contains("HTTP 18080") &&
+    check(report.contains("System capture: Ready") && report.contains("SOCKS5 Unknown · HTTP 18080") &&
               report.contains("campus Configured") && !report.contains("192.0.2.53") && report.contains("Routing policy:") &&
               report.startsWith("JustConnect 1.2.3-test") && report.contains(QSysInfo::buildCpuArchitecture())
               && report.contains(QSysInfo::prettyProductName()) && report.contains("Routing mode: Automatic routing") &&
@@ -218,7 +218,7 @@ try
     emit engine->connectionEstablished();
     report=diagnostics.report();
     check(report.contains("Routing mode: Local proxy only")
-        && report.contains("Local entry: HTTP 127.0.0.1:11081 · SOCKS 127.0.0.1:11080")
+        && report.contains("Local entry: SOCKS5 127.0.0.1:11080 · HTTP 127.0.0.1:11081")
         && report.contains("Campus exit: Campus tunnel") && report.contains("System capture: Off")
         && !report.contains("Clash"),
         "local proxy diagnostics name both entry points beside Local entry while the session runs");

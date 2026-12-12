@@ -327,13 +327,13 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields(bool forSharin
         append(tr("Latest notice"),warning);
     };
     const auto inactiveExit=connection->isActive() ? unknown : tr("Not active");
+    const auto localEntry=[](const QString &socks,const QString &http) {
+        return http.isEmpty() ? tr("SOCKS5 %1").arg(socks) : tr("SOCKS5 %1 · HTTP %2").arg(socks,http);
+    };
     if (usesLocalProxy()) {
         const bool ready = connection->localProxyReady();
         const auto proxyOptions = localEndpoints();
-        const auto entry = ready ? (proxyOptions.httpBind.isEmpty()
-                                        ? tr("SOCKS5 %1").arg(proxyOptions.socksBind)
-                                        : tr("HTTP %1 · SOCKS %2").arg(proxyOptions.httpBind, proxyOptions.socksBind))
-                                 : tr("Not active");
+        const auto entry = ready ? localEntry(proxyOptions.socksBind,proxyOptions.httpBind) : tr("Not active");
         QList<Field> result{{tr("Routing mode"),tr("Local proxy only")},{tr("Local entry"),entry}};
         appendEvents(result);
         result.append({tr("System capture"),tr("Off")});
@@ -379,7 +379,7 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields(bool forSharin
     appendEvents(result);
     result.append({tr("System capture"),capture});
     result.append({tr("Local entry"),connection->isActive()
-        ? tr("HTTP %1 · SOCKS %2").arg(endpoint("http"),endpoint("socks")) : tr("Not active")});
+        ? localEntry(endpoint("socks"),endpoint("http")) : tr("Not active")});
     QString dns = unknown;
     if (confirmed)
     {
