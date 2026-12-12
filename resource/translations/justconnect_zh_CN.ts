@@ -2806,6 +2806,14 @@ Some system settings may have changed. Check them before retrying.</source>
         <source>You can choose “Local proxy only” to leave system DNS unchanged.</source>
         <translation>也可以选择“仅本地代理”，保留系统 DNS 设置。</translation>
     </message>
+    <message>
+        <source>Preset domains</source>
+        <translation>预设域名</translation>
+    </message>
+    <message>
+        <source>Select a domain to add it to the draft. Checked domains already have a rule.</source>
+        <translation>选择域名即可加入草稿。已勾选的域名已有规则。</translation>
+    </message>
 </context>
 <context>
     <name>SettingWindow</name>

@@ -6,6 +6,9 @@
 #include <QLabel>
 #include <QFormLayout>
 #include <QLineEdit>
+#include <QMenu>
+#include <QPushButton>
+#include <QSet>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -23,14 +26,19 @@ ServerSettingsWidget::ServerSettingsWidget(QFormLayout *endpointForm, QWidget *p
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0,0,0,0);
     layout->setSpacing(12);
-    const auto addTextSection=[&](QLabel *label,QPlainTextEdit *editor,QLabel *help=nullptr) {
+    const auto addTextSection=[&](QLabel *label,QPlainTextEdit *editor,QLabel *help=nullptr,QPushButton *action=nullptr) {
         auto *section=new QVBoxLayout;
         section->setContentsMargins(0,0,0,0);
         section->setSpacing(8);
         label->setMinimumHeight(28);
         label->setBuddy(editor);
         editor->setMaximumHeight(112);
-        section->addWidget(label);
+        if (action) {
+            auto *header=new QHBoxLayout;
+            header->addWidget(label,1);
+            header->addWidget(action);
+            section->addLayout(header);
+        } else section->addWidget(label);
         section->addWidget(editor);
         if (help) {
             help->setWordWrap(true);
@@ -116,7 +124,44 @@ ServerSettingsWidget::ServerSettingsWidget(QFormLayout *endpointForm, QWidget *p
     rulesHelp=new QLabel(this);
     rulesHelp->setObjectName("domainDnsHelp");
     domainDnsLabel=new QLabel(this);
-    addTextSection(domainDnsLabel,domainDnsRules,rulesHelp);
+    presetDomains=new QPushButton(this);
+    presetDomains->setObjectName("presetDomainsButton");
+    presetDomains->setAutoDefault(false);
+    auto *menu=new QMenu(presetDomains);
+    presetDomains->setMenu(menu);
+    const auto updatePreset=[this] {
+        presetDomains->setVisible(DefaultSettings::matchesBuiltInServer(serverAddress())
+            && serverPort()==DefaultSettings::builtInConnection().value("JustConnect/ServerPort").toInt());
+    };
+    connect(address,&QLineEdit::textChanged,this,updatePreset);
+    connect(port,&QSpinBox::valueChanged,this,updatePreset);
+    updatePreset();
+    connect(menu,&QMenu::aboutToShow,this,[this,menu] {
+        menu->clear();
+        const auto domain=[](const QString &line) {
+            auto host=line.simplified().section(' ',0,0).toLower();
+            if (host.endsWith('.')) host.chop(1);
+            return host;
+        };
+        QSet<QString> existing;
+        for (auto block=domainDnsRules->document()->begin();block.isValid();block=block.next())
+            existing.insert(domain(block.text()));
+        const auto rules=DefaultSettings::builtInConnection().value(DefaultSettings::DomainDnsRules).toString();
+        for (const auto &rule:rules.split('\n',Qt::SkipEmptyParts)) {
+            const bool present=existing.contains(domain(rule));
+            auto *item=menu->addAction(rule,this,[this,rule] {
+                auto cursor=domainDnsRules->textCursor();
+                cursor.movePosition(QTextCursor::End);
+                cursor.insertText(cursor.atBlockStart() ? rule : "\n"+rule);
+                domainDnsRules->setTextCursor(cursor);
+                domainDnsRules->setFocus();
+            });
+            item->setCheckable(true);
+            item->setChecked(present);
+            item->setEnabled(!present);
+        }
+    });
+    addTextSection(domainDnsLabel,domainDnsRules,rulesHelp,presetDomains);
     layout->addStretch();
     connect(verify,&QCheckBox::toggled,warning,[this](bool checked){warning->setVisible(!checked);});
     connect(allowUnverifiedNodes,&QCheckBox::toggled,nodeWarning,&QLabel::setVisible);
@@ -177,6 +222,9 @@ void ServerSettingsWidget::retranslate() {
     caPem->setAccessibleName(tr("Server CA"));
     caPem->setPlaceholderText(tr("Optional server CA in PEM format. Leave empty to use system trust."));
     domainDnsLabel->setText(tr("Per-domain DNS"));
+    presetDomains->setText(tr("Preset domains"));
+    presetDomains->setToolTip(tr("Select a domain to add it to the draft. Checked domains already have a rule."));
+    presetDomains->setAccessibleDescription(presetDomains->toolTip());
     updateRoutingFields();
 }
 void ServerSettingsWidget::load(const QSettings &settings) {

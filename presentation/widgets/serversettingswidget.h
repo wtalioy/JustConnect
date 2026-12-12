@@ -6,6 +6,7 @@ class QLabel;
 class QCheckBox;
 class QComboBox;
 class QPlainTextEdit;
+class QPushButton;
 class QLineEdit;
 class QSettings;
 class QSpinBox;
@@ -38,6 +39,7 @@ private:
     QCheckBox *allowUnverifiedNodes;
     QPlainTextEdit *caPem;
     QPlainTextEdit *domainDnsRules;
+    QPushButton *presetDomains;
     QPlainTextEdit *clashTargets;
     bool builtIn = false;
 };

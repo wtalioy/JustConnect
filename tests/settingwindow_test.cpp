@@ -214,18 +214,54 @@ int main(int argc,char **argv) {
         }
     }); dismiss.start(1);
     auto open=[&] { auto *window=new SettingWindow(nullptr,&access,CredentialAccess::source(settings,ApplicationPaths::clientDataFile("fixture"))); window->show();ready(); return window; };
+    const auto edit=[&](QSettings &profile) {
+        auto *editor=new SettingWindow(nullptr,&access,CredentialAccess::source(profile,{}));
+        editor->show();until([&]{return !access.isBusy(profile.fileName());});app.processEvents();
+        return editor;
+    };
+    {
+        QSettings legacy(directory.filePath("legacy-server.ini"),QSettings::IniFormat);
+        DefaultSettings::reset(legacy);DefaultSettings::applyBuiltInConnection(legacy);
+        legacy.setValue("JustConnect/ConnectionKind","Custom");
+        const QString original="ZB.fudan.edu.cn.\t192.0.2.53\ncustom.example.edu\n";
+        legacy.setValue(DefaultSettings::DomainDnsRules,original);
+        auto *editor=edit(legacy);
+        auto *rules=editor->findChild<QPlainTextEdit *>("domainDnsRulesEdit");
+        auto *button=editor->findChild<QPushButton *>("presetDomainsButton");
+        auto *menu=button->menu();
+        check(button->isVisibleTo(editor),"an older connection can compare the preset for its endpoint");
+        auto *area=editor->findChild<QScrollArea *>("loginTab");
+        area->verticalScrollBar()->setValue(button->mapTo(area->widget(),QPoint()).y());
+        app.processEvents();
+        capture(editor,"domain-dns");
+        menu->popup(button->mapToGlobal(button->rect().bottomLeft()));app.processEvents();
+        const auto entries=menu->actions();
+        check(entries.size()==3 && entries.first()->isChecked() && !entries.first()->isEnabled()
+            && entries[1]->isEnabled() && entries[1]->text()=="cloud.fudan.edu.cn","an explicit DNS server counts as an existing rule");
+        capture(menu,"domain-dns-menu");
+        menu->setActiveAction(entries[1]);
+        QKeyEvent select(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+        QApplication::sendEvent(menu,&select);
+        check(rules->toPlainText()==original+"cloud.fudan.edu.cn" && legacy.value(DefaultSettings::DomainDnsRules)==original,
+            "one missing name is appended to the draft without replacing the custom DNS or adding the other preset");
+        rules->undo();
+        check(rules->toPlainText()==original,"a preset addition is one undo step");
+        rules->redo();
+        auto *port=editor->findChild<QSpinBox *>("serverPortSpinBox");
+        port->setValue(8443);check(button->isHidden(),"different service port hides presets");
+        port->setValue(443);check(button->isVisibleTo(editor),"restoring the preset endpoint restores the comparison");
+        editor->findChild<QLineEdit *>("serverAddressLineEdit")->setText("vpn.example.edu");
+        check(button->isHidden(),"unrelated hosts do not offer the preset");
+        editor->reject();
+        check(legacy.value(DefaultSettings::DomainDnsRules)==original,"cancelling preserves intentional omissions");
+    }
     {
         QSettings linked(directory.filePath("linked.ini"),QSettings::IniFormat);
         DefaultSettings::reset(linked);
         linked.setValue("JustConnect/ServerAddress","vpn.first.invalid");
         linked.setValue("JustConnect/AuthType","cas");
         linked.setValue("Credential/Username","example-user");
-        const auto edit=[&] {
-            auto *editor=new SettingWindow(nullptr,&access,CredentialAccess::source(linked,{}));
-            editor->show();until([&]{return !access.isBusy(linked.fileName());});app.processEvents();
-            return editor;
-        };
-        auto *editor=edit();
+        auto *editor=edit(linked);
         auto *account=editor->findChild<QLabel *>("linkedAccountLabel");
         check(account->isVisibleTo(editor) && account->text().contains(QStringLiteral("ex•••er"))
             && editor->findChild<QLineEdit *>("usernameLineEdit")->text().isEmpty(),
@@ -235,7 +271,7 @@ int main(int argc,char **argv) {
         editor->findChild<QPushButton *>("saveProfileButton")->click();
         until([&]{return !access.isBusy(linked.fileName());});
         check(linked.value("Credential/Username")=="example-user","disabling reuse preserves the account binding");
-        editor=edit();
+        editor=edit(linked);
         editor->findChild<QLineEdit *>("serverAddressLineEdit")->setText("vpn.second.invalid");
         auto *method=editor->findChild<QComboBox *>("authTypeComboBox");
         method->setCurrentIndex(method->findData("cas"));
