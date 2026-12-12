@@ -125,6 +125,8 @@ int main(int argc,char **argv) {
         } else if (mode=="denied") {
             expect(store->write(a,original()),CredentialStatus::PermissionDenied,"real bus policy denies writing");
             expect(store->read(a),CredentialStatus::NotFound,"denied write created no secret");
+            expect(store->writePersistent(b,proxyRecord()),CredentialStatus::PermissionDenied,"bus policy also applies to journals");
+            expect(store->read(b),CredentialStatus::NotFound,"denied recovery write created no fallback file");
         } else if (mode=="locked") locked(*store,a);
         else if (mode=="prepare") prepare(*store,a,b);
         else if (mode=="finish") finish(*store,a,b);
@@ -144,6 +146,10 @@ int main(int argc,char **argv) {
             const auto payload=original()+QByteArray("restart sentinel");
             const auto durableCleanup=qScopeGuard([&]{store->remove(durable);});
             expect(store->writePersistent(durable,payload),CredentialStatus::Success,"durable recovery write");
+            const auto journal=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/credentials/v1/"+durable;
+            if (QFile::exists(journal))
+                require(!(QFile::permissions(journal) & (QFile::ReadGroup | QFile::WriteGroup | QFile::ReadOther | QFile::WriteOther)),
+                    "fallback journal must be private to its owner");
             const auto program=app.arguments().value(0);
             require(QProcess::execute(program,{"roundtrip-read",durable,QString::fromLatin1(payload.toHex())})==0,
                     "fresh process could not read the value written by this one");
