@@ -221,8 +221,12 @@ void AuthDialogCoordinator::requestAuthentication(const QJsonObject &request, co
         auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dialog);
         auto *ok = buttons->button(QDialogButtonBox::Ok);
         layout->addWidget(buttons);
-        const auto validate = [prompt,code,skip,ok,canSkip] {
-            const auto value = code->text();
+        const auto submittedCode = [code,kind] {
+            // RADIUS can accept a passphrase with significant spaces.
+            return kind=="radius" ? code->text() : code->text().trimmed();
+        };
+        const auto validate = [prompt,code,skip,ok,canSkip,submittedCode] {
+            const auto value = submittedCode();
             const bool tooLong = value.toUtf8().size() > JC_MAX_AUTH_CODE;
             const bool required = !canSkip || !skip->isChecked();
             ok->setEnabled(!tooLong && (!required || !value.trimmed().isEmpty()));
@@ -239,8 +243,8 @@ void AuthDialogCoordinator::requestAuthentication(const QJsonObject &request, co
         });
         connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
         connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-        connect(dialog, &QDialog::accepted, this, [submit, code, skip, canSkip, ok] {
-            if (ok->isEnabled()) submit({{"action", "submit"}, {"code", code->text()},
+        connect(dialog, &QDialog::accepted, this, [submit, submittedCode, skip, canSkip, ok] {
+            if (ok->isEnabled()) submit({{"action", "submit"}, {"code", submittedCode()},
                 {"skip_secondary_auth", canSkip && skip->isChecked()}});
         });
         input->resize(400,input->sizeHint().height());

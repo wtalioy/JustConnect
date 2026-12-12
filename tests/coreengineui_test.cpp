@@ -1044,10 +1044,12 @@ static void uiContracts() {
         code->setText(QString(JC_MAX_AUTH_CODE/2, QChar(0x7801)));
         check(!ok->isEnabled() && code->accessibleDescription().contains("too long"),"the ABI limit applies to UTF-8 bytes");
 
-        enterCode(parent, "验证码-$123");
+        const QString pasted=QStringLiteral(" \t验证码-$123\u3000");
+        enterCode(parent,pasted);
         check(submitted["generation"] == request["generation"] && submitted["request_id"] == "17"
-            && submitted["code"] == "验证码-$123" && submitted["skip_secondary_auth"].toBool() == (kind != "totp"),
-            "Unicode code, capability and full-width identity reach response unchanged");
+            && submitted["code"] == (kind=="radius" ? pasted : QStringLiteral("验证码-$123"))
+            && submitted["skip_secondary_auth"].toBool() == (kind != "totp"),
+            "pasted SMS and authenticator codes lose only outer whitespace, RADIUS preserves the passcode");
         const int before = responses;
         dialogs.requestAuthentication(request, {});
         challenge(parent)->reject();
@@ -1390,7 +1392,7 @@ static void gateway(const QJsonObject &config) {
     engine->readSnapshot(CoreEngine::Snapshot::Resources,generation);
     until([&]{return resourceSnapshots==1;});
     check(resourceStatus==CoreEngine::RequestStatus::Pending,"Qt distinguishes resources pending authentication from missing capability");
-    enterCode(parent, "fixture-code");
+    enterCode(parent, "  fixture-code ");
     PromptDialog *devicePrompt=nullptr;
     until([&] {
         for (auto *dialog : parent.findChildren<PromptDialog *>()) {
