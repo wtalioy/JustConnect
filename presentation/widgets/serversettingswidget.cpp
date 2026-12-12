@@ -76,6 +76,7 @@ ServerSettingsWidget::ServerSettingsWidget(QFormLayout *endpointForm, QWidget *p
     routingHelp=new QLabel(this);
     routingHelp->setObjectName("routingModeHelp");
     routingHelp->setWordWrap(true);
+    routingHelp->setProperty("secondary",true);
     connect(routingMode,&QComboBox::currentIndexChanged,this,&ServerSettingsWidget::updateRoutingFields);
     for(auto *field:QList<QWidget *>{address,port,routingMode,socksPort,httpPort}) {
         auto *label=new QLabel(field->parentWidget());label->setBuddy(field);

@@ -64,9 +64,8 @@ SettingWindow::SettingWindow(QWidget *parent,CredentialAccess *credentials,const
     profileHint->setContentsMargins(0,0,ui->footerLayout->contentsMargins().right(),0);
     ui->dialogLayout->insertWidget(0,profileHint);
     setWindowModality(Qt::WindowModal); setAttribute(Qt::WA_DeleteOnClose);
-    serverEditor = new ServerSettingsWidget(ui->authForm,ui->serverSettingsContainer);
-    auto *layout = new QVBoxLayout(ui->serverSettingsContainer);
-    layout->setContentsMargins(0,0,0,0); layout->addWidget(serverEditor);
+    serverEditor = new ServerSettingsWidget(ui->authForm,ui->networkGroup);
+    ui->networkLayout->addWidget(serverEditor);
     setTabOrder({ui->loginTab,ui->authForm->itemAt(0,QFormLayout::FieldRole)->widget(),
         ui->authForm->itemAt(1,QFormLayout::FieldRole)->widget(),ui->authTypeComboBox,ui->loadAuthQueryButton});
     authQuery=new AuthMethodsQuery(queryEngine ? queryEngine : new EmbeddedCoreEngine,this);
@@ -220,7 +219,7 @@ SettingWindow::SettingWindow(QWidget *parent,CredentialAccess *credentials,const
     });
     if (this->publishDraft) ui->exportPushButton->setEnabled(false);
     else readCredentials();
-    resize(600,680);
+    resize(640,680);
 }
 SettingWindow::~SettingWindow() { delete ui; }
 
@@ -439,6 +438,9 @@ int SettingWindow::focusError(Field field,int line) {
 void SettingWindow::prepareToConnect(ConnectionError reason) {
     connectAfterSave=true;
     updateBusy();
+    // The longer primary action can wrap the footer and shrink the scroll viewport.
+    ui->buttonBox->layout()->activate();
+    ui->dialogLayout->activate();
     if (reason==ConnectionError::LOCAL_PROXY_LISTEN) focusError(Field::SocksPort);
     if (reason==ConnectionError::LOCAL_HTTP_LISTEN) focusError(Field::HttpPort);
 }

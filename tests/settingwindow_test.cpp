@@ -131,6 +131,18 @@ static void exerciseSettings(QApplication &app,const QTemporaryDir &directory) {
               && initial->rect().contains(QRect(action->mapTo(initial,QPoint()),action->size())),
               "labeled profile actions stay visible in the fixed footer");
       }
+      auto *reset=initial->findChild<QPushButton *>("resetDefaultPushButton");
+      const auto resetCenter=[&] { return reset->mapTo(initial,reset->rect().center()).y(); };
+      initial->resize(760,480);app.processEvents();
+      const int wideViewport=scroll->viewport()->height();
+      check(std::abs(resetCenter()-footer->geometry().center().y())<=1
+          && reset->mapTo(initial,reset->rect().topRight()).x()+12<footer->x(),
+          "a wide footer keeps file operations and the separated save group on one row");
+      initial->resize(460,480);app.processEvents();
+      check(reset->mapTo(initial,reset->rect().bottomRight()).y()<footer->y()
+          && initial->rect().contains(footer->geometry()) && scroll->viewport()->height()<wideViewport,
+          "a short narrow window wraps the complete save group without covering file actions");
+      initial->resize(640,480);app.processEvents();
       check(method->currentText()=="Campus password" && method->count()==1 && load->isVisibleTo(initial)
           && load->height()==method->height() && !load->icon().isNull() && !load->text().isEmpty()
           && !initial->findChild<QPushButton *>("cancelAuthQueryButton")->isVisibleTo(initial),
@@ -303,6 +315,7 @@ static void exerciseSettings(QApplication &app,const QTemporaryDir &directory) {
         window->prepareToConnect(reason);
         app.processEvents();
         auto *field=window->findChild<QSpinBox *>(reason==ConnectionError::LOCAL_HTTP_LISTEN ? "localHttpPortSpinBox" : "localSocksPortSpinBox");
+        capture(window,reason==ConnectionError::LOCAL_PROXY_LISTEN ? "repair-socks" : "repair-http");
         check(window->focusWidget()==field && field->findChild<QLineEdit *>()->hasSelectedText()
             && scroll->viewport()->rect().contains(QRect(field->mapTo(scroll->viewport(),QPoint()),field->size())),
             "Edit ports reveals and selects the failed listener on a short screen");
