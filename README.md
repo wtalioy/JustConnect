@@ -20,12 +20,12 @@
 ### Keep the rest of your network running intact.
 
 - **Browse as usual.** Campus traffic goes through your school’s gateway. Other traffic keeps using your existing network setup.
-- **Clash coexistence.** Leave Clash running when you connect. Flip the system proxy or TUN switch freely as you prefer. Quit and reopen it whenever you like. Your campus connection stays up.
+- **Clash coexistence.** JustConnect follows changes to Clash’s system proxy and TUN settings. You can keep Clash running when you connect.
 - **Stay direct on Tailscale.** Avoid forcing an existing direct tailscale connection through a relay.
 
 ### Sign in once. Reconnect in a click.
 
-Always remember your saved sign-in between launches. As long as it’s still valid, just click Connect.
+When **Remember authentication** is enabled and secure storage is available, click **Connect** to reuse a valid sign-in. The gateway may ask you to sign in again.
 
 ### Lightweight. Ready to go.
 
@@ -67,6 +67,8 @@ Enable **Check for updates at startup** in **App settings** to check automatical
 
 ### Connect
 
+To switch to Simplified Chinese, click the gear icon to open **App settings** and choose **Language → 简体中文**. You can change the language during an active connection.
+
 Use the built-in Fudan University profile or add one for your aTrust gateway. For a custom gateway, enter its address and port, then click **Load** next to **Sign-in method** to see the options your server offers. Choose a routing mode under **Edit connection → Routing and security**.
 
 For an existing Fudan connection, open **Preset domains** beside **Per-domain DNS** to add a missing rule. Checked domains keep their current DNS settings. Review the draft and click **Save** to apply it.
@@ -77,11 +79,13 @@ To share a gateway, choose **Export saved → School template**. The template co
 
 #### Automatic routing
 
-The default. Click **Connect** and follow the sign-in and network permission prompts. JustConnect routes campus traffic through the gateway and leaves the rest on your existing network. It chooses temporary loopback ports for browser integration. To use fixed proxy ports, select **Local proxy only**.
+Click **Connect** and follow the sign-in and network permission prompts. This default mode routes authorized campus IPv4 traffic over TCP and UDP. Other traffic stays on your existing network. Try the actual website or app to check access. The campus tunnel does not carry ICMP, so `ping` cannot verify it.
+
+JustConnect chooses temporary loopback ports for browser integration. To use fixed proxy ports, select **Local proxy only**.
 
 #### Local proxy only
 
-Select **Local proxy only**, then click **Connect** and sign in. Point your proxy app at `127.0.0.1` and the Local SOCKS5 port in your connection settings. Your proxy app handles routing; JustConnect leaves system routes, DNS, and proxy settings alone and needs no privileged network helper.
+Select **Local proxy only**, click **Connect** and sign in. Once the proxy is ready, open **Details → Overview → Copy** and choose **SOCKS5 URL** or, if enabled, **HTTP URL**. For apps with separate fields, use `127.0.0.1` and the port shown for that protocol. Your app handles routing. JustConnect leaves system routes, DNS and proxy settings alone and needs no privileged network helper.
 
 Send campus hostnames through the proxy so JustConnect can resolve them with campus DNS. If Firefox connects directly to JustConnect over SOCKS5, enable **Proxy DNS when using SOCKS v5**.
 
@@ -101,6 +105,8 @@ After copying or importing, open **Details** to check your configured destinatio
 #### Check an access path
 
 While connected in either mode, open **Details → Access path**. Enter a hostname or IP address, choose the protocol and port, then select **Check rules**. JustConnect compares the current gateway grants, network protection and available DNS records. It sends no traffic to the destination and makes no DNS query. A matching rule alone cannot confirm that a service is available. The address stays out of copied diagnostics and clears when you close the dialog or disconnect.
+
+To [report a connection problem](https://github.com/wtalioy/JustConnect/issues/new?template=connection.md), open **Details → Overview** and choose **Copy diagnostics** or **Copy → Diagnostic summary**. Review the summary before posting. Keep raw logs, account details and sign-in links private.
 
 ## License and credits
 

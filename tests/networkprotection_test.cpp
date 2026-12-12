@@ -67,6 +67,7 @@ static void captureTargets()
         "ip_resources":[
             {"ip_min":"192.168.24.250","ip_max":"192.168.25.8","protocol":"tcp","port_min":22,"port_max":22},
             {"ip_min":"100.74.12.3","ip_max":"100.74.12.3","protocol":"udp","port_min":53,"port_max":53},
+            {"ip_min":"192.0.2.21","ip_max":"192.0.2.21","protocol":"icmp","port_min":1,"port_max":65535},
             {"ip_min":"127.9.0.1","ip_max":"127.9.0.1","protocol":"all","port_min":1,"port_max":65535},
             {"ip_min":"2001:db8::1","ip_max":"2001:db8::ffff","protocol":"tcp","port_min":80,"port_max":80}
         ],
@@ -79,7 +80,7 @@ static void captureTargets()
         {"protected_names",QJsonArray{QJsonObject{{"kind","exact"},{"value","localhost"}}}}, {"campus_names",QJsonArray{}}};
     const auto plan = campusCaptureTargets(resources, policy);
     check(plan && plan->ipv4Prefixes == QStringList{"100.74.12.3/32","192.168.24.253/32","192.168.25.0/29","192.168.25.8/32","203.0.113.53/32"},
-          "Initial capture lost exact choices, range boundaries, coalescing or actual DNS");
+          "Initial capture must preserve authorized TCP/UDP ranges and DNS and exclude ICMP-only and IPv6 targets");
     check(plan->dnsDomains == QStringList{"campus.test"},"DNS domains were not derived from normalized resources");
     auto originalAnswers = resources;
     originalAnswers["original_dns_records"] = QJsonObject{{"private.original.test",QJsonArray{"203.0.113.9","192.168.24.252"}}};

@@ -81,8 +81,6 @@ int main(int argc,char **argv) {
     const auto dataRoot=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     const auto cleanup=qScopeGuard([&] { QDir(configRoot).removeRecursively(); QDir(dataRoot).removeRecursively(); });
     QSettings settings(directory.filePath("profile.ini"),QSettings::IniFormat); DefaultSettings::reset(settings);
-    // This fixture models an automatic-routing profile; Linux defaults to local proxy only.
-    settings.setValue(DefaultSettings::RoutingModeKey,DefaultSettings::AutomaticMode);
     settings.setValue("Credential/Username","fixture-user");
     settings.setValue("Credential/Password",QString::fromLatin1(QByteArray("fixture-password").toBase64()));
     settings.setValue("JustConnect/ServerAddress","vpn.example.invalid");
@@ -166,7 +164,7 @@ int main(int argc,char **argv) {
           && settings.value(DefaultSettings::SignInMethodName)=="Campus password",
           "the selected authentication identity and displayed name survive settings reload/apply");
       const auto reloaded=SavedConnectionService::load(settings);
-      check(!reloaded.tls.verify && settings.value(DefaultSettings::SocksPortKey).toInt()==0
+      check(reloaded.routingMode==RoutingMode::Automatic && !reloaded.tls.verify && settings.value(DefaultSettings::SocksPortKey).toInt()==0
           && settings.value(DefaultSettings::HTTPPortKey).toInt()==19443 && reloaded.dns.ttl==61 && reloaded.behavior.rememberAuthentication
           && reloaded.keepAlive.mode=="target" && reloaded.keepAlive.url=="https://campus.example.invalid/status",
           "validated settings draft and reloaded connection share TLS, disabled listener, port and DNS values"); }
