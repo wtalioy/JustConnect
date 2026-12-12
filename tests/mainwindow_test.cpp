@@ -967,6 +967,15 @@ static void authenticationLanguageChangesPreserveData(MainWindow &window) {
     check(captcha->windowTitle()==QString::fromUtf8("图形验证码") && captcha->findChild<QLineEdit *>("codeEdit")->text()=="typed-code","captcha translation never reloads the image or clears entered text");
     screenshot(captcha,"captcha.png");
     captcha->setGraph(png,false);
+    auto *canvas=captcha->findChild<QWidget *>("canvas");
+    PresentationHelpers::activateWindow(captcha);
+    waitForUi([&]{return canvas->hasFocus();});
+    const auto frame=canvas->grab().toImage();
+    int cursorPixels=0;
+    for (int y=frame.height()/3;y<frame.height()*2/3;++y)
+        for (int x=frame.width()/3;x<frame.width()*2/3;++x)
+            if (frame.pixelColor(x,y).lightness()<130) ++cursorPixels;
+    check(cursorPixels>=8,"keyboard position stays visible on a white image");
     auto *captchaActions=captcha->findChild<QDialogButtonBox *>();
     for (auto action : {QDialogButtonBox::Reset,QDialogButtonBox::Ok,QDialogButtonBox::Cancel}) {
         auto *button=captchaActions->button(action);

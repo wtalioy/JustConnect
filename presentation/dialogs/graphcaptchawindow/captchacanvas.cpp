@@ -44,7 +44,7 @@ void CaptchaCanvas::paintEvent(QPaintEvent *)
     if (hasFocus() && m_keyboardCursor && isEnabled() && !m_img.isNull()) {
         const QPointF point(target.left()+m_keyboardPoint.x()*target.width()/m_img.width(),
             target.top()+m_keyboardPoint.y()*target.height()/m_img.height());
-        for (const auto &pen: {QPen(Qt::white,4),QPen(palette().highlight().color(),2)}) {
+        for (const auto &pen: {QPen(Qt::white,4),QPen(palette().text().color(),2)}) {
             p.setPen(pen);p.drawLine(point-QPointF(7,0),point+QPointF(7,0));
             p.drawLine(point-QPointF(0,7),point+QPointF(0,7));
         }
