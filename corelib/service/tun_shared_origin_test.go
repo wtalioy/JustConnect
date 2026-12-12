@@ -116,7 +116,7 @@ func testSharedAuthenticationAddress(t *testing.T, pretend bool) {
 			}
 			defer conn.Close()
 			connected := time.Since(started)
-			secure := tls.Client(conn, &tls.Config{RootCAs: roots, ServerName: "example.com", MinVersion: tls.VersionTLS12})
+			secure := tls.Client(conn, sharedOriginTLS(roots, "example.com"))
 			if err := secure.HandshakeContext(ctx); err != nil {
 				t.Fatalf("TLS after %s (connected at %s): %v", time.Since(started), connected, err)
 			}
@@ -185,6 +185,11 @@ type tunnelUnderlay struct{ net.Dialer }
 
 func (*tunnelUnderlay) ExcludeIP(net.IP) {}
 
+func sharedOriginTLS(roots *x509.CertPool, name string) *tls.Config {
+	// Keep both fixture handshakes small enough to avoid extra TUN segments on race builds.
+	return &tls.Config{RootCAs: roots, ServerName: name, MinVersion: tls.VersionTLS12, CurvePreferences: []tls.CurveID{tls.X25519}}
+}
+
 func newDomainTunnel(t *testing.T, backend *httptest.Server, pretend bool) *domainTunnel {
 	t.Helper()
 	node, err := tls.Listen("tcp", "127.0.0.1:0", backend.TLS)
@@ -195,7 +200,7 @@ func newDomainTunnel(t *testing.T, backend *httptest.Server, pretend bool) *doma
 	roots.AddCert(backend.Certificate())
 	c := atrust.NewClient(atrust.ClientOptions{
 		Session:        atrust.SessionOptions{SID: "owned-session", SignKey: "00112233"},
-		UnderlayDialer: &tunnelUnderlay{}, TLSConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12},
+		UnderlayDialer: &tunnelUnderlay{}, TLSConfig: sharedOriginTLS(roots, ""),
 	})
 	c.MajorNodeGroup, c.BestNodes = "owned-node", map[string]string{"owned-node": node.Addr().String()}
 	campus := &domainTunnel{Client: c, called: make(chan string, 2)}
