@@ -17,6 +17,7 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QScreen>
+#include <QSysInfo>
 #include <QHBoxLayout>
 #include <QHash>
 #include <QTemporaryDir>
@@ -48,6 +49,27 @@
 using PresentationHelpers::PromptDialog;
 
 namespace {
+QString manualUpdateHint(const QString &version)
+{
+    QString reason;
+    if (!UpdatePackage::isReleaseVersion(version))
+        reason=MainWindow::tr("Preview and development builds require a manual download.");
+    else if (UpdateInstaller::assetSuffix().isEmpty()) {
+#ifdef Q_OS_WIN
+        reason=MainWindow::tr("In-app updates require a Windows installation registered for this user.");
+#elif defined(Q_OS_MACOS)
+        reason=MainWindow::tr("In-app updates require an installed app in a writable folder.");
+#else
+        reason=MainWindow::tr("In-app updates require the installed Debian package, dpkg and pkexec.");
+#endif
+    } else {
+        reason=MainWindow::tr("No matching installer with a verified download link and checksum was found.");
+    }
+    auto architecture=QSysInfo::buildCpuArchitecture();
+    if (architecture=="x86_64") architecture="x64";
+    return reason+"\n"+QSysInfo::prettyProductName()+" · "+architecture;
+}
+
 QString defaultConnectionLabel(const QSettings &settings)
 {
     const auto server = settings.value("JustConnect/ServerAddress").toString().trimmed();
@@ -159,14 +181,16 @@ MainWindow::MainWindow(
             [this](CheckResult result,CheckMode mode,const QString &latestVersion) {
                 const bool available = result==CheckResult::UpdateAvailable;
                 if (!available && mode!=CheckMode::Manual) return;
+                const bool offer=available || result==CheckResult::ReleaseInfo;
                 const auto currentVersion = QApplication::applicationVersion();
                 QString title,description,action;
                 auto tone = PromptDialog::Tone::Update;
                 const bool install = available && updateChecker->canInstall();
-                if (available) {
-                    title=tr("Update available");
-                    description=tr("Version %1 is available. You’re using %2.").arg(latestVersion,currentVersion);
-                    if (install) description+="\n\n"+tr("JustConnect will restart to finish installing the update.");
+                if (offer) {
+                    title=available ? tr("Update available") : tr("Latest stable release");
+                    description=available ? tr("Version %1 is available. You’re using %2.").arg(latestVersion,currentVersion)
+                        : tr("You’re using JustConnect %1. The latest stable release is %2.").arg(currentVersion,latestVersion);
+                    description+="\n\n"+(install ? tr("JustConnect will restart to finish installing the update.") : manualUpdateHint(currentVersion));
                     action=install ? tr("Install update") : tr("Open release page");
                 } else if (result==CheckResult::Failed) {
                     title=tr("Could not check for updates");
@@ -176,7 +200,7 @@ MainWindow::MainWindow(
 #ifdef Q_OS_WIN
                     title=QApplication::applicationDisplayName();
 #else
-                    title=result==CheckResult::UpToDate ? tr("You’re up to date!") : tr("Latest stable release");
+                    title=tr("You’re up to date!");
 #endif
                     description=currentVersion==latestVersion
                         ? tr("JustConnect %1 is the latest stable release.").arg(currentVersion)
@@ -186,8 +210,8 @@ MainWindow::MainWindow(
                     return;
                 }
                 // A network reply can finish while aborting. Do not start a nested event loop from its callback.
-                auto *prompt=new PromptDialog(this,title,description,tone,action,available);
-                if (available) connect(prompt,&QDialog::accepted,this,[this,install] {
+                auto *prompt=new PromptDialog(this,title,description,tone,action,offer);
+                if (offer) connect(prompt,&QDialog::accepted,this,[this,install] {
                     if (install) installUpdate();
                     else QDesktopServices::openUrl(QUrl("https://github.com/"+ApplicationConstants::RepositoryName+"/releases/latest"));
                 });

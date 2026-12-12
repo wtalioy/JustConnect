@@ -57,6 +57,7 @@
 #include <QKeyEvent>
 #include <QTcpSocket>
 #include <QStyleHints>
+#include <QSysInfo>
 #include <QStyle>
 #include <QStyleOption>
 #include <QLocale>
@@ -120,7 +121,9 @@ static void updateNotices(MainWindow &window)
     check(update && update->tone()==PromptDialog::Tone::Update
         && update->text().contains("0.0.3") && update->text().contains("0.0.2")
         && update->primaryButton()->text()=="Open release page" && update->primaryButton()->isDefault()
-        && update->dismissButton(),"the update describes both versions and offers the release page");
+        && update->dismissButton() && update->text().contains(QSysInfo::prettyProductName())
+        && update->text().contains("In-app updates require"),
+        "the update describes both versions, the installation requirement and the release page");
     update->dismissButton()->click();
 
     emit checker->checkFinished(Result::UpToDate,Mode::Automatic,"0.0.2");
@@ -132,8 +135,14 @@ static void updateNotices(MainWindow &window)
 
     QApplication::setApplicationVersion("8961409-nightly");
     emit checker->checkFinished(Result::ReleaseInfo,Mode::Manual,"0.0.2");
-    acknowledgeUpdateInformation(window,"Latest stable release",
-        "You’re using JustConnect 8961409-nightly. The latest stable release is 0.0.2.");
+    auto *preview=qobject_cast<PromptDialog *>(QApplication::activeModalWidget());
+    check(preview && preview->accessibleName()=="Latest stable release"
+        && preview->text().contains("You’re using JustConnect 8961409-nightly. The latest stable release is 0.0.2.")
+        && preview->text().contains("manual download") && preview->primaryButton()->text()=="Open release page",
+        "an unordered preview offers a manual download without claiming the stable version is newer");
+    const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
+    if (!report.isEmpty()) check(preview->grab().save(QDir(report).filePath("update-preview.png")),"capture the preview download prompt");
+    preview->dismissButton()->click();
     QApplication::setApplicationVersion(version);
 
     window.findChild<QAction *>("checkUpdateAction")->trigger();

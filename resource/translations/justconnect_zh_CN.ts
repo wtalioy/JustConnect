@@ -2105,6 +2105,26 @@ Complete the legacy credential migration first, or add a new connection.</source
         <source>Could not save the global script or its backup. Check that the file exists and is writable.</source>
         <translation>无法保存全局脚本或备份。请检查文件是否存在且可写。</translation>
     </message>
+    <message>
+        <source>Preview and development builds require a manual download.</source>
+        <translation>预览版和开发版需手动下载正式版。</translation>
+    </message>
+    <message>
+        <source>In-app updates require a Windows installation registered for this user.</source>
+        <translation>应用内更新需要当前用户通过 Windows 安装程序安装的版本。</translation>
+    </message>
+    <message>
+        <source>In-app updates require an installed app in a writable folder.</source>
+        <translation>应用内更新需要将应用安装到可写入的文件夹。</translation>
+    </message>
+    <message>
+        <source>In-app updates require the installed Debian package, dpkg and pkexec.</source>
+        <translation>应用内更新需要通过 Debian 软件包安装，并且系统中有 dpkg 和 pkexec。</translation>
+    </message>
+    <message>
+        <source>No matching installer with a verified download link and checksum was found.</source>
+        <translation>未找到下载地址和校验信息均符合要求的安装包。</translation>
+    </message>
 </context>
 <context>
     <name>NetworkPolicyWindow</name>
