@@ -162,26 +162,7 @@
         </spacer>
        </item>
        <item alignment="Qt::AlignHCenter">
-        <widget class="QLabel" name="statusIndicator">
-         <property name="minimumSize">
-          <size>
-           <width>72</width>
-           <height>72</height>
-          </size>
-         </property>
-         <property name="maximumSize">
-          <size>
-           <width>72</width>
-           <height>72</height>
-          </size>
-         </property>
-         <property name="alignment">
-          <set>Qt::AlignCenter</set>
-         </property>
-         <property name="pixmap">
-          <pixmap>:/resource/connection.svg</pixmap>
-         </property>
-        </widget>
+        <widget class="ConnectionIndicator" name="statusIndicator"/>
        </item>
        <item>
         <widget class="QLabel" name="statusTitleLabel">
@@ -406,6 +387,11 @@
   </action>
  </widget>
  <customwidgets>
+  <customwidget>
+   <class>ConnectionIndicator</class>
+   <extends>QWidget</extends>
+   <header>presentation/widgets/connectionindicator.h</header>
+  </customwidget>
   <customwidget>
    <class>ProfileMenuButton</class>
    <extends>QToolButton</extends>

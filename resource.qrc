@@ -4,7 +4,6 @@
         <file>resource/app-icon.svg</file>
         <file>resource/appearance.qss</file>
         <file>resource/settings.svg</file>
-        <file>resource/connection.svg</file>
         <file>resource/connection-ready.svg</file>
         <file>resource/tray-link.svg</file>
         <file>resource/tray-link-ready.svg</file>

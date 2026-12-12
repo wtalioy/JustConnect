@@ -123,7 +123,6 @@ QLabel#statusTitleLabel { font-size: 18pt; font-weight: 600; }
 QLabel#aboutAppName { font-size: 18pt; font-weight: 600; }
 QLabel#aboutCredit, QLabel#aboutVersion, QLabel#aboutReleaseDate { color: #616b7c; }
 QLabel#statusHintLabel { color: #535f73; font-size: 9.75pt; }
-QLabel#statusIndicator { background: transparent; border: none; }
 QLabel#profileDetailLabel, QLabel#routeMessage { color: #616b7c; }
 QPlainTextEdit#logPlainTextEdit { font-size: 9pt; background: #f3f5f9; border: 1px solid transparent; }
 QPushButton#controllerSettingsButton, QWidget#profileGroup QPushButton { min-height: 34px; padding: 0 10px; }

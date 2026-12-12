@@ -631,11 +631,14 @@ void MainWindow::updateConnectionState(ConnectionState state)
                                                 : needsAttention ? detail : QString());
     ui->statusHintLabel->setVisible(needsAttention || localProxyReady);
     ui->statusTitleLabel->setText(title);
-    static const QIcon idleArtwork(":/resource/connection.svg");
+    static const QIcon idleArtwork(":/resource/icon.svg");
+    static const QIcon busyArtwork(":/resource/refresh.svg");
+    static const QIcon warningArtwork(":/resource/prompt-warning.svg");
     static const QIcon connectedArtwork(":/resource/connection-ready.svg");
     const bool connected = state == ConnectionState::Running && (phase == ConnectionPhase::CampusReady || localProxyReady);
-    ui->statusIndicator->setPixmap((connected ? connectedArtwork : idleArtwork)
-        .pixmap(ui->statusIndicator->size(),devicePixelRatioF()));
+    const auto &artwork=needsAttention ? warningArtwork : connected ? connectedArtwork
+        : state==ConnectionState::Disconnected ? idleArtwork : busyArtwork;
+    ui->statusIndicator->setArtwork(artwork,needsAttention);
     if (trayIcon) {
 #ifdef Q_OS_MACOS
         static const QIcon idleTrayArtwork = [] {

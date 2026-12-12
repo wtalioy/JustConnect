@@ -176,11 +176,16 @@ public:
 static void recoveryStatus(ApplicationLogger &logger,ApplicationLogFile &log) {
     MainWindow window(&logger,&log,nullptr,[](CoreEngine *,NetworkPolicySession *) -> NetworkAccess * {return new RecoveryNetwork;});
     auto *session=window.findChild<ConnectionSession *>();auto *network=static_cast<RecoveryNetwork *>(session->findChild<NetworkAccess *>());
+    auto *indicator=window.findChild<QWidget *>("statusIndicator");
+    const auto idle=indicator->grab().toImage();
     check(session->start({},{}),"start isolated network recovery presentation");
+    const auto preparing=indicator->grab().toImage();
     emit network->prepared(network->attempt,{PlatformOperationResult::Status::Failed,"fixture preparation failure",false});
     emit network->stopped(network->attempt,{PlatformOperationResult::Status::TimedOut,"fixture recovery timeout",true});
     auto *title=window.findChild<QLabel *>("statusTitleLabel");
     check(title->text()=="Recovery incomplete" && session->isActive(),"unconfirmed recovery remains visible and active");
+    const auto attention=indicator->grab().toImage();
+    check(attention!=idle && attention!=preparing,"incomplete recovery looks distinct from idle and pending states");
     window.resize(window.minimumSize());
     QCoreApplication::processEvents();
     auto *hint=window.findChild<QLabel *>("statusHintLabel");
@@ -330,6 +335,8 @@ static void accessPath(MainWindow &window,ApplicationLogger &logger,ApplicationL
 static void localProxyDetails(MainWindow &window,bool enableHttp) {
     auto *session=window.findChild<ConnectionSession *>();
     auto *core=session->findChild<CoreEngine *>();
+    auto *indicator=window.findChild<QWidget *>("statusIndicator");
+    const auto idle=indicator->grab().toImage();
     QTcpServer gateway,socks,http;
     check(gateway.listen(QHostAddress::LocalHost) && socks.listen(QHostAddress::LocalHost)
         && http.listen(QHostAddress::LocalHost),"isolated proxy and gateway ports");
@@ -343,8 +350,11 @@ static void localProxyDetails(MainWindow &window,bool enableHttp) {
     QObject::connect(core,&CoreEngine::sessionStarted,&gateway,[&](const QString &value){generation=value;});
     check(session->start(profile,{}),"start a local session on loopback");
     UiWait::until(__FILE__,__LINE__,[&]{return gateway.hasPendingConnections() && !generation.isEmpty();});
+    const auto waiting=indicator->grab().toImage();
     // Supply just the ready event while the isolated gateway holds the handshake.
     emit core->connectionEstablished();
+    const auto ready=indicator->grab().toImage();
+    check(waiting!=idle && ready!=idle && ready!=waiting,"the home distinguishes idle, sign-in and proxy readiness");
     auto *tray=window.findChild<QSystemTrayIcon *>();
     check(window.findChild<QLabel *>("statusTitleLabel")->text()=="Local proxy ready"
         && tray->toolTip().contains("Local proxy ready") && !tray->toolTip().contains("Clash"),
@@ -468,6 +478,7 @@ static void localProxyDetails(MainWindow &window,bool enableHttp) {
     session->stop();
     UiWait::until(__FILE__,__LINE__,[&]{return !session->isActive();});
     check(destinations->findItems("Clash export",Qt::MatchExactly).isEmpty(),"disconnect removes configured targets");
+    check(indicator->grab().toImage()==idle,"disconnect restores the idle artwork with no ready badge");
     check(!copy->menu() && copy->text()=="Copy diagnostics" && !help->isVisible() && !tray->toolTip().contains("Local proxy ready"),
         "disconnect removes both stale URLs and the ready state");
     check(!details->findChild<QPushButton *>("diagnosticRulesButton")->isVisible()
