@@ -135,9 +135,12 @@ SettingWindow::SettingWindow(QWidget *parent,CredentialAccess *credentials,const
     linkedAccount->setWordWrap(true);
     ui->credentialsLayout->addWidget(linkedAccount);
     rememberAuthentication=new AlignedCheckBox(ui->credentialsGroup);
+    // Keep macOS layout-item insets from shifting the entire form above these controls.
+    rememberAuthentication->setAttribute(Qt::WA_LayoutUsesWidgetRect);
     rememberAuthentication->setObjectName("rememberAuthenticationCheckBox");
     ui->credentialsLayout->addWidget(rememberAuthentication);
     clearCredentialButton=new QPushButton(ui->credentialsGroup);clearCredentialButton->setObjectName("clearCredentialButton");clearCredentialButton->setAutoDefault(false);
+    clearCredentialButton->setAttribute(Qt::WA_LayoutUsesWidgetRect);
     ui->credentialsLayout->addWidget(clearCredentialButton);
     connect(clearCredentialButton,&QPushButton::clicked,this,&SettingWindow::clearCredentials);
     connect(this,&QDialog::finished,this,[this]{closed=true;++loadGeneration;});

@@ -887,8 +887,14 @@ static void profileSetupLanguageChangesPreserveData(MainWindow &window) {
         const auto originalSize=editor->size();editor->resize(800,originalSize.height());
         QCoreApplication::processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::LayoutRequest);QCoreApplication::processEvents();
         auto *address=editor->findChild<QLineEdit *>("serverAddressLineEdit");
-        check(address->mapTo(editor,QPoint()).x()==method->mapTo(editor,QPoint()).x()
-            && method->mapTo(editor,QPoint()).x()==user->mapTo(editor,QPoint()).x(),
+        const int column=address->mapTo(editor,QPoint()).x();
+        const bool aligned=column==method->mapTo(editor,QPoint()).x() && column==user->mapTo(editor,QPoint()).x();
+        if (!aligned) {
+            qWarning()<<"Address, method and account positions"<<column<<method->mapTo(editor,QPoint())<<user->mapTo(editor,QPoint());
+            if (const auto dir=qEnvironmentVariable("JC_UI_REPORT_DIR");!dir.isEmpty())
+                editor->grab().save(QDir(dir).filePath("profile-columns-failed.png"));
+        }
+        check(aligned,
             "address, authentication and credential fields share a column across settings groups");
         editor->resize(originalSize);QCoreApplication::processEvents();
     };
