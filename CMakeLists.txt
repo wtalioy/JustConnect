@@ -249,7 +249,7 @@ if(BUILD_TESTING)
     add_executable(applicationinstancelock_test tests/applicationinstancelock_test.cpp
         infrastructure/process/applicationinstancelock.cpp)
     target_include_directories(applicationinstancelock_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(applicationinstancelock_test PRIVATE Qt6::Core)
+    target_link_libraries(applicationinstancelock_test PRIVATE Qt6::Core Qt6::Network)
     add_test(NAME applicationinstancelock_test COMMAND applicationinstancelock_test)
     set_tests_properties(applicationinstancelock_test PROPERTIES TIMEOUT 40)
     add_executable(serversettingswidget_test tests/serversettingswidget_test.cpp

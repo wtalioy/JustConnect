@@ -58,9 +58,12 @@ int main(int argc, char *argv[])
     QApplication::setDesktopFileName(QStringLiteral("justconnect"));
 #endif
 
-    const ApplicationInstanceLock instanceLock;
+    ApplicationInstanceLock instanceLock;
     const auto lockError = instanceLock.error();
-    if (lockError == QLockFile::LockFailedError) return EXIT_SUCCESS;
+    if (lockError == QLockFile::LockFailedError) {
+        instanceLock.requestActivation();
+        return EXIT_SUCCESS;
+    }
     if (lockError != QLockFile::NoError) {
         qCritical() << "Cannot acquire the JustConnect instance lock:" << lockError;
         return EXIT_FAILURE;
@@ -76,6 +79,8 @@ int main(int argc, char *argv[])
     );
 
     MainWindow mainWindow(&applicationLogger, &applicationLogFile);
+    if (!instanceLock.listenForActivation(&mainWindow, [&mainWindow] { mainWindow.restoreWindow(); }))
+        qWarning() << "Could not listen for window activation requests";
 #if defined(Q_OS_WIN)
     const auto arguments=app.arguments();
     if (arguments.size()==3 && UpdateInstaller::isRestartOption(arguments[1]))

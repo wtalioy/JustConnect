@@ -46,6 +46,7 @@ public:
 
 public slots:
 
+    void restoreWindow();
     void cleanUpWhenQuit();
     void gracefullyQuit();
     void endSystemSession();

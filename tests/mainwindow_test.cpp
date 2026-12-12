@@ -947,6 +947,9 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     emit tray->activated(QSystemTrayIcon::Context);
     emit tray->activated(QSystemTrayIcon::Unknown);
     check(!window.isVisible(),"macOS menu activation never opens the main window");
+    emit qApp->applicationStateChanged(Qt::ApplicationActive);
+    check(window.isVisible(),"Dock reopen restores the window even when the application is already active");
+    window.hide();
     showWindow->trigger();
     check(window.isVisible(),"the tray menu opens the main window on explicit request");
 #else
@@ -1357,6 +1360,13 @@ int main(int argc,char **argv) {
         window.findChild<QAction *>("trayShowAction")->trigger();QCoreApplication::processEvents();
         check(window.isVisible() && !window.isMinimized() && window.isMaximized(),"tray restoration preserves the user's maximized state");
         window.showNormal();
+        QDialog prompt(&window);
+        prompt.open();
+        prompt.showMinimized();
+        window.restoreWindow();
+        check(QApplication::activeModalWidget()==&prompt && prompt.isVisible() && !prompt.isMinimized(),
+            "reopening brings back the pending prompt without dismissing it");
+        prompt.reject();
         const bool tray=QSystemTrayIcon::isSystemTrayAvailable();
         if (tray) {
             window.close();QCoreApplication::processEvents();

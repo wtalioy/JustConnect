@@ -667,6 +667,13 @@ void MainWindow::updateConnectionSummary()
         : server == name ? QString() : QStringLiteral(" · ") + server));
 }
 
+void MainWindow::restoreWindow()
+{
+    if (exitReady || property("systemShutdown").toBool()) return;
+    PresentationHelpers::activateWindow(this);
+    if (auto *dialog = QApplication::activeModalWidget()) PresentationHelpers::activateWindow(dialog);
+}
+
 void MainWindow::setupTrayIcon()
 {
     // 系统托盘
@@ -684,14 +691,20 @@ void MainWindow::setupTrayIcon()
     trayMenu->addSeparator();
     trayMenu->addAction(trayShowAction);
     trayMenu->addAction(trayCloseAction);
-    connect(trayShowAction, &QAction::triggered, this, [&]() {
-        PresentationHelpers::activateWindow(this);
-    });
+    connect(trayShowAction, &QAction::triggered, this, &MainWindow::restoreWindow);
     connect(trayCloseAction, &QAction::triggered, this, &MainWindow::gracefullyQuit);
     trayIcon->setContextMenu(trayMenu);
 #ifndef Q_OS_MACOS
     connect(trayIcon, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
-        if (reason != QSystemTrayIcon::Context) PresentationHelpers::activateWindow(this);
+        if (reason != QSystemTrayIcon::Context) restoreWindow();
+    });
+#else
+    // Cocoa reports Dock reopen as activation. Leave the initial silent launch alone.
+    QTimer::singleShot(0, this, [this] {
+        connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+            if (state == Qt::ApplicationActive && isHidden() && !QApplication::activePopupWidget()
+                && !QApplication::activeModalWidget()) restoreWindow();
+        });
     });
 #endif
 }
@@ -1116,8 +1129,7 @@ void MainWindow::showNotification(const QString &title, const QString &content, 
     connect(trayIcon, &QSystemTrayIcon::messageClicked, this, [&]()
     {
         disconnect(trayIcon, &QSystemTrayIcon::messageClicked, nullptr, nullptr);
-
-        PresentationHelpers::activateWindow(this);
+        restoreWindow();
     });
 }
 
