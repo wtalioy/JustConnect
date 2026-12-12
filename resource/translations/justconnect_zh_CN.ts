@@ -2142,6 +2142,14 @@ Complete the legacy credential migration first, or add a new connection.</source
         <source>Later</source>
         <translation>稍后</translation>
     </message>
+    <message>
+        <source>Use current server and sign-in method</source>
+        <translation>沿用当前服务器和登录方式</translation>
+    </message>
+    <message>
+        <source>Accounts, certificate settings and routing stay separate. Review them before connecting.</source>
+        <translation>账号、证书设置和分流规则单独配置，请在连接前确认。</translation>
+    </message>
 </context>
 <context>
     <name>NetworkPolicyWindow</name>

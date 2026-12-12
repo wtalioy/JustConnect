@@ -67,6 +67,8 @@ Enable **Check for updates at startup** in **App settings** to check automatical
 
 Use the built-in Fudan University profile or add one for your aTrust gateway. For a custom gateway, enter its address and port, then click **Load** next to **Sign-in method** to see the options your server offers. Choose a routing mode under **Edit connection → Routing and security**.
 
+For a second account, choose **Add connection → Use current server and sign-in method**. Check certificate and routing settings before connecting. Each connection keeps its own account and saved sign-in. Clearing the current account cache keeps the account linked.
+
 To share a gateway, choose **Export saved → School template**. The template contains the server address, port, and sign-in type. Load the server's methods again after importing. **Personal settings** may include your username, phone number, and private routing rules. Both options use the last saved settings and exclude passwords, authenticator keys, and sign-in sessions.
 
 #### Automatic routing

@@ -477,7 +477,7 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
     defaultEditor->reject();QApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
     if (!report.isEmpty()) check(window.grab().save(QDir(report).filePath("home-configured.png")),"save the configured preset identity on the actual home");
-    const auto openDraft=[&] {
+    const auto openDraft=[&](bool reuse=false,const QString &draftName="direct-add") {
         QTimer::singleShot(0,&window,[&] {
             auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
             check(dialog && dialog->objectName()=="connectionNameDialog","add control asks for the profile name");
@@ -486,14 +486,20 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
             auto *hint=dialog->findChild<QLabel *>("connectionNameHint");
             auto *next=dialog->findChild<QPushButton *>("connectionNamePrimary");
             auto *cancel=dialog->findChild<QPushButton *>("connectionNameCancel");
+            auto *sameServer=dialog->findChild<QCheckBox *>("reuseServerCheckBox");
+            check(sameServer && !sameServer->isChecked(),"a new connection starts independent by default");
+            if (reuse) {
+                sameServer->click();
+                QCoreApplication::sendPostedEvents(nullptr,QEvent::LayoutRequest);
+            }
             check(cancel && next && cancel->geometry().right()<next->geometry().left() && next->isDefault(),
                 "add places Cancel to the left of the default action");
             check(next->text()=="Continue" && label->buddy()==name && hint->geometry().top()>name->geometry().bottom()
                 && hint->font().pointSizeF()<label->font().pointSizeF() && name->accessibleDescription()==hint->text(),
                 "add explains its next step and shows naming rules as a secondary field hint");
-            if (!report.isEmpty()) check(dialog->grab().save(QDir(report).filePath("add-connection-prompt.png")),
+            if (!report.isEmpty()) check(dialog->grab().save(QDir(report).filePath(reuse ? "add-same-server.png" : "add-connection-prompt.png")),
                 "save the native connection name dialog");
-            name->setText("direct-add");
+            name->setText(draftName);
             next->click();
         });
         addAction->trigger();
@@ -517,6 +523,27 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
     QApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     check(!QFileInfo::exists(newPath) && checked(menu)==initial && checked(trayMenu)==initial,
         "cancelling the editor discards the new connection");
+    defaultProfile.setValue("Credential/Username","original-user");
+    defaultProfile.setValue("JustConnect/PhoneNumber","12345678");
+    defaultProfile.setValue("JustConnect/TLSVerify",false);
+    defaultProfile.sync();
+    created=openDraft(true);
+    check(created->findChild<QLineEdit *>("serverAddressLineEdit")->text()=="vpn.fudan.edu.cn"
+        && created->findChild<QComboBox *>("authTypeComboBox")->currentText()=="Fudan UIS"
+        && created->findChild<QLabel *>("linkedAccountLabel")->text().contains("first saved")
+        && created->findChild<QLineEdit *>("phoneNumberLineEdit")->text().isEmpty()
+        && created->findChild<QCheckBox *>("tlsVerifyCheckBox")->isChecked()
+        && !created->findChild<QCheckBox *>("allowUnverifiedNodesCheckBox")->isChecked()
+        && created->findChild<QPlainTextEdit *>("domainDnsRulesEdit")->toPlainText().isEmpty(),
+        "only the selected gateway and method carry over, without identity, trust exceptions or routing rules");
+    created->reject();
+    QApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+    check(!QFileInfo::exists(newPath) && defaultProfile.value("Credential/Username")=="original-user",
+        "discarding an account draft leaves the original account unchanged");
+    defaultProfile.setValue("JustConnect/TLSVerify",true);
+    defaultProfile.setValue("JustConnect/PhoneNumber","");
+    defaultProfile.setValue("Credential/Username","");
+    defaultProfile.sync();
     created=openDraft();
     created->findChild<QLineEdit *>("serverAddressLineEdit")->setText("vpn.new-campus.invalid");
     auto *method=created->findChild<QComboBox *>("authTypeComboBox");
@@ -568,6 +595,16 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
     window.findChild<QAction *>("deleteConnectionAction")->trigger();
     check(confirmedLayout && QFileInfo::exists(newPath) && checked(menu)=="direct-add",
         "Return cancels deletion and keeps the selected connection");
+    auto *second=openDraft(true,"second-account");
+    second->findChild<QLineEdit *>("usernameLineEdit")->setText("other-user");
+    second->findChild<QPushButton *>("saveProfileButton")->click();
+    QApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+    QSettings other(storage.connectionPath("second-account"),QSettings::IniFormat);
+    const auto scope=other.value(ConnectionCredentialVault::ScopeSetting).toString();
+    check(checked(menu)=="second-account" && !scope.isEmpty() && scope!=saved.value(ConnectionCredentialVault::ScopeSetting)
+        && saved.value("Credential/Username")=="new-account" && other.value("Credential/Username")=="other-user"
+        && other.value("JustConnect/ServerAddress")==saved.value("JustConnect/ServerAddress"),
+        "saving the second account preserves the first under a separate credential scope");
 }
 
 class ScrollPaints final : public QObject {

@@ -33,6 +33,7 @@
 #include "presentation/dialogs/networkpolicywindow.h"
 #include "presentation/dialogs/connectiondetailsdialog.h"
 #include "presentation/dialogs/applicationpreferencesdialog.h"
+#include "presentation/widgets/alignedcheckbox.h"
 
 #include "application/networkpolicysession.h"
 #include "application/applicationconstants.h"
@@ -77,7 +78,8 @@ QString defaultConnectionLabel(const QSettings &settings)
     return DefaultSettings::matchesBuiltInServer(server) ? MainWindow::tr("Fudan") : server;
 }
 
-std::optional<QString> requestConnectionName(QWidget *parent,const QString &title,const QString &action,const QString &initial={})
+std::optional<QString> requestConnectionName(QWidget *parent,const QString &title,const QString &action,
+    const QString &initial={},bool *reuseServer=nullptr)
 {
     QDialog dialog(parent);
     dialog.setObjectName("connectionNameDialog");
@@ -99,6 +101,21 @@ std::optional<QString> requestConnectionName(QWidget *parent,const QString &titl
     layout->addWidget(label);
     layout->addWidget(name);
     layout->addWidget(hint);
+    if (reuseServer) {
+        auto *reuse=new AlignedCheckBox(MainWindow::tr("Use current server and sign-in method"),&dialog);
+        reuse->setObjectName("reuseServerCheckBox");
+        auto *scope=new QLabel(MainWindow::tr("Accounts, certificate settings and routing stay separate. Review them before connecting."),&dialog);
+        scope->setProperty("secondary",true);
+        scope->setWordWrap(true);
+        scope->hide();
+        reuse->setAccessibleDescription(scope->text());
+        layout->addWidget(reuse);
+        layout->addWidget(scope);
+        QObject::connect(reuse,&QCheckBox::toggled,&dialog,[scope,reuseServer](bool checked) {
+            *reuseServer=checked;
+            scope->setVisible(checked);
+        });
+    }
     auto *cancel=new QPushButton(MainWindow::tr("Cancel"),&dialog);
     cancel->setObjectName("connectionNameCancel");
     cancel->setProperty("promptPrimary",false);
@@ -958,7 +975,10 @@ void MainWindow::createConnection()
         return;
     }
 
-    const auto name=requestConnectionName(this,tr("Add connection…"),tr("Continue"));
+    const auto current=SavedConnectionService::load(*settings);
+    bool reuseServer=false;
+    const auto name=requestConnectionName(this,tr("Add connection…"),tr("Continue"),{},
+        current.endpoint.server.isEmpty() || current.endpoint.authType.isEmpty() ? nullptr : &reuseServer);
     if (!name)
     {
         return;
@@ -972,6 +992,13 @@ void MainWindow::createConnection()
     }
     QSettings draftSettings(draft->filePath("connection.ini"),QSettings::IniFormat);
     DefaultSettings::reset(draftSettings);
+    if (reuseServer) {
+        auto values=DefaultSettings::schoolTemplate(*settings);
+        // A local draft can retain the selected gateway method, unlike an exported template.
+        for (const auto *key : {"JustConnect/AuthID","JustConnect/AuthSubType","JustConnect/LoginDomain",DefaultSettings::SignInMethodName})
+            values.insert(key,settings->value(key).toString());
+        for (auto it=values.cbegin();it!=values.cend();++it) draftSettings.setValue(it.key(),it.value());
+    }
     const auto source=CredentialAccess::source(draftSettings,{});
     if (source.scope.isEmpty()) {
         PresentationHelpers::showMessage(this,tr("Could not add connection"),tr("The new connection could not be created."),PromptDialog::Tone::Critical);
