@@ -214,6 +214,37 @@ int main(int argc,char **argv) {
         }
     }); dismiss.start(1);
     auto open=[&] { auto *window=new SettingWindow(nullptr,&access,CredentialAccess::source(settings,ApplicationPaths::clientDataFile("fixture"))); window->show();ready(); return window; };
+    {
+        QSettings linked(directory.filePath("linked.ini"),QSettings::IniFormat);
+        DefaultSettings::reset(linked);
+        linked.setValue("JustConnect/ServerAddress","vpn.first.invalid");
+        linked.setValue("JustConnect/AuthType","cas");
+        linked.setValue("Credential/Username","example-user");
+        const auto edit=[&] {
+            auto *editor=new SettingWindow(nullptr,&access,CredentialAccess::source(linked,{}));
+            editor->show();until([&]{return !access.isBusy(linked.fileName());});app.processEvents();
+            return editor;
+        };
+        auto *editor=edit();
+        auto *account=editor->findChild<QLabel *>("linkedAccountLabel");
+        check(account->isVisibleTo(editor) && account->text().contains(QStringLiteral("ex•••er"))
+            && editor->findChild<QLineEdit *>("usernameLineEdit")->text().isEmpty(),
+            "a linked web account is masked and stays out of the password editor");
+        capture(editor,"account-linked");
+        editor->findChild<QCheckBox *>("rememberAuthenticationCheckBox")->setChecked(false);
+        editor->findChild<QPushButton *>("saveProfileButton")->click();
+        until([&]{return !access.isBusy(linked.fileName());});
+        check(linked.value("Credential/Username")=="example-user","disabling reuse preserves the account binding");
+        editor=edit();
+        editor->findChild<QLineEdit *>("serverAddressLineEdit")->setText("vpn.second.invalid");
+        auto *method=editor->findChild<QComboBox *>("authTypeComboBox");
+        method->setCurrentIndex(method->findData("cas"));
+        check(editor->findChild<QLabel *>("linkedAccountLabel")->isHidden(),"a different gateway cannot display the previous account");
+        editor->findChild<QPushButton *>("saveProfileButton")->click();
+        until([&]{return !access.isBusy(linked.fileName());});
+        check(linked.value("JustConnect/ServerAddress")=="vpn.second.invalid" && linked.value("Credential/Username").toString().isEmpty(),
+            "a hidden web account does not follow a change of gateway");
+    }
     settings.setValue("JustConnect/KeepAliveURL","ssh://campus.example.invalid:22");settings.sync();
     QPointer<SettingWindow> window=open();
     expectedText="The traffic probe setting is invalid. Reset the probe to automatic and clear its target? Changes apply only after saving.";shown=false;
@@ -406,6 +437,13 @@ int main(int argc,char **argv) {
     window->findChild<QPushButton *>("saveProfileButton")->click();ready();
     check(vault.load(source.scope,secured,loaded).succeeded() && loaded.password=="saved-password" && loaded.totpSecret=="replacement-totp","editing TOTP while leaving password blank preserves the password");
     window=open();
+    auto *username=window->findChild<QLineEdit *>("usernameLineEdit");
+    username->setText("other-user");
+    auto *clear=window->findChild<QPushButton *>("clearCredentialButton");
+    check(!clear->isEnabled() && !clear->toolTip().isEmpty(),"a different draft account cannot clear the saved account");
+    username->setText("fixture-user");
+    check(clear->isEnabled(),"returning to the saved account restores explicit cleanup");
+    window->reject();ready();window=open();
     expectedText=QCoreApplication::translate("SettingWindow","Clear saved passwords and authenticator keys for %1? Other accounts are unaffected.").arg("fixture-user");confirmAction=true;
     window->findChild<QPushButton *>("clearCredentialButton")->click();ready();expectedText.clear();confirmAction=false;
     check(vault.load(source.scope,secured,loaded).status==CredentialStatus::NotFound

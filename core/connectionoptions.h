@@ -31,8 +31,11 @@ struct ConnectionOptions {
     KeepAliveOptions keepAlive;
     ConnectionBehavior behavior;
     AuthenticationCache authenticationCache;
+    bool usesWebSignIn() const {
+        return endpoint.authType=="cas" || endpoint.authType=="httpsOauth2";
+    }
     bool matchesCacheAccount(const QString &account) const {
-        return !account.isEmpty() && ((endpoint.authType!="cas" && endpoint.authType!="httpsOauth2") || credentials.username==account);
+        return !account.isEmpty() && (!usesWebSignIn() || credentials.username==account);
     }
     QJsonArray authenticationIdentity() const {
         return {endpoint.server.toLower(),endpoint.port,endpoint.authType,endpoint.loginDomain,

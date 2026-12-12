@@ -190,9 +190,8 @@ This connection remains usable. You may need to sign in again later.</source>
 本次连接仍可使用，后续可能需要重新认证。</translation>
     </message>
     <message>
-        <location filename="../../presentation/coordinators/authenticationcachecoordinator.cpp" line="44"/>
-        <source>The signed-in account differs from the account set for this connection. Confirm the account before reconnecting.</source>
-        <translation>本次登录账户与此连接设置的账户不同，请确认账户后重新连接。</translation>
+        <source>This connection is linked to another account. The new sign-in was not saved. Add a connection to keep both accounts.</source>
+        <translation>此连接已绑定其他账号，本次登录未保存。如需保留两个账号，请添加连接。</translation>
     </message>
 </context>
 <context>
@@ -960,6 +959,12 @@ Network recovery is complete. Choose “Local proxy only” in connection settin
     <message>
         <source>In connection settings, choose “Load” next to Sign-in method and select a method from the server.</source>
         <translation>在连接配置中点击“登录方式”旁的“获取”，选择服务器提供的登录方式。</translation>
+    </message>
+    <message>
+        <source>Clear the saved sign-in for %1 on %2?
+The account stays linked. To use another account, add a connection.</source>
+        <translation>清除 %1 在 %2 上的登录缓存？
+清除后仍会绑定此账号。如需使用其他账号，请添加连接。</translation>
     </message>
 </context>
 <context>
@@ -3282,6 +3287,18 @@ Some system settings may have changed. Check them before retrying.</source>
     <message>
         <source>Optional. Leave blank to keep saved key.</source>
         <translation>可选。留空保留已保存的密钥。</translation>
+    </message>
+    <message>
+        <source>The first saved web sign-in links this connection to that account.</source>
+        <translation>首次保存网页登录信息时，此连接将绑定对应账号。</translation>
+    </message>
+    <message>
+        <source>Linked account · %1. Add a connection to use another account.</source>
+        <translation>已绑定账号 %1。如需使用其他账号，请添加连接。</translation>
+    </message>
+    <message>
+        <source>Reopen the saved connection before clearing its credentials.</source>
+        <translation>请重新打开已保存的连接，再清除对应凭据。</translation>
     </message>
 </context>
 <context>

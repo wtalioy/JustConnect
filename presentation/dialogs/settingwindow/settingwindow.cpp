@@ -129,6 +129,11 @@ SettingWindow::SettingWindow(QWidget *parent,CredentialAccess *credentials,const
     });
     credentialStatus=new QLabel(ui->credentialsGroup);credentialStatus->setObjectName("credentialStatusLabel");credentialStatus->setWordWrap(true);
     ui->credentialsForm->addRow(credentialStatus);
+    linkedAccount=new QLabel(ui->credentialsGroup);
+    linkedAccount->setObjectName("linkedAccountLabel");
+    linkedAccount->setTextFormat(Qt::PlainText);
+    linkedAccount->setWordWrap(true);
+    ui->credentialsForm->addRow(linkedAccount);
     rememberAuthentication=new AlignedCheckBox(ui->credentialsGroup);
     rememberAuthentication->setObjectName("rememberAuthenticationCheckBox");
     ui->credentialsForm->addRow(rememberAuthentication);
@@ -145,9 +150,9 @@ SettingWindow::SettingWindow(QWidget *parent,CredentialAccess *credentials,const
         resetAuthChoices();
         updateAuthFields();
     });
-    connect(ui->usernameLineEdit,&QLineEdit::textChanged,this,&SettingWindow::clearDraftCredentials);
-    connect(ui->countryCodeLineEdit,&QLineEdit::textChanged,this,&SettingWindow::clearDraftCredentials);
-    connect(ui->phoneNumberLineEdit,&QLineEdit::textChanged,this,&SettingWindow::clearDraftCredentials);
+    for (auto *field : {ui->usernameLineEdit,ui->countryCodeLineEdit,ui->phoneNumberLineEdit})
+        connect(field,&QLineEdit::textChanged,this,[this]{ clearDraftCredentials();updateAuthFields(); });
+    connect(rememberAuthentication,&QCheckBox::toggled,this,&SettingWindow::updateAuthFields);
     connect(ui->authTypeComboBox,&QComboBox::currentIndexChanged,this,[this](int index) {
         const auto type=ui->authTypeComboBox->itemData(index).toString();
         const auto method=ui->authTypeComboBox->itemData(index,Qt::UserRole+1).toJsonObject();
@@ -264,6 +269,7 @@ void SettingWindow::retranslate() {
     ui->totpSecretLineEdit->setPlaceholderText(tr("Optional. Leave blank to keep saved key."));
     clearCredentialButton->setText(tr("Clear saved credentials…"));
     credentialStatus->setText(credentialStatusText ? tr(credentialStatusText) : PresentationHelpers::credentialOperationMessage(credentialLoadStatus));
+    updateAuthFields();
     updateBusy();
 }
 
@@ -301,7 +307,7 @@ void SettingWindow::loadSettings(const QSettings &source) {
     draftValues=DefaultSettings::publicValues(source);
     draftValues.remove("Common/ConfigVersion"); // Schema revisions belong to SettingsMigrator.
     serverEditor->load(source);
-    ui->usernameLineEdit->setText(source.value("Credential/Username").toString());
+    ui->usernameLineEdit->setText(source.value("JustConnect/AuthType","psw")=="psw" ? source.value("Credential/Username").toString() : QString());
     rememberAuthentication->setChecked(source.value(DefaultSettings::RememberAuthentication,DefaultSettings::RememberAuthenticationByDefault).toBool());
     clearDraftCredentials();
     const bool needsSignInMethod = source.value("Common/NeedsConfiguration").toBool()
@@ -333,7 +339,7 @@ void SettingWindow::loadSettings(const QSettings &source) {
     ui->phoneNumberLineEdit->setText(source.value("JustConnect/PhoneNumber").toString());
     ui->connectAfterStartCheckBox->setChecked(source.value("Common/ConnectAfterStart").toBool());
     ui->autoReconnectCheckBox->setChecked(source.value("Common/AutoReconnect").toBool());
-    selectedAuthType=method;updateAuthFields();retranslate();
+    selectedAuthType=method;retranslate();
 
 }
 
@@ -341,12 +347,17 @@ QVariantMap SettingWindow::publicChanges() const {
     auto changes=draftValues;
     const auto server=serverEditor->settingsValues();
     for (auto it=server.cbegin();it!=server.cend();++it) changes.insert(it.key(),it.value());
-    changes.insert("Credential/Username",ui->usernameLineEdit->text().trimmed());
     changes.insert(DefaultSettings::RememberAuthentication,rememberAuthentication->isChecked());
     changes.insert("JustConnect/AuthType",ui->authTypeComboBox->currentData().toString());changes.insert("JustConnect/AuthID",selectedAuthId);
     changes.insert("JustConnect/AuthSubType",selectedAuthSubType);changes.insert("JustConnect/LoginDomain",selectedAuthDomain);
     changes.insert(DefaultSettings::SignInMethodName,selectedAuthName);
     changes.insert("JustConnect/PhoneCountryCode",ui->countryCodeLineEdit->text().trimmed());changes.insert("JustConnect/PhoneNumber",ui->phoneNumberLineEdit->text().trimmed());
+    // A hidden account belongs only to the original server and sign-in method.
+    if (changes.value("JustConnect/AuthType")=="psw")
+        changes.insert("Credential/Username",ui->usernameLineEdit->text().trimmed());
+    else if (!changes.value("Credential/Username").toString().isEmpty()
+        && SavedConnectionService::load(changes).authenticationIdentity()!=SavedConnectionService::load(draftValues).authenticationIdentity())
+        changes.insert("Credential/Username",QString());
     changes.insert("Common/ConnectAfterStart",ui->connectAfterStartCheckBox->isChecked());
     changes.insert("Common/AutoReconnect",ui->autoReconnectCheckBox->isChecked());
     return changes;
@@ -363,6 +374,7 @@ void SettingWindow::clearDraftCredentials() {
     loadedCredentials={};
     ui->passwordLineEdit->setText({});ui->totpSecretLineEdit->setText({});
     credentialStatusText=nullptr;credentialStatus->clear();credentialStatus->hide();
+    credentialLoadStatus=CredentialStatus::NotFound;
 }
 void SettingWindow::resetAuthChoices(const QString &namedType) {
     const QSignalBlocker blocker(ui->authTypeComboBox);
@@ -404,6 +416,15 @@ void SettingWindow::updateAuthFields() {
     credentialStatus->setVisible(credentialStatusText || (credentialLoadStatus!=CredentialStatus::Success && credentialLoadStatus!=CredentialStatus::NotFound));
     ui->authForm->setRowVisible(ui->countryCodeLineEdit,sms);
     ui->authForm->setRowVisible(ui->phoneNumberLineEdit,sms);
+    const auto options=SavedConnectionService::load(publicChanges());
+    const bool sameAccount=options.authenticationIdentity()==credentialSource.connectionOptions.authenticationIdentity();
+    clearCredentialButton->setEnabled(!loading && sameAccount);
+    clearCredentialButton->setToolTip(sameAccount ? QString() : tr("Reopen the saved connection before clearing its credentials."));
+    const auto &account=options.credentials.username;
+    linkedAccount->setVisible(options.usesWebSignIn() && (!account.isEmpty() || rememberAuthentication->isChecked()));
+    linkedAccount->setText(account.isEmpty()
+        ? tr("The first saved web sign-in links this connection to that account.")
+        : tr("Linked account · %1. Add a connection to use another account.").arg(PresentationHelpers::maskedAccount(account)));
 }
 void SettingWindow::setConnectAfterSave(bool connect) {
     connectAfterSave=connect;updateBusy();
@@ -427,7 +448,6 @@ void SettingWindow::updateBusy() {
     dismissButton->setEnabled(!publishDraft || !saving);
     serverEditor->setQueryActive(querying);
     ui->authTypeComboBox->setEnabled(canEdit && !querying);
-    clearCredentialButton->setEnabled(canEdit && !loading);
 }
 void SettingWindow::cancelQuery() {
     ++queryGeneration;
@@ -499,7 +519,7 @@ void SettingWindow::done(int result) {
     QDialog::done(result);
 }
 void SettingWindow::readCredentials() {
-    loading=true;updateBusy();const auto generation=++loadGeneration;
+    loading=true;clearCredentialButton->setEnabled(false);const auto generation=++loadGeneration;
     const auto source=credentialSource;
     credentials->load(source).then(this,[this,source,generation](const CredentialLoadResult &loaded) {
         if (closed || generation!=loadGeneration) return;
@@ -513,7 +533,8 @@ void SettingWindow::readCredentials() {
         } else {
             credentialStatusText=nullptr;credentialLoadStatus=loaded.result.status;updateAuthFields();
             credentialStatus->setText(PresentationHelpers::credentialOperationMessage(credentialLoadStatus));
-            if (loaded.result.succeeded() && currentOptions().authenticationIdentity()==source.connectionOptions.authenticationIdentity()) {
+            if (loaded.result.succeeded() && source.connectionOptions.endpoint.authType=="psw"
+                && currentOptions().authenticationIdentity()==source.connectionOptions.authenticationIdentity()) {
                 const bool passwordUntouched=ui->passwordLineEdit->text()==loadedCredentials.password;
                 const bool totpUntouched=ui->totpSecretLineEdit->text()==loadedCredentials.totpSecret;
                 loadedCredentials=loaded.credentials;
@@ -525,7 +546,7 @@ void SettingWindow::readCredentials() {
     });
 }
 void SettingWindow::clearCredentials() {
-    if (closed || !profileEditable || loading || saving) return;
+    if (closed || !clearCredentialButton->isEnabled() || clearCredentialButton->isHidden()) return;
     if (!CredentialAccess::matches(credentialSource,settings)) {
         PresentationHelpers::showMessage(this,tr("Connection changed"),tr("Reopen the editor before clearing credentials."),PromptDialog::Tone::Warning);return;
     }

@@ -55,7 +55,7 @@ private:
     CredentialAccess *credentials;
     CredentialSource credentialSource;
     ConnectionCredentials loadedCredentials;
-    QLabel *credentialStatus;
+    QLabel *credentialStatus,*linkedAccount;
     const char *credentialStatusText=nullptr;
     CredentialStatus credentialLoadStatus=CredentialStatus::NotFound;
     QPushButton *clearCredentialButton,*saveButton,*dismissButton;

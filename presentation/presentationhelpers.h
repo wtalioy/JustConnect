@@ -67,6 +67,7 @@ private:
 };
 
 QString credentialOperationMessage(CredentialStatus status);
+QString maskedAccount(const QString &account);
 QString platformOperationMessage(const PlatformOperationResult &result);
 void showAboutDialog(QWidget *parent);
 void activateWindow(QWidget *window);

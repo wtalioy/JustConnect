@@ -338,10 +338,14 @@ void ConnectionUiController::clearAuthenticationCache()
     if (ConnectionCredentialVault::authenticationCacheKey(source.scope,source.connectionOptions).isEmpty()) {
         PresentationHelpers::showMessage(parentWidget,tr("Authentication cache"),tr("This connection has no saved sign-in cache."));return;
     }
-    const auto account=source.connectionOptions.credentials.username.isEmpty() ? source.connectionOptions.endpoint.phone : source.connectionOptions.credentials.username;
-    if (!PresentationHelpers::actionPrompt(parentWidget,tr("Clear authentication cache"),
-        tr("Clear the saved sign-in for %1 on %2?\nYou may need to sign in again. Passwords, TOTP and other accounts are kept.")
-            .arg(account,source.connectionOptions.endpoint.server),tr("Clear"))) return;
+    const auto &options=source.connectionOptions;
+    const auto account=options.endpoint.authType=="smsCheckCode" && !options.endpoint.phone.isEmpty() ? options.endpoint.phone : options.credentials.username;
+    const auto message=options.usesWebSignIn()
+        ? tr("Clear the saved sign-in for %1 on %2?\nThe account stays linked. To use another account, add a connection.")
+            .arg(PresentationHelpers::maskedAccount(account),options.endpoint.server)
+        : tr("Clear the saved sign-in for %1 on %2?\nYou may need to sign in again. Passwords, TOTP and other accounts are kept.")
+            .arg(account,options.endpoint.server);
+    if (!PresentationHelpers::actionPrompt(parentWidget,tr("Clear authentication cache"),message,tr("Clear"))) return;
     if (credentialsPending) cancelPendingCredentials();
     authenticationCache->clear(source).then(this,[this](const CredentialResult &result) {
         if (!result.succeeded()) PresentationHelpers::showMessage(parentWidget,tr("Authentication cache cleanup incomplete"),PresentationHelpers::credentialOperationMessage(result.status),PromptDialog::Tone::Warning);

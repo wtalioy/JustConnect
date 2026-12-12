@@ -372,6 +372,21 @@ static void authenticationCacheLifecycle() {
         finish();
     }
     check(logs.contains("Saved authentication unavailable"),"Inaccessible authentication cache remains diagnosable");
+    store->deniedReadKey.clear();
+    QTimer clearWeb;
+    QObject::connect(&clearWeb,&QTimer::timeout,[&]{
+        auto *prompt=qobject_cast<PromptDialog *>(QApplication::activeModalWidget());
+        if (!prompt) return;
+        check(prompt->text().contains(QStringLiteral("se•••er")) && !prompt->text().contains("server-confirmed-user")
+            && prompt->text().contains("stays linked") && prompt->dismissButton()->isDefault(),
+            "web cache confirmation masks the account and explains the retained binding");
+        prompt->primaryButton()->click();
+    });
+    clearWeb.start(5);controller.clearAuthenticationCache();clearWeb.stop();ready();
+    check(settings.value("Credential/Username")=="server-confirmed-user"
+        && vault.loadAuthenticationCache(source.scope,source.connectionOptions,loaded).status==CredentialStatus::NotFound
+        && vault.loadAuthenticationCache(source.scope,bob,loaded).succeeded() && loaded.data=="bob-cookie",
+        "clearing a web sign-in retains the binding and leaves another account untouched");
     check(!logs.contains("private-cookie") && !logs.contains("manual-private-password") && !logs.contains("private-totp")
         && !logs.contains("private-sso-cookie"),"authentication cache and credentials do not enter application logs");
 }

@@ -427,6 +427,14 @@ QString PresentationHelpers::platformOperationMessage(const PlatformOperationRes
     return text;
 }
 
+QString PresentationHelpers::maskedAccount(const QString &account)
+{
+    const auto text = account.simplified().toStdU32String();
+    if (text.size() < 3) return QStringLiteral("•••");
+    const auto visible = text.size() < 6 ? 1u : 2u;
+    return QString::fromStdU32String(text.substr(0, visible) + U"•••" + text.substr(text.size() - visible));
+}
+
 QString PresentationHelpers::credentialOperationMessage(CredentialStatus status)
 {
     switch(status) {

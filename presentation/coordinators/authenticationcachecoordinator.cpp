@@ -39,10 +39,10 @@ void AuthenticationCacheCoordinator::rememberAuthentication(const Authentication
 {
     if (!cacheSource) return;
     const auto source=*cacheSource;const auto generation=cacheGeneration;
-    const bool external=source.connectionOptions.endpoint.authType=="cas" || source.connectionOptions.endpoint.authType=="httpsOauth2";
+    const bool external=source.connectionOptions.usesWebSignIn();
     if (external && !source.connectionOptions.credentials.username.isEmpty() && !source.connectionOptions.matchesCacheAccount(cache.account)) {
         connectionSession->forgetAuthenticationCache();cacheSource.reset();++cacheGeneration;emit forgotten();
-        emit warning(tr("The signed-in account differs from the account set for this connection. Confirm the account before reconnecting."));return;
+        emit warning(tr("This connection is linked to another account. The new sign-in was not saved. Add a connection to keep both accounts."));return;
     }
     if (external && source.connectionOptions.credentials.username.isEmpty()) {
         pendingCache=cache;
