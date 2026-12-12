@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"runtime/pprof"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -506,6 +508,25 @@ func TestTUNBoundsFlowsAndJoinsFullCapacityOnShutdown(t *testing.T) {
 	closeIngress(t, p)
 	if len(p.connections) != 0 || len(p.tun.flows) != 0 || len(p.ActiveTUNAddresses()) != 0 {
 		t.Fatal("closed owner retained connection or flow registries")
+	}
+}
+
+func TestActiveTUNAddressesDuringDNSPublication(t *testing.T) {
+	ingress := &tunIngress{
+		local: netip.MustParseAddr("192.0.2.1"), peer: netip.MustParseAddr("192.0.2.2"),
+		flows: make(map[tunFlow]struct{}), publishingDNS: make(map[dnsPublication]int),
+	}
+	listeners := &Listeners{tun: ingress}
+	for port, last := range []byte{1, 2, 3, 3, 11} {
+		id := stack.TransportEndpointID{LocalAddress: tcpip.AddrFrom4([4]byte{192, 0, 2, last}), RemotePort: uint16(port + 1)}
+		ingress.flows[tunFlow{udp.ProtocolNumber, id}] = struct{}{}
+	}
+	ingress.publishingDNS[dnsPublication{address: netip.MustParseAddr("192.0.2.3")}] = 1
+	ingress.publishingDNS[dnsPublication{address: netip.MustParseAddr("192.0.2.7")}] = 2
+	ingress.publishingDNS[dnsPublication{address: netip.MustParseAddr("192.0.2.8"), originalName: "original.test"}] = 1
+	want := []string{"192.0.2.11", "192.0.2.3", "192.0.2.7"}
+	if got := listeners.ActiveTUNAddresses(); !slices.Equal(got, want) {
+		t.Fatalf("flow and DNS holds must merge in stable order without local or original addresses: %v", got)
 	}
 }
 

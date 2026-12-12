@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 	"net"
@@ -68,22 +69,28 @@ func (p *Listeners) ActiveTUNAddresses() []string {
 		ingress.mu.Unlock()
 		return nil
 	}
-	addresses := make(map[[4]byte]struct{})
+	addresses := make([]uint32, 0, maxTUNFlows)
 	for flow := range ingress.flows {
-		address, ok := netip.AddrFromSlice(flow.id.LocalAddress.AsSlice())
-		if ok && address.Is4() && address != ingress.local && address != ingress.peer {
-			addresses[address.As4()] = struct{}{}
+		ip := flow.id.LocalAddress.AsSlice()
+		if address, ok := netip.AddrFromSlice(ip); ok && address.Is4() && address != ingress.local && address != ingress.peer {
+			addresses = append(addresses, binary.BigEndian.Uint32(ip))
 		}
 	}
 	for publication := range ingress.publishingDNS {
 		if publication.originalName == "" && publication.address.Is4() {
-			addresses[publication.address.As4()] = struct{}{}
+			addresses = append(addresses, binary.BigEndian.Uint32(publication.address.AsSlice()))
 		}
 	}
 	ingress.mu.Unlock()
-	result := make([]string, 0, len(addresses))
-	for address := range addresses {
-		result = append(result, netip.AddrFrom4(address).String())
+
+	// Deduplicate before allocating strings. Snapshots use lexical order.
+	slices.Sort(addresses)
+	addresses = slices.Compact(addresses)
+	result := make([]string, len(addresses))
+	for index, address := range addresses {
+		var ip [4]byte
+		binary.BigEndian.PutUint32(ip[:], address)
+		result[index] = netip.AddrFrom4(ip).String()
 	}
 	slices.Sort(result)
 	return result
