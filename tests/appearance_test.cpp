@@ -154,7 +154,7 @@ static void updateProgressLayout(QWidget &parent)
         return dialog.contentsRect().contains(heading->geometry())
             && heading->height()>=heading->sizeHint().height();
     };
-    check(progress->value()==37 && progress->height()==8 && filled.blue()>filled.red()+60 && empty.red()>210
+    check(dialog.findChild<QLabel *>("promptBody")->text().contains("Esc") && progress->value()==37 && progress->height()==8 && filled.blue()>filled.red()+60 && empty.red()>210
         && status->text()==progress->text() && !status->text().isEmpty()
         && status->alignment().testFlag(Qt::AlignLeft) && status->x()-progress->geometry().right()<=13
         && dialog.contentsRect().contains(progress->geometry()) && headingFits() && !dialog.findChild<QPushButton *>(),
@@ -170,7 +170,7 @@ static void updateProgressLayout(QWidget &parent)
     dialog.show();
     dialog.prepareToInstall();
     QCoreApplication::processEvents();
-    check(heading->text()=="Installing update" && status->text()=="Preparing…"
+    check(heading->text()=="Installing update" && !dialog.findChild<QLabel *>("promptBody")->text().contains("Esc") && status->text()=="Preparing…"
         && progress->minimum()==0 && progress->maximum()==0 && progress->width()==trackWidth && headingFits(),
         "installer preparation switches the track to a busy indicator at the same width");
     QCoreApplication::sendEvent(&dialog,&escape);

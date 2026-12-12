@@ -61,6 +61,7 @@ public:
 
 private:
     QLabel *heading;
+    QLabel *description;
     QLabel *status;
     QProgressBar *progress;
 };

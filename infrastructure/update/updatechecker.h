@@ -26,7 +26,7 @@ class UpdateChecker : public QObject
 
 public:
     enum class CheckMode { Automatic, Manual };
-    enum class CheckResult { UpdateAvailable, UpToDate, ReleaseInfo, Failed };
+    enum class CheckResult { UpdateAvailable, InstallableUpdate, UpToDate, ReleaseInfo, Failed };
 
     explicit UpdateChecker(QObject *parent = nullptr);
     ~UpdateChecker() override;
@@ -37,7 +37,7 @@ public:
     void download();
     void cancelDownload();
     bool hasStagedUpdate() const;
-    bool launchStagedUpdate();
+    bool launchStagedUpdate(bool reconnect);
 
     static std::optional<QString> parseReleaseVersion(const QJsonObject &release);
     static CheckResult compareVersions(const QString &currentVersion, const QString &latestVersion);

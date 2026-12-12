@@ -26,7 +26,7 @@ Name: "startmenuicon"; Description: "Create a Start menu shortcut"
 Name: "{autoprograms}\JustConnect"; Filename: "{app}\JustConnect.exe"; Tasks: startmenuicon
 
 [Run]
-Filename: "{app}\JustConnect.exe"; Parameters: "--remove-staged-installer ""{srcexe}"""; Flags: nowait runasoriginaluser; Check: IsJustConnectUpdate
+Filename: "{app}\JustConnect.exe"; Parameters: "{code:UpdateRestartOption} ""{srcexe}"""; Flags: nowait runasoriginaluser; Check: IsJustConnectUpdate
 
 [Code]
 function OpenProcess(DesiredAccess, InheritHandle, ProcessId: LongWord): THandle;
@@ -35,6 +35,14 @@ function WaitForSingleObject(Handle: THandle; Milliseconds: LongWord): LongWord;
   external 'WaitForSingleObject@kernel32.dll stdcall';
 function CloseHandle(Handle: THandle): LongWord;
   external 'CloseHandle@kernel32.dll stdcall';
+
+function UpdateRestartOption(Param: String): String;
+begin
+  if ExpandConstant('{param:JCRESUME|0}') = '1' then
+    Result := '--update-reconnect'
+  else
+    Result := '--update-installed';
+end;
 
 function IsJustConnectUpdate: Boolean;
 begin

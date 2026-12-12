@@ -78,7 +78,7 @@ int main(int argc, char *argv[])
     MainWindow mainWindow(&applicationLogger, &applicationLogFile);
 #if defined(Q_OS_WIN)
     const auto arguments=app.arguments();
-    if (arguments.size()==3 && arguments[1]==UpdateInstaller::CleanupOption)
+    if (arguments.size()==3 && UpdateInstaller::isRestartOption(arguments[1]))
         QTimer::singleShot(5000,&app,[path=arguments[2]] { UpdateInstaller::removeStagedInstaller(path); });
 #endif
 

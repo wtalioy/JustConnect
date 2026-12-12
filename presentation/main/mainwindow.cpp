@@ -179,18 +179,26 @@ MainWindow::MainWindow(
     using CheckMode = UpdateChecker::CheckMode;
     connect(updateChecker, &UpdateChecker::checkFinished, this,
             [this](CheckResult result,CheckMode mode,const QString &latestVersion) {
-                const bool available = result==CheckResult::UpdateAvailable;
+                const bool install=result==CheckResult::InstallableUpdate;
+                const bool available=install || result==CheckResult::UpdateAvailable;
                 if (!available && mode!=CheckMode::Manual) return;
                 const bool offer=available || result==CheckResult::ReleaseInfo;
                 const auto currentVersion = QApplication::applicationVersion();
                 QString title,description,action;
                 auto tone = PromptDialog::Tone::Update;
-                const bool install = available && updateChecker->canInstall();
+                const bool interrupt=install && connectionSession->isActive();
+                const bool reconnect=install && connectionSession->state()==ConnectionState::Running
+                    && !savedConnections->usesOverrideConfiguration() && settings->value("Common/ConnectAfterStart").toBool();
                 if (offer) {
                     title=available ? tr("Update available") : tr("Latest stable release");
                     description=available ? tr("Version %1 is available. You’re using %2.").arg(latestVersion,currentVersion)
                         : tr("You’re using JustConnect %1. The latest stable release is %2.").arg(currentVersion,latestVersion);
-                    description+="\n\n"+(install ? tr("JustConnect will restart to finish installing the update.") : manualUpdateHint(currentVersion));
+                    if (install) {
+                        if (interrupt) description+="\n\n"+tr("Installing will disconnect campus access. Finish any transfers or remote sessions first.");
+                        description+="\n\n"+(reconnect
+                            ? tr("JustConnect will reopen and try to reconnect because Connect at startup is on.")
+                            : tr("JustConnect will reopen disconnected. Your startup settings will stay the same."));
+                    } else description+="\n\n"+manualUpdateHint(currentVersion);
                     action=install ? tr("Install update") : tr("Open release page");
                 } else if (result==CheckResult::Failed) {
                     title=tr("Could not check for updates");
@@ -211,8 +219,12 @@ MainWindow::MainWindow(
                 }
                 // A network reply can finish while aborting. Do not start a nested event loop from its callback.
                 auto *prompt=new PromptDialog(this,title,description,tone,action,offer);
-                if (offer) connect(prompt,&QDialog::accepted,this,[this,install] {
-                    if (install) installUpdate();
+                if (install) {
+                    prompt->dismissButton()->setText(tr("Later"));
+                    if (interrupt) prompt->dismissButton()->setDefault(true);
+                }
+                if (offer) connect(prompt,&QDialog::accepted,this,[this,install,reconnect,attempt=connectionSession->currentAttempt()] {
+                    if (install) installUpdate(reconnect && attempt==connectionSession->currentAttempt());
                     else QDesktopServices::openUrl(QUrl("https://github.com/"+ApplicationConstants::RepositoryName+"/releases/latest"));
                 });
                 prompt->setAttribute(Qt::WA_DeleteOnClose);
@@ -334,7 +346,7 @@ MainWindow::MainWindow(
         exitReady=true;
         settings->sync();
         if (!property("systemShutdown").toBool() && updateChecker->hasStagedUpdate()
-            && !updateChecker->launchStagedUpdate())
+            && !updateChecker->launchStagedUpdate(reconnectAfterUpdate))
             PresentationHelpers::showMessage(this,tr("Could not start the installer"),
                 tr("JustConnect will close. Reopen it to try the update again."),PromptDialog::Tone::Warning);
         emit shutdownSettled(true);
@@ -356,28 +368,25 @@ MainWindow::MainWindow(
     });
 
     viewsInitialized=true;
-    bool shouldConnect =
-        settings->value("Common/ConnectAfterStart", false).toBool();
-    if (qApp->arguments().contains("--connect"))
-    {
-        shouldConnect = true;
-    }
-    if (shouldConnect)
-    {
+    const auto arguments=qApp->arguments();
+    const auto startup=arguments.value(1);
+    const bool updateFailed=startup==UpdateInstaller::FailedOption;
+    const bool afterUpdate=updateFailed || UpdateInstaller::isRestartOption(startup);
+    const bool connectAtStartup=settings->value("Common/ConnectAfterStart").toBool();
+    if (afterUpdate ? startup==UpdateInstaller::ResumeOption && connectAtStartup
+                    : connectAtStartup || arguments.contains("--connect"))
         connectionUiController->enableCampusAccess();
-    }
 
-    const bool updateFailed=qApp->arguments().contains(UpdateInstaller::FailedOption);
     if (updateFailed) QTimer::singleShot(0,this,[this] {
         PresentationHelpers::showMessage(this,tr("Update incomplete"),
             tr("The update could not be installed. Check for updates to try again."),PromptDialog::Tone::Warning);
     });
-    else if (preferences.checkUpdatesAtStartup())
+    else if (!afterUpdate && preferences.checkUpdatesAtStartup())
     {
         updateChecker->check();
     }
 
-    if (!savedConnections->silentStartEnabled() || !QSystemTrayIcon::isSystemTrayAvailable())
+    if (afterUpdate || !savedConnections->silentStartEnabled() || !QSystemTrayIcon::isSystemTrayAvailable())
     {
         show();
 
@@ -396,7 +405,7 @@ void MainWindow::showUpdateInformation(const QString &title,const QString &descr
     dialog->show();
 }
 
-void MainWindow::installUpdate()
+void MainWindow::installUpdate(bool reconnect)
 {
     if (!updateChecker->canInstall()) return;
     auto *progress=new PresentationHelpers::UpdateProgressDialog(this);
@@ -406,7 +415,9 @@ void MainWindow::installUpdate()
     connect(updateChecker,&UpdateChecker::updateProgress,progress,[progress](qint64 received,qint64 total) {
         progress->setDownloadProgress(int(received*100/total));
     });
-    connect(updateChecker,&UpdateChecker::updateDownloaded,progress,[this,progress] {
+    connect(updateChecker,&UpdateChecker::updateDownloaded,progress,[this,progress,reconnect,attempt=connectionSession->currentAttempt()] {
+        reconnectAfterUpdate=reconnect && attempt==connectionSession->currentAttempt()
+            && connectionSession->state()==ConnectionState::Running;
         progress->prepareToInstall();
         connect(connectionUiController,&ConnectionUiController::quitFailed,progress,&QDialog::accept);
         gracefullyQuit();

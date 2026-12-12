@@ -86,7 +86,7 @@ private:
 #if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
     bool showNativeUpdateInformation(const QString &title,const QString &description);
 #endif
-    void installUpdate();
+    void installUpdate(bool reconnect);
 
     void setupTrayIcon();
 
@@ -131,6 +131,7 @@ private:
     MainWindowCoordinator *coordinator;
     ConnectionDetailsDialog *details;
     UpdateChecker *updateChecker;
+    bool reconnectAfterUpdate = false;
     QSettings *settings;
     SavedConnectionService *savedConnections;
     QString currentConnectionId;

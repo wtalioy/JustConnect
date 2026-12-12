@@ -1914,10 +1914,6 @@ Complete the legacy credential migration first, or add a new connection.</source
         <translation>重试</translation>
     </message>
     <message>
-        <source>JustConnect will restart to finish installing the update.</source>
-        <translation>JustConnect 将重新启动以完成更新。</translation>
-    </message>
-    <message>
         <source>Install update</source>
         <translation>安装更新</translation>
     </message>
@@ -2124,6 +2120,22 @@ Complete the legacy credential migration first, or add a new connection.</source
     <message>
         <source>No matching installer with a verified download link and checksum was found.</source>
         <translation>未找到下载地址和校验信息均符合要求的安装包。</translation>
+    </message>
+    <message>
+        <source>Installing will disconnect campus access. Finish any transfers or remote sessions first.</source>
+        <translation>安装会断开校园连接，请先完成文件传输或远程会话。</translation>
+    </message>
+    <message>
+        <source>JustConnect will reopen and try to reconnect because Connect at startup is on.</source>
+        <translation>已启用“启动时连接”，JustConnect 重开后将尝试重新连接。</translation>
+    </message>
+    <message>
+        <source>JustConnect will reopen disconnected. Your startup settings will stay the same.</source>
+        <translation>JustConnect 重新打开后会保持断开。原有的启动设置不会改变。</translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation>稍后</translation>
     </message>
 </context>
 <context>
@@ -2643,6 +2655,10 @@ Some system settings may have changed. Check them before retrying.</source>
     <message>
         <source>Preparing…</source>
         <translation>正在准备…</translation>
+    </message>
+    <message>
+        <source>Close this window or press Esc to cancel the download.</source>
+        <translation>关闭窗口或按 Esc 可取消下载。</translation>
     </message>
 </context>
 <context>

@@ -56,9 +56,8 @@ bool installPackage(const UpdatePackage &package,const QString &path)
     return QProcess::execute("/usr/bin/pkexec",{"/usr/bin/dpkg","--install",sealedPath})==0;
 }
 
-bool reopen(bool updateSucceeded)
+bool reopen(const QString &option)
 {
-    return QProcess::startDetached(QCoreApplication::applicationFilePath(),
-        updateSucceeded ? QStringList{} : QStringList{FailedOption});
+    return QProcess::startDetached(QCoreApplication::applicationFilePath(),{option});
 }
 }

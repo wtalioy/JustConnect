@@ -61,7 +61,7 @@ The `.deb` is built and tested on Debian 13. See [Building on Linux](docs/build-
 
 ### Update
 
-Enable **Check for updates at startup** in **App settings** to check automatically for all connections. Choose **Check for updates → Install update** to download, verify, and install a new release. JustConnect disconnects cleanly before installation and reopens afterward. The Windows installer, a writable macOS app bundle, and the Linux `.deb` support in-app updates. Linux asks for system authorization when installing. On preview and portable builds, choose **Check for updates → Open release page** to download the stable package manually.
+Enable **Check for updates at startup** in **App settings** to check automatically for all connections. Choose **Check for updates → Install update** to download, verify, and install a new release. If you have a transfer or remote session in progress, choose **Later**. You can cancel the download with Esc. JustConnect disconnects after verifying the download, then installs the update and reopens. It only tries to reconnect if the saved connection was active and **Connect at startup** was enabled. The Windows installer, a writable macOS app bundle, and the Linux `.deb` support in-app updates. Linux asks for system authorization when installing. On preview and portable builds, choose **Check for updates → Open release page** to download the stable package manually.
 
 ### Connect
 

@@ -18,6 +18,7 @@
 #include "infrastructure/logging/applicationlogfile.h"
 #include "infrastructure/settings/savedconnectionstore.h"
 #include "infrastructure/update/updatechecker.h"
+#include "infrastructure/update/updateinstaller.h"
 #ifdef Q_OS_WIN
 #include <windows.h>
 #endif
@@ -126,6 +127,12 @@ static void updateNotices(MainWindow &window)
         "the update describes both versions, the installation requirement and the release page");
     update->dismissButton()->click();
 
+    emit checker->checkFinished(Result::InstallableUpdate,Mode::Manual,"0.0.3");
+    auto *idle=qobject_cast<PromptDialog *>(QApplication::activeModalWidget());
+    check(idle && idle->text().contains("reopen disconnected") && idle->primaryButton()->text()=="Install update"
+        && idle->dismissButton()->text()=="Later","an installable offer distinguishes the disconnected startup policy");
+    idle->dismissButton()->click();
+
     emit checker->checkFinished(Result::UpToDate,Mode::Automatic,"0.0.2");
     emit checker->checkFinished(Result::ReleaseInfo,Mode::Automatic,"0.0.2");
     emit checker->checkFinished(Result::Failed,Mode::Automatic,{});
@@ -216,6 +223,28 @@ static void localProxyDetails(MainWindow &window,bool enableHttp) {
         && !details->findChild<QPushButton *>("diagnosticRulesButton")->isVisible()
         && !window.findChild<QAction *>("inspectNetworkAction")->isEnabled(),"a single copy menu replaces system controls for a local session");
     const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
+    if (enableHttp) {
+        QSettings saved(SavedConnectionStore().connectionPath(""),QSettings::IniFormat);
+        const auto original=saved.value("Common/ConnectAfterStart");
+        const auto version=QApplication::applicationVersion();
+        QApplication::setApplicationVersion("0.1.0");
+        auto *checker=window.findChild<UpdateChecker *>();
+        for (bool reconnect:{false,true}) {
+            saved.setValue("Common/ConnectAfterStart",reconnect);
+            emit checker->checkFinished(UpdateChecker::CheckResult::InstallableUpdate,UpdateChecker::CheckMode::Automatic,"0.1.1");
+            auto *prompt=qobject_cast<PromptDialog *>(QApplication::activeModalWidget());
+            check(prompt && prompt->text().contains("disconnect campus access") && prompt->dismissButton()->text()=="Later"
+                && prompt->dismissButton()->isDefault() && prompt->text().contains(reconnect ? "try to reconnect" : "reopen disconnected"),
+                "a live session gets a safe default and an accurate restart warning");
+            if (!report.isEmpty() && reconnect) check(prompt->grab().save(QDir(report).filePath("update-connected.png")),"capture update warning");
+            QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+            QApplication::sendEvent(prompt,&enter);
+            check(!prompt->isVisible() && session->localProxyReady() && !checker->hasStagedUpdate(),
+                "deferring the offer leaves campus access active and no installer staged");
+        }
+        saved.setValue("Common/ConnectAfterStart",original);
+        QApplication::setApplicationVersion(version);
+    }
     if (enableHttp && !report.isEmpty()) check(window.grab().save(QDir(report).filePath("proxy-ready.png"))
         && details->grab().save(QDir(report).filePath("proxy-details.png")),"save proxy UI evidence");
     menu->popup(copy->mapToGlobal(QPoint(0,copy->height())));
@@ -1227,6 +1256,39 @@ int main(int argc,char **argv) {
         return 0;
     }
 #endif
+    const auto startup=app.arguments().value(1);
+    if (UpdateInstaller::isRestartOption(startup) || startup==UpdateInstaller::FailedOption) {
+        SavedConnectionStore store;
+        QSettings profile(store.connectionPath(""),QSettings::IniFormat);
+        profile.setValue("Common/ConnectAfterStart",true);
+        profile.setValue("Common/NeedsConfiguration",true);
+        profile.sync();
+        check(store.setCheckUpdatesAtStartup(true) && store.setSilentStartEnabled(true),"seed update startup preferences");
+        {
+            MainWindow window(&logger,&log,nullptr,[](CoreEngine *,NetworkPolicySession *) -> NetworkAccess * { return nullptr; });
+            auto *editor=window.findChild<SettingWindow *>();
+            check(window.isVisible() && bool(editor)==(startup==UpdateInstaller::ResumeOption)
+                && window.findChild<UpdateChecker *>()->versionInfo().updateState==VersionInfo::UpdateState::Disabled,
+                "only an explicitly resumed update starts the selected connection and no restart rechecks immediately");
+            if (editor) editor->reject();
+            if (startup==UpdateInstaller::FailedOption) {
+                QTimer close;
+                bool warned=false;
+                QObject::connect(&close,&QTimer::timeout,[&] {
+                    if (auto *dialog=qobject_cast<PromptDialog *>(QApplication::activeModalWidget())) {
+                        warned=dialog->text().contains("could not be installed");
+                        dialog->accept();
+                    }
+                });
+                close.start(5);
+                UiWait::until(__FILE__,__LINE__,[&]{return warned;});
+            }
+            check(profile.value("Common/ConnectAfterStart").toBool() && store.checkUpdatesAtStartup() && store.silentStartEnabled(),
+                "update restarts do not modify future startup preferences");
+        }
+        check(QDir(configRoot).removeRecursively(),"clean the isolated update startup profile");
+        return 0;
+    }
     {
         SavedConnectionStore manager;
         QSettings settings(manager.connectionPath(""),QSettings::IniFormat);

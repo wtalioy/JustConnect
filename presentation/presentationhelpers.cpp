@@ -196,7 +196,7 @@ PresentationHelpers::UpdateProgressDialog::UpdateProgressDialog(QWidget *parent)
     heading->setFocusPolicy(Qt::ClickFocus);
     heading->setFocus(Qt::OtherFocusReason);
     layout->addWidget(heading);
-    auto *description = new QLabel(tr("JustConnect will restart when installation finishes."),this);
+    description = new QLabel(tr("Close this window or press Esc to cancel the download."),this);
     description->setObjectName("promptBody");
     description->setWordWrap(true);
     layout->addWidget(description);
@@ -230,6 +230,7 @@ void PresentationHelpers::UpdateProgressDialog::setDownloadProgress(int percenta
 void PresentationHelpers::UpdateProgressDialog::prepareToInstall()
 {
     heading->setText(tr("Installing update"));
+    description->setText(tr("JustConnect will restart when installation finishes."));
     setAccessibleName(heading->text());
     progress->setAccessibleName(heading->text());
     progress->setRange(0,0);

@@ -73,12 +73,10 @@ bool installPackage(const UpdatePackage &package,const QString &path)
         RENAME_SWAP)==0;
 }
 
-bool reopen(bool updateSucceeded)
+bool reopen(const QString &option)
 {
     const auto bundle=installedBundle();
     if (!bundle.exists()) return false;
-    QStringList arguments{"-n",bundle.absoluteFilePath()};
-    if (!updateSucceeded) arguments.append({"--args",FailedOption});
-    return QProcess::startDetached("/usr/bin/open",arguments);
+    return QProcess::startDetached("/usr/bin/open",{"-n",bundle.absoluteFilePath(),"--args",option});
 }
 }
