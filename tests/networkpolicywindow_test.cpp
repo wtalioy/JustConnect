@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QPersistentModelIndex>
 #include <QElapsedTimer>
+#include <QDir>
 #include <QFile>
 #include <QHeaderView>
 #include <QLabel>
@@ -83,6 +84,13 @@ int main(int argc, char **argv) try
     NetworkPolicySession session(&engine, readDns);
     NetworkPolicyWindow window(&session);
     window.show();
+    const auto capture=[&](const QString &name) {
+        const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
+        if (!report.isEmpty()) {
+            QCoreApplication::processEvents();
+            check(window.grab().save(QDir(report).filePath("policy-"+name+".png")),"save network protection preview");
+        }
+    };
     auto *tree = window.findChild<QTreeWidget *>("networkPolicyTargets");
     auto *retry = window.findChild<QPushButton *>("retryNetworkPolicy");
     auto *status = window.findChild<QLabel *>("networkPolicyStatus");
@@ -127,6 +135,14 @@ int main(int argc, char **argv) try
           "Native source, protocol/port or DNS role lost in explanation");
     check(lan->toolTip(2)==lan->text(2), "Long overlap details became inaccessible in a narrow column");
     check(dns && tabs && dns->topLevelItemCount() == 9, "Native and reserved DNS namespace sources are reachable in a separate tab");
+    // Overlaps wrap to extra lines at the default size and shrink again on a wide display.
+    const auto rowHeight=[&]{return tree->visualItemRect(lan).height();};
+    QCoreApplication::processEvents();
+    const int wrappedHeight=rowHeight();
+    window.resize(4*tree->fontMetrics().horizontalAdvance("Published DNS: ssh.campus.test → 192.168.24.12")+320,window.height());
+    until([&]{return rowHeight()<wrappedHeight;});
+    window.resize(originalSize);
+    until([&]{return rowHeight()==wrappedHeight;});
     tabs->setCurrentIndex(1);
     checkTable(dns);
     QTreeWidgetItem *rootSource=nullptr, *hostSource=nullptr, *boundSource=nullptr, *localhostSource=nullptr;
@@ -227,6 +243,7 @@ int main(int argc, char **argv) try
             && input->windowTitle()==QString::fromUtf8("选择校园地址") && input->textValue()=="192.168.24.12"
             && tree->currentItem() && tree->currentItem()->text(0)=="192.168.24.0/24"
             && engine.policies==0 && input->isVisible(),"language switching preserves the address draft, scope and policy generation without applying it");
+        capture("zh");
         app.removeTranslator(&translation);QCoreApplication::processEvents();
         check(input->windowTitle()=="Use campus address" && input->textValue()=="192.168.24.12"
             && window.windowTitle()=="Network protection","English is restored without replacing the active editor");
@@ -304,13 +321,16 @@ int main(int argc, char **argv) try
     check(session.campusNames()==QJsonArray{"host.mesh.test"} && restoreName->isEnabled()
           && nameChoices->text().contains("host.mesh.test") && nameChoices->textFormat()==Qt::PlainText
           && session.campusAddresses()==QJsonArray{"192.168.24.12"}, "Confirmed name display lost normalization or changed its address");
-    if (app.arguments().size()==2) {
-        QCoreApplication::processEvents();check(window.grab().save(app.arguments()[1]+".dns.png"),"Save concrete name choice preview");
-        tabs->setCurrentIndex(0);QCoreApplication::processEvents();check(window.grab().save(app.arguments()[1]),"Save shared address and name preview");
-    }
+    check(preferenceStatus->isVisible() && preferenceStatus->text().contains("IPv4 1")
+        && preferenceStatus->text().contains("Names 1"),"the summary includes confirmed exceptions on both tabs");
+    capture("dns");
+    tabs->setCurrentIndex(0);
+    capture("addresses");
+    tabs->setCurrentIndex(1);
     QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     fail = true;check(session.refresh(),"simulate an automatic DNS observation failure");
     until([&]{return session.status()==CoreEngine::RequestStatus::Failed;});
+    capture("retry");
     check(!chooseName->isEnabled() && restoreName->isEnabled() && nameChoices->text().contains("host.mesh.test"),
           "Failed inspection enabled a new name or hid confirmed recovery");
     tabs->setCurrentIndex(1);restoreName->click();input=activeInput();

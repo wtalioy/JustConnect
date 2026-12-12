@@ -1,6 +1,7 @@
 #include "networkpolicywindow.h"
 #include "presentation/presentationhelpers.h"
 #include "presentation/widgets/localizeddialog.h"
+#include "presentation/widgets/wrappeditemdelegate.h"
 #include "application/networkpolicysession.h"
 #include <QDialogButtonBox>
 #include <QEvent>
@@ -127,80 +128,82 @@ QString nameRule(const QJsonObject &rule)
 NetworkPolicyWindow::NetworkPolicyWindow(NetworkPolicySession *input, QWidget *parent)
     : QDialog(parent), session(input), status(new QLabel(this)), targets(new QTreeWidget(this)), namespaces(new QTreeWidget(this))
 {
-    resize(760, 560);
+    resize(880,600);
     setMinimumSize(480,400);
     status->setObjectName("networkPolicyStatus");
     status->setTextFormat(Qt::PlainText);
     status->setWordWrap(true);
-    targets->setObjectName("networkPolicyTargets");
-    targets->setRootIsDecorated(false);
-    targets->setWordWrap(true);
-    namespaces->setObjectName("networkPolicyDnsNamespaces");
-    namespaces->setRootIsDecorated(false);
-    namespaces->setWordWrap(true);
-    for (auto *table : {targets,namespaces}) {
-        auto *header=table->header();
-        header->setStretchLastSection(false);
-        header->setSectionResizeMode(QHeaderView::Stretch);
-    }
-    auto *addressPage = new QWidget(this);
-    auto *addressLayout = new QVBoxLayout(addressPage);
-    addressLayout->setContentsMargins(0, 12, 0, 0);
-    addressLayout->setSpacing(12);
-    addressLayout->addWidget(targets);
-    auto *actions = new QHBoxLayout;
-    actions->setSpacing(8);
-    campus = new QPushButton(addressPage);
-    original = new QPushButton(addressPage);
-    campus->setObjectName("chooseCampusAddress");
-    original->setObjectName("restoreOriginalAddress");
-    actions->addWidget(campus);
-    actions->addWidget(original);
-    actions->addStretch();
-    addressLayout->addLayout(actions);
+    retry=new QPushButton(this);
+    retry->setObjectName("retryNetworkPolicy");
+    retry->setAutoDefault(false);
+    PresentationHelpers::setButtonIcon(retry,":/resource/refresh.svg");
+    auto *summary=new QHBoxLayout;
+    summary->addWidget(status,1);
+    summary->addWidget(retry);
+
     policyMessage = new QLabel(this);
     policyMessage->setObjectName("networkPolicyPreferenceStatus");
     policyMessage->setTextFormat(Qt::PlainText);
     policyMessage->setWordWrap(true);
-    auto *namePage = new QWidget(this);
-    auto *nameLayout = new QVBoxLayout(namePage);
-    nameLayout->setContentsMargins(0, 12, 0, 0);
-    nameLayout->setSpacing(12);
-    nameLayout->addWidget(namespaces);
-    nameChoices = new QLabel(namePage);
+    nameChoices = new QLabel(this);
     nameChoices->setObjectName("networkPolicyCampusNames");
     nameChoices->setTextFormat(Qt::PlainText);
     nameChoices->setWordWrap(true);
-    nameLayout->addWidget(nameChoices);
-    auto *nameActions = new QHBoxLayout;
-    nameActions->setSpacing(8);
-    campusName = new QPushButton(namePage);
-    originalName = new QPushButton(namePage);
-    for (auto *button:{campus,campusName}) {button->setAutoDefault(false);PresentationHelpers::setButtonIcon(button,":/resource/campus.svg");}
-    for (auto *button:{original,originalName}) {button->setAutoDefault(false);PresentationHelpers::setButtonIcon(button,":/resource/network.svg");}
+    nameChoices->setTextInteractionFlags(Qt::TextSelectableByMouse|Qt::TextSelectableByKeyboard);
+
+    tabs=new QTabWidget(this);
+    const auto addPage=[this](QTreeWidget *table,QPushButton *&useCampus,QPushButton *&useOriginal) {
+        table->setRootIsDecorated(false);
+        table->setWordWrap(true);
+        table->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        table->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+        table->setItemDelegate(new WrappedItemDelegate(table));
+        table->header()->setStretchLastSection(false);
+        table->header()->setSectionResizeMode(QHeaderView::Stretch);
+        auto *page=new QWidget(tabs);
+        auto *layout=new QVBoxLayout(page);
+        layout->setContentsMargins(0,12,0,0);
+        layout->setSpacing(12);
+        layout->addWidget(table,1);
+        if (table==namespaces) layout->addWidget(nameChoices);
+        auto *actions=new QHBoxLayout;
+        actions->setSpacing(8);
+        useCampus=new QPushButton(page);
+        useOriginal=new QPushButton(page);
+        PresentationHelpers::setButtonIcon(useCampus,":/resource/campus.svg");
+        PresentationHelpers::setButtonIcon(useOriginal,":/resource/network.svg");
+        for (auto *button : {useCampus,useOriginal}) {
+            button->setAutoDefault(false);
+            actions->addWidget(button);
+        }
+        actions->addStretch();
+        layout->addLayout(actions);
+        tabs->addTab(page,QString());
+    };
+    addPage(targets,campus,original);
+    addPage(namespaces,campusName,originalName);
+    targets->setObjectName("networkPolicyTargets");
+    namespaces->setObjectName("networkPolicyDnsNamespaces");
+    campus->setObjectName("chooseCampusAddress");
+    original->setObjectName("restoreOriginalAddress");
     campusName->setObjectName("chooseCampusName");
     originalName->setObjectName("restoreOriginalName");
-    nameActions->addWidget(campusName);
-    nameActions->addWidget(originalName);
-    nameActions->addStretch();
-    nameLayout->addLayout(nameActions);
-    tabs = new QTabWidget(this);
-    tabs->addTab(addressPage, QString());
-    tabs->addTab(namePage, QString());
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close,this);
-    retry = buttons->addButton(QString(), QDialogButtonBox::ActionRole);
-    retry->setObjectName("retryNetworkPolicy");
-    retry->setAutoDefault(false);
-    explanation = new QLabel(this);
+
+    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Close,this);
+    explanation=new QLabel(this);
+    explanation->setProperty("secondary",true);
     explanation->setWordWrap(true);
-    auto *layout = new QVBoxLayout(this);
+    auto *footer=new QHBoxLayout;
+    footer->setSpacing(24);
+    footer->addWidget(explanation,1);
+    footer->addWidget(buttons);
+    auto *layout=new QVBoxLayout(this);
     layout->setContentsMargins(24,24,24,24);
-    layout->setSpacing(16);
-    layout->addWidget(status);
-    layout->addWidget(tabs);
+    layout->setSpacing(12);
+    layout->addLayout(summary);
     layout->addWidget(policyMessage);
-    layout->addWidget(explanation);
-    layout->addWidget(buttons);
+    layout->addWidget(tabs,1);
+    layout->addLayout(footer);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(retry, &QPushButton::clicked, this, [this] { if (session) session->refresh(); });
     connect(campus, &QPushButton::clicked, this, &NetworkPolicyWindow::chooseCampusAddress);
@@ -209,21 +212,21 @@ NetworkPolicyWindow::NetworkPolicyWindow(NetworkPolicySession *input, QWidget *p
     connect(originalName, &QPushButton::clicked, this, [this] { editName(false); });
     connect(targets, &QTreeWidget::currentItemChanged, this, &NetworkPolicyWindow::updateActions);
     connect(input, &NetworkPolicySession::changed, this, [this] {
-        inputErrorText=nullptr;updateModel(); updateActions(); updatePolicyMessage();
+        inputErrorText=nullptr;updateModel();
     });
     connect(input, &QObject::destroyed, this, [this] {
         if (editor) editor->reject();
-        updateModel(); updateActions(); updatePolicyMessage(); reject();
+        updateModel(); reject();
     });
     retranslate();
-    updateModel(); updateActions(); updatePolicyMessage();
+    updateModel();
 }
 
 void NetworkPolicyWindow::changeEvent(QEvent *event)
 {
     QDialog::changeEvent(event);
     if(event->type()==QEvent::LanguageChange){
-        retranslate();updateModel(true);updateActions();updatePolicyMessage();
+        retranslate();updateModel(true);
     }
 }
 void NetworkPolicyWindow::showEvent(QShowEvent *event)
@@ -288,23 +291,27 @@ void NetworkPolicyWindow::updatePolicyMessage()
     using Status = CoreEngine::RequestStatus;
     if (!session || session->currentGeneration().isEmpty()) {
         nameChoices->clear();
+        nameChoices->hide();
         policyMessage->clear();
+        policyMessage->hide();
         return;
     }
     QStringList names;
     for (const auto &value : session->campusNames()) names.append(value.toString());
-    nameChoices->setText(names.isEmpty() ? NetworkPolicyWindow::tr("No confirmed campus name exceptions.")
-        : NetworkPolicyWindow::tr("Campus name exceptions: %1").arg(names.join(QStringLiteral(", "))));
-    if(inputErrorText){policyMessage->setText(inputErrorScope.isEmpty() ? tr(inputErrorText) : tr(inputErrorText).arg(inputErrorScope));return;}
+    nameChoices->setVisible(!names.isEmpty());
+    nameChoices->setText(names.isEmpty() ? QString() : tr("Campus name exceptions: %1").arg(names.join(QStringLiteral(", "))));
     const auto count = session->campusAddresses().size();
-    QString text = NetworkPolicyWindow::tr("Confirmed: %1 campus IPv4 and %2 name exceptions.").arg(count).arg(names.size());
+    QString text;
+    if (count || !names.isEmpty()) text=tr("Confirmed exceptions · IPv4 %1 · Names %2").arg(count).arg(names.size());
     const auto result = session->policyStatus();
-    if (session->isPolicyUpdating()) text = NetworkPolicyWindow::tr("Confirming campus choices. ") + text;
+    if (inputErrorText) text=inputErrorScope.isEmpty() ? tr(inputErrorText) : tr(inputErrorText).arg(inputErrorScope);
+    else if (session->isPolicyUpdating()) text = NetworkPolicyWindow::tr("Confirming campus choices. ") + text;
     else if (result == Status::Pending) text = NetworkPolicyWindow::tr("The connection is busy. Try again shortly. ") + text;
     else if (result == Status::Invalid) text = NetworkPolicyWindow::tr("Invalid choice. Check the protected scope and exact address or name. ") + text;
     else if (result == Status::Unavailable) text = NetworkPolicyWindow::tr("Campus choices cannot be updated for this connection. ") + text;
     else if (result && result != Status::Success) text = NetworkPolicyWindow::tr("Campus choices could not be applied. Check the connection and retry. ") + text;
-    policyMessage->setText(text);
+    policyMessage->setText(text.trimmed());
+    policyMessage->setVisible(!text.isEmpty());
 }
 
 void NetworkPolicyWindow::chooseCampusAddress()
@@ -416,6 +423,8 @@ void NetworkPolicyWindow::updateModel(bool languageChanged)
         status->setText(tr("Could not read complete network information."));
         break;
     }
+    updateActions();
+    updatePolicyMessage();
 }
 
 void NetworkPolicyWindow::updateAddressRows()

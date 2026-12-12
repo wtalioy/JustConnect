@@ -330,7 +330,7 @@ if(BUILD_TESTING)
     endif()
     set_tests_properties(mainwindow_test mainwindow_chinese_startup_test mainwindow_invalid_language_test mainwindow_active_preferences_test mainwindow_close_exit_test mainwindow_close_without_tray_test mainwindow_preferences_failure_test mainwindow_termination_test mainwindow_system_session_test PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/ui-report")
-    set_property(TEST settingwindow_test mainwindow_native_test mainwindow_profile_language_test mainwindow_auth_language_test
+    set_property(TEST settingwindow_test networkpolicywindow_language_test mainwindow_native_test mainwindow_profile_language_test mainwindow_auth_language_test
         APPEND PROPERTY ENVIRONMENT "JC_UI_REPORT_DIR=${CMAKE_CURRENT_BINARY_DIR}/ui-report")
     # The package verifier runs this probe against the installed runtime.
     qt_add_executable(signinbrowser_test tests/signinbrowser_test.cpp)

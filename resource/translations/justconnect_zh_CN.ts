@@ -2674,19 +2674,14 @@ Complete the legacy credential migration first, or add a new connection.</source
         <translation>检查只读取网络信息。选择仍需服务器授权，切换网络可能中断已有连接。每个目标同时只能使用一侧网络。</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/networkpolicywindow.cpp" line="280"/>
-        <source>No confirmed campus name exceptions.</source>
-        <translation>当前没有已确认的校园名称例外。</translation>
-    </message>
-    <message>
         <location filename="../../presentation/dialogs/networkpolicywindow.cpp" line="281"/>
         <source>Campus name exceptions: %1</source>
         <translation>已确认的校园名称例外：%1</translation>
     </message>
     <message>
         <location filename="../../presentation/dialogs/networkpolicywindow.cpp" line="284"/>
-        <source>Confirmed: %1 campus IPv4 and %2 name exceptions.</source>
-        <translation>已确认 %1 个校园 IPv4 例外、%2 个名称例外。选择仍需服务器授权；切换地址侧可能中断该地址的已有连接，相同目标不能同时选择两侧。</translation>
+        <source>Confirmed exceptions · IPv4 %1 · Names %2</source>
+        <translation>已确认的例外 · IPv4 地址 %1 个 · 名称 %2 个</translation>
     </message>
     <message>
         <location filename="../../presentation/dialogs/networkpolicywindow.cpp" line="286"/>
@@ -2811,7 +2806,7 @@ Wildcards and whole scopes are not accepted. Server authorization still applies.
     <message>
         <location filename="../../presentation/dialogs/networkpolicywindow.cpp" line="429"/>
         <source>%1 original scopes · %2 campus overlaps · %3 DNS sources</source>
-        <translation>检测到 %1 个原网络范围、%2 项校园地址重叠、%3 项 DNS 名称来源。</translation>
+        <translation>%1 个原网络范围 · %2 项校园地址重叠 · %3 项 DNS 来源</translation>
     </message>
     <message>
         <source>Resolver domain</source>

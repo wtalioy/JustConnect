@@ -4,6 +4,7 @@
 #include "infrastructure/logging/applicationlogfile.h"
 #include "presentation/coordinators/connectiondiagnostics.h"
 #include "presentation/presentationhelpers.h"
+#include "presentation/widgets/wrappeditemdelegate.h"
 #include "ui_connectiondetailsdialog.h"
 
 #include <QApplication>
@@ -13,7 +14,6 @@
 #include <QFontDatabase>
 #include <QHeaderView>
 #include <QMenu>
-#include <QStyledItemDelegate>
 #include <QTabBar>
 
 using PresentationHelpers::PromptDialog;
@@ -21,21 +21,6 @@ using PresentationHelpers::PromptDialog;
 namespace {
 constexpr int LogLimit = 1000;
 
-class ReportValueDelegate final : public QStyledItemDelegate {
-public:
-    explicit ReportValueDelegate(QTreeWidget *tree) : QStyledItemDelegate(tree), tree(tree) {}
-    QSize sizeHint(const QStyleOptionViewItem &option,const QModelIndex &index) const override {
-        // Measure at the width used for painting, inside the style's item padding.
-        auto cell=option;
-        initStyleOption(&cell,index);
-        cell.features |= QStyleOptionViewItem::WrapText;
-        cell.rect=QRect(0,0,tree->columnWidth(index.column()),tree->viewport()->height());
-        cell.rect=tree->style()->subElementRect(QStyle::SE_ItemViewItemText,&cell,tree);
-        return QStyledItemDelegate::sizeHint(cell,index);
-    }
-private:
-    QTreeWidget *tree;
-};
 }
 
 ConnectionDetailsDialog::ConnectionDetailsDialog(ConnectionDiagnostics *diagnostics, NetworkPolicySession *policy,
@@ -66,9 +51,7 @@ void ConnectionDetailsDialog::setupUi()
         report->header()->setSectionResizeMode(1,QHeaderView::Stretch);
         report->setSelectionMode(QAbstractItemView::NoSelection);
         report->setFocusPolicy(Qt::TabFocus);
-        report->setItemDelegateForColumn(1,new ReportValueDelegate(report));
-        // A stretched column normally repaints with the cached row heights.
-        connect(report->header(),&QHeaderView::sectionResized,report,&QTreeWidget::doItemsLayout,Qt::QueuedConnection);
+        report->setItemDelegateForColumn(1,new WrappedItemDelegate(report));
     }
     const auto refreshVisible=[this] {
         if (!this->diagnostics->routeAvailable()) ui->routeHost->setText({});
