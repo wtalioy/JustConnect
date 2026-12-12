@@ -81,6 +81,7 @@ private:
     bool isSavingConnection() const;
     void resetConnectionUi();
     void switchConnection(const QString &connectionId);
+    std::optional<QString> requestConnectionName(const QString &initial,bool *reuseServer=nullptr);
     void createConnection();
     void renameCurrentConnection();
     void deleteCurrentConnection();

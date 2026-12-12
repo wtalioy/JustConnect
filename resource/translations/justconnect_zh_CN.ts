@@ -1933,8 +1933,24 @@ Complete the legacy credential migration first, or add a new connection.</source
         <translation>连接名称</translation>
     </message>
     <message>
-        <source>Use letters, numbers, underscores or hyphens.</source>
-        <translation>可使用字母、数字、下划线或连字符。</translation>
+        <source>Automatic name</source>
+        <translation>留空自动命名</translation>
+    </message>
+    <message>
+        <source>Use A–Z, a–z, 0–9, underscores or hyphens.</source>
+        <translation>可使用英文字母、数字、下划线或连字符。</translation>
+    </message>
+    <message>
+        <source>Enter a letter A–Z, a digit or a hyphen.</source>
+        <translation>请至少输入一个英文字母、数字或连字符。</translation>
+    </message>
+    <message>
+        <source>A number will be added to keep both names.</source>
+        <translation>名称已存在，将在末尾添加编号。</translation>
+    </message>
+    <message>
+        <source>This name is already in use.</source>
+        <translation>此名称已被使用。</translation>
     </message>
     <message>
         <source>Connection settings migration incomplete</source>
@@ -2029,8 +2045,8 @@ Complete the legacy credential migration first, or add a new connection.</source
         <translation>正在保存连接</translation>
     </message>
     <message>
-        <source>The connection name cannot be empty.</source>
-        <translation>连接名称不能为空。</translation>
+        <source>Will be saved as “%1”.</source>
+        <translation>将保存为“%1”。</translation>
     </message>
     <message>
         <source>The connection settings file could not be deleted.</source>

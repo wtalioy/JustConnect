@@ -684,6 +684,16 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
                 "add explains its next step and shows naming rules as a secondary field hint");
             if (!report.isEmpty()) check(dialog->grab().save(QDir(report).filePath(reuse ? "add-same-server.png" : "add-connection-prompt.png")),
                 "save the native connection name dialog");
+            check(next->isEnabled() && !name->placeholderText().isEmpty(),"blank names explicitly use automatic naming");
+            name->setText(QString::fromUtf8("中文 / __"));
+            check(!next->isEnabled() && hint->text().contains("Enter"),"unusable names cannot silently become an automatic profile");
+            name->setText(profile);
+            check(next->isEnabled() && hint->text().contains("number"),"adding a duplicate explains automatic numbering");
+            name->setText("  Work / _ lab ");
+            check(next->isEnabled() && hint->text().contains("Work_lab") && name->accessibleDescription()==hint->text(),
+                "formatted names are previewed in place and announced to assistive technology");
+            if (!report.isEmpty() && !reuse) check(dialog->grab().save(QDir(report).filePath("add-name-preview.png")),
+                "save the normalized profile name preview");
             name->setText(draftName);
             next->click();
         });
@@ -757,6 +767,14 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
             "rename describes the action and places its secondary hint below the current name");
         if (!report.isEmpty()) check(dialog->grab().save(QDir(report).filePath("rename-connection-prompt.png")),
             "save the native rename dialog");
+        check(!primary->isEnabled(),"the current name is not a rename");
+        name->setText("   ");
+        check(!primary->isEnabled(),"rename cannot publish an empty ID");
+        name->setText(profile);
+        check(!primary->isEnabled() && hint->text().contains("already"),"rename keeps a duplicate in the dialog for correction");
+        name->setText("  Work "+QString(160,'a')+" lab ");
+        check(primary->isEnabled() && !hint->toolTip().isEmpty() && hint->toolTip()==name->accessibleDescription(),
+            "a long preview has a full tooltip and accessible description");
         cancel->click();
     });
     window.findChild<QAction *>("renameConnectionAction")->trigger();
@@ -790,6 +808,19 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
         && saved.value("Credential/Username")=="new-account" && other.value("Credential/Username")=="other-user"
         && other.value("JustConnect/ServerAddress")==saved.value("JustConnect/ServerAddress"),
         "saving the second account preserves the first under a separate credential scope");
+    UiWait::until(__FILE__,__LINE__,[&]{return !credentials->isBusy(other.fileName());});
+    QTimer::singleShot(0,&window,[&] {
+        auto *dialog=QApplication::activeModalWidget();
+        check(dialog && dialog->objectName()=="connectionNameDialog","the second profile can be renamed");
+        dialog->findChild<QLineEdit *>("connectionNameEdit")->setText("  Work / _ lab ");
+        dialog->findChild<QPushButton *>("connectionNamePrimary")->click();
+    });
+    window.findChild<QAction *>("renameConnectionAction")->trigger();
+    UiWait::until(__FILE__,__LINE__,[&]{return checked(menu)=="Work_lab";});
+    QSettings renamed(storage.connectionPath("Work_lab"),QSettings::IniFormat);
+    check(!QFileInfo::exists(other.fileName()) && checked(trayMenu)=="Work_lab" && menuButton->text()=="Work_lab"
+        && renamed.value(ConnectionCredentialVault::ScopeSetting).toString()==scope && renamed.value("Credential/Username")=="other-user",
+        "the previewed name reaches disk and both menus without changing the account scope");
 }
 
 class ScrollPaints final : public QObject {

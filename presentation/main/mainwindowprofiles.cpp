@@ -35,50 +35,53 @@ QString defaultConnectionLabel(const QSettings &settings)
     return DefaultSettings::matchesBuiltInServer(server) ? MainWindow::tr("Fudan") : server;
 }
 
-std::optional<QString> requestConnectionName(QWidget *parent,const QString &title,const QString &action,
-    const QString &initial={},bool *reuseServer=nullptr)
+}
+
+std::optional<QString> MainWindow::requestConnectionName(const QString &initial,bool *reuseServer)
 {
-    QDialog dialog(parent);
+    const bool adding=initial.isEmpty();
+    QDialog dialog(this);
     dialog.setObjectName("connectionNameDialog");
-    dialog.setWindowTitle(title);
+    dialog.setWindowTitle(adding ? tr("Add connection…") : tr("Rename connection…"));
     dialog.setMinimumWidth(qMin(400,dialog.screen()->availableGeometry().width()-32));
     auto *layout=new QVBoxLayout(&dialog);
     layout->setContentsMargins(26,24,26,24);
     layout->setSpacing(8);
-    auto *label=new QLabel(MainWindow::tr("Connection name"),&dialog);
+    auto *label=new QLabel(tr("Connection name"),&dialog);
     label->setObjectName("connectionNameLabel");
     auto *name=new QLineEdit(initial,&dialog);
     name->setObjectName("connectionNameEdit");
+    if (adding) name->setPlaceholderText(tr("Automatic name"));
     label->setBuddy(name);
-    auto *hint=new QLabel(MainWindow::tr("Use letters, numbers, underscores or hyphens."),&dialog);
+    auto *hint=new QLabel(&dialog);
     hint->setObjectName("connectionNameHint");
     hint->setProperty("secondary",true);
     hint->setWordWrap(true);
-    name->setAccessibleDescription(hint->text());
+    hint->setTextFormat(Qt::PlainText);
     layout->addWidget(label);
     layout->addWidget(name);
     layout->addWidget(hint);
     if (reuseServer) {
-        auto *reuse=new AlignedCheckBox(MainWindow::tr("Use current server and sign-in method"),&dialog);
+        auto *reuse=new AlignedCheckBox(tr("Use current server and sign-in method"),&dialog);
         reuse->setObjectName("reuseServerCheckBox");
-        auto *scope=new QLabel(MainWindow::tr("Accounts, certificate settings and routing stay separate. Review them before connecting."),&dialog);
+        auto *scope=new QLabel(tr("Accounts, certificate settings and routing stay separate. Review them before connecting."),&dialog);
         scope->setProperty("secondary",true);
         scope->setWordWrap(true);
         scope->hide();
         reuse->setAccessibleDescription(scope->text());
         layout->addWidget(reuse);
         layout->addWidget(scope);
-        QObject::connect(reuse,&QCheckBox::toggled,&dialog,[scope,reuseServer,&dialog](bool checked) {
+        connect(reuse,&QCheckBox::toggled,&dialog,[scope,reuseServer,&dialog](bool checked) {
             *reuseServer=checked;
             scope->setVisible(checked);
             dialog.layout()->activate();
             dialog.resize(dialog.width(),dialog.heightForWidth(dialog.width()));
         });
     }
-    auto *cancel=new QPushButton(MainWindow::tr("Cancel"),&dialog);
+    auto *cancel=new QPushButton(tr("Cancel"),&dialog);
     cancel->setObjectName("connectionNameCancel");
     cancel->setProperty("promptPrimary",false);
-    auto *primary=new QPushButton(action,&dialog);
+    auto *primary=new QPushButton(adding ? tr("Continue") : tr("Rename"),&dialog);
     primary->setObjectName("connectionNamePrimary");
     primary->setProperty("promptPrimary",true);
     primary->setDefault(true);
@@ -89,15 +92,33 @@ std::optional<QString> requestConnectionName(QWidget *parent,const QString &titl
     buttons->addWidget(primary);
     layout->addSpacing(8);
     layout->addLayout(buttons);
-    QObject::connect(cancel,&QPushButton::clicked,&dialog,&QDialog::reject);
-    QObject::connect(primary,&QPushButton::clicked,&dialog,&QDialog::accept);
+    connect(cancel,&QPushButton::clicked,&dialog,&QDialog::reject);
+    connect(primary,&QPushButton::clicked,&dialog,&QDialog::accept);
+    const auto existing=savedConnections->connections();
+    const auto validate=[=] {
+        const auto text=name->text().trimmed();
+        const auto id=savedConnections->normalizeConnectionId(text);
+        const bool automatic=adding && text.isEmpty();
+        const bool taken=id!=initial && existing.contains(id);
+        primary->setEnabled(automatic || (!id.isEmpty() && id!=initial && (adding || !taken)));
+        QString help=tr("Use A–Z, a–z, 0–9, underscores or hyphens.");
+        if (!automatic && id.isEmpty()) help=tr("Enter a letter A–Z, a digit or a hyphen.");
+        else if (taken) help=adding ? tr("A number will be added to keep both names.") : tr("This name is already in use.");
+        else if (text!=id) help=tr("Will be saved as “%1”.").arg(id);
+        const auto visible=hint->fontMetrics().elidedText(help,Qt::ElideMiddle,hint->width());
+        hint->setText(visible);
+        hint->setToolTip(visible==help ? QString() : help);
+        name->setAccessibleDescription(help);
+    };
+    connect(name,&QLineEdit::textChanged,&dialog,validate);
     name->setFocus(Qt::OtherFocusReason);
     name->selectAll();
     dialog.ensurePolished();
     dialog.resize(dialog.minimumWidth(),dialog.heightForWidth(dialog.minimumWidth()));
-    if (dialog.exec()!=QDialog::Accepted) return std::nullopt;
-    return name->text();
-}
+    dialog.layout()->activate();
+    validate();
+    if (dialog.exec()!=QDialog::Accepted || !primary->isEnabled()) return std::nullopt;
+    return savedConnections->normalizeConnectionId(name->text());
 }
 
 bool MainWindow::isSavingConnection() const
@@ -266,7 +287,7 @@ void MainWindow::createConnection()
 
     const auto current=SavedConnectionService::load(*savedConnections->settings());
     bool reuseServer=false;
-    const auto name=requestConnectionName(this,tr("Add connection…"),tr("Continue"),{},
+    const auto name=requestConnectionName({},
         current.endpoint.server.isEmpty() || current.endpoint.authType.isEmpty() ? nullptr : &reuseServer);
     if (!name) return;
 
@@ -309,20 +330,8 @@ void MainWindow::renameCurrentConnection()
     if (coordinator->credentials()->isBusy(savedConnections->settings()->fileName()) || isSavingConnection()) {
         PresentationHelpers::showMessage(this,tr("Secure storage is busy"),tr("Wait for the current operation before renaming."));return;
     }
-    const auto currentId=savedConnections->currentConnectionId();
-    const auto name=requestConnectionName(this,tr("Rename connection…"),tr("Rename"),currentId);
+    const auto name=requestConnectionName(savedConnections->currentConnectionId());
     if (!name) return;
-
-    const QString normalizedName = savedConnections->normalizeConnectionId(*name);
-    if (normalizedName.isEmpty())
-    {
-        PresentationHelpers::showMessage(this, tr("Could not rename connection"), tr("The connection name cannot be empty."),PromptDialog::Tone::Warning);
-        return;
-    }
-    if (normalizedName == currentId)
-    {
-        return;
-    }
     if (connectionSession->isActive())
     {
         PresentationHelpers::showMessage(this, tr("Could not rename connection"), tr("Disconnect before renaming a connection."),PromptDialog::Tone::Warning);
@@ -332,7 +341,7 @@ void MainWindow::renameCurrentConnection()
     if (settingWindow) settingWindow->close();
     connectionUiController->cancelPendingCredentials();
     const auto source=coordinator->credentialSource();
-    coordinator->credentials()->migrate(source).then(this,[this,source,normalizedName](const CredentialResult &result) {
+    coordinator->credentials()->migrate(source).then(this,[this,source,normalizedName=*name](const CredentialResult &result) {
         if (!CredentialAccess::matches(source,*savedConnections->settings())) return;
         if (!result.succeeded()) {PresentationHelpers::showMessage(this,tr("Rename incomplete"),PresentationHelpers::credentialOperationMessage(result.status)+tr("\nComplete the legacy credential migration first, or add a new connection."),PromptDialog::Tone::Warning);return;}
         if (!savedConnections->renameCurrent(normalizedName)) {PresentationHelpers::showMessage(this,tr("Could not rename connection"),tr("The name is already in use or the connection cannot be renamed."),PromptDialog::Tone::Warning);return;}
