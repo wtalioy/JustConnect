@@ -50,7 +50,11 @@ func TestProtocolOwnsOriginalDNSListeners(t *testing.T) {
 			server := &dns.Server{PacketConn: upstream, NotifyStartedFunc: func() { close(started) }, Handler: dns.HandlerFunc(func(w dns.ResponseWriter, request *dns.Msg) {
 				reply := new(dns.Msg).SetReply(request)
 				reply.Answer = []dns.RR{&dns.A{Hdr: dns.RR_Header{Name: request.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 30}, A: net.IPv4(203, 0, 113, 9)}}
-				_ = w.WriteMsg(reply)
+				if err := w.WriteMsg(reply); err != nil {
+					t.Errorf("original DNS upstream reply: %v", err)
+				} else {
+					t.Logf("original DNS upstream answered query %d", request.Id)
+				}
 			})}
 			go func() { _ = server.ActivateAndServe() }()
 			<-started
@@ -161,6 +165,17 @@ func TestProtocolOwnsOriginalDNSListeners(t *testing.T) {
 					err   error
 				}
 				completed := make(chan dnsResult, 1)
+				// A listener error can finish the client before any routing event reaches the host.
+				defer func() {
+					if !t.Failed() {
+						return
+					}
+					select {
+					case result := <-completed:
+						t.Logf("original DNS client before route confirmation: reply=%v error=%v", result.reply, result.err)
+					default:
+					}
+				}()
 				go func() {
 					reply, _, err := (&dns.Client{Timeout: 5 * time.Second}).ExchangeContext(t.Context(), new(dns.Msg).SetQuestion("host.original.test.", dns.TypeA), address)
 					completed <- dnsResult{reply, err}
