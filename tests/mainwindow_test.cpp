@@ -1396,11 +1396,8 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
             "Details has its own centered target below the main action");
     };
     checkActions();
-    // Cocoa at 150% scale can initially allocate 267 logical pixels despite the window minimum.
-    window.setMinimumSize(267,334);
-    window.resize(267,334);QCoreApplication::processEvents();
-    checkActions();
-    if (!report.isEmpty()) check(window.grab().save(QDir(report).filePath("home-short.png")),"capture the scaled short window");
+    // Exercise the 267px width before another Cocoa resize rounds 400.5 physical pixels at 150%.
+    window.setMinimumWidth(267);
     window.resize(267,460);QCoreApplication::processEvents();
     if (!report.isEmpty()) check(window.grab().save(QDir(report).filePath("home-constrained.png")),"capture constrained actions");
     check(window.width()==267,"exercise the initial scaled window width");
@@ -1414,6 +1411,10 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
             checkActions();
         }
     }
+    window.setMinimumHeight(334);
+    window.resize(267,334);QCoreApplication::processEvents();
+    checkActions();
+    if (!report.isEmpty()) check(window.grab().save(QDir(report).filePath("home-short.png")),"capture the scaled short window");
     window.setMinimumSize(minimum);
     window.resize(320,460);QCoreApplication::processEvents();
     check(window.width()==320,"compact home keeps its width at 320 logical pixels");
