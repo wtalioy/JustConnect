@@ -133,8 +133,6 @@ void ServerSettingsWidget::updateRoutingFields() {
     clashTargetsLabel->setVisible(local);
     clashTargets->setVisible(local);
 #if defined(Q_OS_LINUX)
-    // Automatic routing asks polkit for administrator authorization; surface
-    // whatever this host is missing before the user reaches connect.
     routingWarning->setVisible(!local);
 #endif
     QString help=tr("Choose how JustConnect looks up specific domains. Use one domain per line, optionally followed by a DNS server's IPv4 address. With no server specified, JustConnect uses gateway DNS.");
@@ -154,14 +152,12 @@ void ServerSettingsWidget::retranslate() {
     routingMode->setItemText(0,tr("Automatic routing"));
     routingMode->setItemText(1,tr("Local proxy only"));
 #if defined(Q_OS_LINUX)
-    const auto availability = linuxNetworkHelperAvailability();
-    if (availability.available)
+    const auto availability=linuxNetworkHelperAvailability(LinuxDnsCheck::Configuration);
+    if (availability==LinuxHelperAvailability::Ready)
         routingWarning->setText(tr("Connecting with automatic routing asks for administrator authorization (polkit password) once per application start."));
-    else {
-        const auto detail = availability.helperDetail.isEmpty() ? availability.routingDetail : availability.helperDetail;
-        routingWarning->setText((availability.remedy.isEmpty() ? detail : detail + QChar('\n') + availability.remedy)
-            + QChar('\n') + tr("Choose “Local proxy only”, then connect to use the local SOCKS5/HTTP proxy."));
-    }
+    else
+        routingWarning->setText(linuxRoutingGuidance(availability)
+            + QChar('\n') + tr("You can choose “Local proxy only” to leave system DNS unchanged."));
 #endif
     qobject_cast<QLabel *>(form->labelForField(socksPort))->setText(tr("Local SOCKS5 port"));
     socksPort->setSpecialValueText(tr("Required"));

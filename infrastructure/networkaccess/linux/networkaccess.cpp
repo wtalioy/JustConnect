@@ -96,23 +96,28 @@ void LinuxNetworkAccess::prepare(const QUuid &id)
     // mechanism; report a missing one before any authorization prompt or
     // sign-in traffic instead of failing at the privileged step. The failure
     // diagnostic carries the concrete fix so connecting never dead-ends.
-    const auto availability = linuxNetworkHelperAvailability();
-    if (!availability.available) {
-        stage = Stage::Prepared;
-        const auto detail = availability.helperDetail.isEmpty() ? availability.routingDetail : availability.helperDetail;
-        emit prepared(id, {Status::Unsupported, availability.remedy.isEmpty()
-            ? detail : detail + QChar(' ') + availability.remedy});
-        return;
-    }
+    QtConcurrent::run(linuxNetworkHelperAvailability, LinuxDnsCheck::Service).then(this, [this,id](LinuxHelperAvailability availability) {
+        if (stage != Stage::Preparing || id != attempt) return;
+        if (availability != LinuxHelperAvailability::Ready) {
+            stage = Stage::Prepared;
+            emit prepared(id, {Status::Unsupported, linuxRoutingGuidance(availability)});
+            return;
+        }
+        inspectHelper();
+    });
+}
+
+void LinuxNetworkAccess::inspectHelper()
+{
     const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/network-owners";
     if (!QDir().mkpath(directory) || QFileInfo(directory).isSymLink() || QFileInfo(directory).ownerId() != ::getuid()
         || !QFile::setPermissions(directory, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner)) {
-        stage = Stage::Prepared; emit prepared(id, {Status::Failed, QStringLiteral("Cannot prepare the network ownership lock for this account.")}); return;
+        stage = Stage::Prepared; emit prepared(attempt, {Status::Failed, QStringLiteral("Cannot prepare the network ownership lock for this account.")}); return;
     }
     // The helper keeps its own write-ahead record under /run (tmpfs), so a
     // fixed per-account lock suffices; QLockFile clears crashed owners.
     lock = std::make_unique<QLockFile>(QDir(directory).filePath("linux.lock")); lock->setStaleLockTime(0);
-    if (!lock->tryLock()) { stage = Stage::Prepared; emit prepared(id, {Status::Failed, QStringLiteral("This account already has a JustConnect connection or recovery operation.")}); return; }
+    if (!lock->tryLock()) { stage = Stage::Prepared; emit prepared(attempt, {Status::Failed, QStringLiteral("This account already has a JustConnect connection or recovery operation.")}); return; }
     helper.inspect(attempt);
 }
 

@@ -1,17 +1,15 @@
 #pragma once
 #include <QString>
 
-// Pre-flight usability report for automatic (TUN) routing on this host, shown
-// by the UI before a connection starts so the user is never told "unknown
-// error" after entering a polkit password.
-struct LinuxHelperAvailability {
-    bool available = false;
-    QString helperDetail;   // why the helper binary or pkexec is unusable
-    QString routingDetail;  // why DNS mechanism is unusable, when relevant
-    QString remedy;         // concrete steps that make automatic routing usable
+enum class LinuxHelperAvailability {
+    Ready, InvalidPath, MissingHelper, MissingPolkit, UnreadableDns, OtherResolver, MissingResolvectl, ResolvedUnavailable
 };
 
-LinuxHelperAvailability linuxNetworkHelperAvailability();
+// The editor reads configuration only. Confirm the service on a worker before requesting authorization.
+enum class LinuxDnsCheck { Configuration, Service };
+LinuxHelperAvailability linuxNetworkHelperAvailability(LinuxDnsCheck check);
+LinuxHelperAvailability linuxRoutingDnsAvailability(const QString &resolvConf, const QString &resolvectl, LinuxDnsCheck check);
+QString linuxRoutingGuidance(LinuxHelperAvailability status);
 
 // The helper executable pkexec may run: only the root-owned copy at the
 // annotated system path qualifies. pkexec refuses programs it does not own and

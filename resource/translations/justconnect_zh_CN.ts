@@ -2151,10 +2151,6 @@ Some system settings may have changed. Check them before retrying.</source>
         <translation>在自动分流模式下，网关未发布的域名请通过本地代理访问。</translation>
     </message>
     <message>
-        <source>Automatic routing is not yet available on Linux. Choose “Local proxy only”, then connect to use the local SOCKS5/HTTP proxy.</source>
-        <translation>Linux 暂不支持自动分流。请选择「仅本地代理」，连接后使用本地 SOCKS5/HTTP 代理。</translation>
-    </message>
-    <message>
         <source>Connecting with automatic routing asks for administrator authorization (polkit password) once per application start.</source>
         <translation>使用自动分流连接时，会在每次启动应用后首次连接时请求管理员授权（polkit 密码）。</translation>
     </message>
@@ -2209,6 +2205,10 @@ Some system settings may have changed. Check them before retrying.</source>
     <message>
         <source>Routes campus traffic for your apps, including browsers and SSH. Changing system routes and DNS requires authorization.</source>
         <translation>自动为浏览器、SSH 等应用分流校园流量。修改系统路由和 DNS 需要授权。</translation>
+    </message>
+    <message>
+        <source>You can choose “Local proxy only” to leave system DNS unchanged.</source>
+        <translation>也可以选择“仅本地代理”，保留系统 DNS 设置。</translation>
     </message>
 </context>
 <context>
@@ -2646,28 +2646,32 @@ Some system settings may have changed. Check them before retrying.</source>
 <context>
     <name>LinuxNetworkAvailability</name>
     <message>
-        <source>Cannot read /etc/resolv.conf; automatic routing has no supported DNS mechanism.</source>
-        <translation>无法读取 /etc/resolv.conf；自动分流没有受支持的 DNS 机制。</translation>
+        <source>The network helper must be installed in a protected system directory. Reinstall JustConnect with a system prefix such as /usr/local.</source>
+        <translation>网络助手需要安装在受保护的系统目录中。请使用 /usr/local 等系统路径重新安装 JustConnect。</translation>
     </message>
     <message>
-        <source>Automatic routing requires the systemd-resolved DNS stub.</source>
-        <translation>自动分流需要使用 systemd-resolved 的本地 DNS 监听地址。</translation>
+        <source>The network helper is not installed as a root-owned executable at %1. Reinstall the system package or run setup-network-helper.sh from the portable package.</source>
+        <translation>%1 处缺少由 root 拥有的可执行网络助手。请重新安装系统软件包，或运行便携包内的 setup-network-helper.sh。</translation>
     </message>
     <message>
-        <source>The JustConnect network helper is not installed as a root-owned executable at %1.</source>
-        <translation>JustConnect 网络 helper 未以 root 属主的可执行文件形式安装在 %1。</translation>
+        <source>Install polkit with your package manager. Automatic routing needs pkexec to request administrator access.</source>
+        <translation>请用软件包管理器安装 polkit。自动分流需要通过 pkexec 请求管理员授权。</translation>
     </message>
     <message>
-        <source>Run: sudo chown root:root &apos;%1&apos; &amp;&amp; sudo chmod 0755 &apos;%1&apos; — or install it to %2 as a root-owned executable, then reconnect.</source>
-        <translation>请运行：sudo chown root:root &apos;%1&apos; &amp;&amp; sudo chmod 0755 &apos;%1&apos;；或将它以 root 属主可执行文件的形式安装到 %2，然后重新连接。</translation>
+        <source>Could not read /etc/resolv.conf. Check its permissions and your system DNS configuration.</source>
+        <translation>无法读取 /etc/resolv.conf。请检查文件权限和系统 DNS 配置。</translation>
     </message>
     <message>
-        <source>polkit (pkexec) is not available; automatic routing needs it to request administrator privileges.</source>
-        <translation>polkit（pkexec）不可用；自动分流需要它来请求管理员权限。</translation>
+        <source>Automatic routing requires the systemd-resolved stub at 127.0.0.53. Check which service manages DNS before changing any settings.</source>
+        <translation>自动分流需要使用 systemd-resolved 的本地 DNS 地址 127.0.0.53。请先确认由哪个服务管理 DNS，再决定是否调整设置。</translation>
     </message>
     <message>
-        <source>Install polkit with your package manager (for example: sudo apt install policykit-1), then reconnect.</source>
-        <translation>请用软件包管理器安装 polkit（例如：sudo apt install policykit-1），然后重新连接。</translation>
+        <source>The DNS stub is configured, but resolvectl is missing. Check your systemd-resolved installation.</source>
+        <translation>已配置本地 DNS 地址，但未找到 resolvectl。请检查 systemd-resolved 是否安装完整。</translation>
+    </message>
+    <message>
+        <source>Could not confirm that systemd-resolved is running. Check resolvectl status before retrying.</source>
+        <translation>无法确认 systemd-resolved 正在运行。请用 resolvectl status 检查服务状态后重试。</translation>
     </message>
 </context>
 </TS>

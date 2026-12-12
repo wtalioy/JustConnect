@@ -47,47 +47,54 @@ QString linuxNetworkHelperExecutable()
     return {};
 }
 
-LinuxHelperAvailability linuxNetworkHelperAvailability()
+LinuxHelperAvailability linuxRoutingDnsAvailability(const QString &resolvConf, const QString &resolvectl, LinuxDnsCheck check)
 {
-    LinuxHelperAvailability report;
-    const QFileInfo installed{QLatin1String(JustConnectNetworkHelperPath)};
-    if (linuxNetworkHelperExecutable().isEmpty()) {
-        if (!protectedSystemPath(installed.absoluteFilePath())) {
-            report.helperDetail = QCoreApplication::translate("LinuxNetworkAvailability",
-                "The configured helper path %1 is outside the protected system directories pkexec can trust.")
-                .arg(installed.absoluteFilePath());
-            report.remedy = QCoreApplication::translate("LinuxNetworkAvailability",
-                "Reinstall with a system prefix (for example -DCMAKE_INSTALL_PREFIX=/usr/local) and run "
-                "its setup-network-helper script, then reconnect.");
-            return report;
-        }
-        report.helperDetail = QCoreApplication::translate("LinuxNetworkAvailability",
-            "The JustConnect network helper is not installed as a root-owned executable at %1.")
-            .arg(installed.absoluteFilePath());
-        report.remedy = QCoreApplication::translate("LinuxNetworkAvailability",
-            "Install it to %1 as a root-owned executable together with its polkit action "
-            "(the package's setup-network-helper script does both), then reconnect.")
-            .arg(installed.absoluteFilePath());
-        return report;
+    using State = LinuxHelperAvailability;
+    const auto stub = linuxDnsUsesResolvedStub(resolvConf);
+    if (!stub) return State::UnreadableDns;
+    if (!*stub) return State::OtherResolver;
+    if (resolvectl.isEmpty()) return State::MissingResolvectl;
+    if (check==LinuxDnsCheck::Service && !readResolvedPerLink(resolvectl)) return State::ResolvedUnavailable;
+    return State::Ready;
+}
+
+LinuxHelperAvailability linuxNetworkHelperAvailability(LinuxDnsCheck check)
+{
+    using State = LinuxHelperAvailability;
+    if (!protectedSystemPath(QLatin1String(JustConnectNetworkHelperPath))) return State::InvalidPath;
+    if (linuxNetworkHelperExecutable().isEmpty()) return State::MissingHelper;
+    if (QStandardPaths::findExecutable(QStringLiteral("pkexec")).isEmpty()) return State::MissingPolkit;
+    return linuxRoutingDnsAvailability(QStringLiteral("/etc/resolv.conf"), QStandardPaths::findExecutable(QStringLiteral("resolvectl")), check);
+}
+
+QString linuxRoutingGuidance(LinuxHelperAvailability status)
+{
+    using State = LinuxHelperAvailability;
+    switch (status) {
+    case State::Ready:
+        return {};
+    case State::InvalidPath:
+        return QCoreApplication::translate("LinuxNetworkAvailability",
+            "The network helper must be installed in a protected system directory. Reinstall JustConnect with a system prefix such as /usr/local.");
+    case State::MissingHelper:
+        return QCoreApplication::translate("LinuxNetworkAvailability",
+            "The network helper is not installed as a root-owned executable at %1. Reinstall the system package or run setup-network-helper.sh from the portable package.")
+            .arg(QLatin1String(JustConnectNetworkHelperPath));
+    case State::MissingPolkit:
+        return QCoreApplication::translate("LinuxNetworkAvailability",
+            "Install polkit with your package manager. Automatic routing needs pkexec to request administrator access.");
+    case State::UnreadableDns:
+        return QCoreApplication::translate("LinuxNetworkAvailability",
+            "Could not read /etc/resolv.conf. Check its permissions and your system DNS configuration.");
+    case State::OtherResolver:
+        return QCoreApplication::translate("LinuxNetworkAvailability",
+            "Automatic routing requires the systemd-resolved stub at 127.0.0.53. Check which service manages DNS before changing any settings.");
+    case State::MissingResolvectl:
+        return QCoreApplication::translate("LinuxNetworkAvailability",
+            "The DNS stub is configured, but resolvectl is missing. Check your systemd-resolved installation.");
+    case State::ResolvedUnavailable:
+        return QCoreApplication::translate("LinuxNetworkAvailability",
+            "Could not confirm that systemd-resolved is running. Check resolvectl status before retrying.");
     }
-    if (QStandardPaths::findExecutable(QStringLiteral("pkexec")).isEmpty()) {
-        report.helperDetail = QCoreApplication::translate("LinuxNetworkAvailability",
-            "polkit (pkexec) is not available; automatic routing needs it to request administrator privileges.");
-        report.remedy = QCoreApplication::translate("LinuxNetworkAvailability",
-            "Install polkit with your package manager (for example: sudo apt install policykit-1), then reconnect.");
-        return report;
-    }
-    const auto usesResolvedStub = linuxDnsUsesResolvedStub();
-    if (!usesResolvedStub.value_or(false)) {
-        report.routingDetail = usesResolvedStub.has_value()
-            ? QCoreApplication::translate("LinuxNetworkAvailability", "Automatic routing requires the systemd-resolved DNS stub.")
-            : QCoreApplication::translate("LinuxNetworkAvailability", "Cannot read /etc/resolv.conf; automatic routing has no supported DNS mechanism.");
-        report.remedy = QCoreApplication::translate("LinuxNetworkAvailability",
-            "Applications only receive split DNS when they query systemd-resolved: point /etc/resolv.conf at "
-            "its stub resolver (for example: sudo ln -sfn /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf), "
-            "then reconnect.");
-        return report;
-    }
-    report.available = true;
-    return report;
+    return {};
 }

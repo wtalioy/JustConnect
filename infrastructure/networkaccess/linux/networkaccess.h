@@ -21,6 +21,7 @@ public:
     void stop(const QUuid &attempt) override;
 private:
     enum class Stage { Idle, Preparing, Prepared, Activating, Ready, Updating, Stopping };
+    void inspectHelper();
     void prepareConfiguration();
     void helperFinished(LinuxNetworkHelperClient::Operation operation, PlatformOperationResult result);
     void driveStop();

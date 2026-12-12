@@ -5,11 +5,13 @@
 #include "application/campuscapture.h"
 #include <QCoreApplication>
 #include <QEventLoop>
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTimer>
+#include <QTemporaryDir>
 #include <qendian.h>
 #include <arpa/inet.h>
 #include <atomic>
@@ -290,16 +292,40 @@ static void protocolChecks()
 
 static void availabilityChecks()
 {
-    const auto report = linuxNetworkHelperAvailability();
+    using State = LinuxHelperAvailability;
+    const auto report = linuxNetworkHelperAvailability(LinuxDnsCheck::Service);
     const auto helper = linuxNetworkHelperExecutable();
     check(helper.isEmpty() || QFileInfo::exists(helper), QStringLiteral("Resolved helper path does not exist"));
-    if (report.available)
+    if (report==State::Ready)
         check(!helper.isEmpty(), QStringLiteral("Available routing lost its helper executable"));
     else
-        check(!report.helperDetail.isEmpty() || !report.routingDetail.isEmpty(),
+        check(!linuxRoutingGuidance(report).isEmpty(),
             QStringLiteral("Unavailable routing lost its diagnostic"));
     if (!helper.isEmpty())
         check(QFileInfo(helper).ownerId() == 0, QStringLiteral("Resolved helper is not root-owned"));
+
+    QTemporaryDir directory;
+    check(directory.isValid(), "isolated DNS preflight");
+    const auto path=directory.filePath("resolv.conf"), control=directory.filePath("resolvectl");
+    const auto writeFile=[](const QString &name,const QByteArray &data) {
+        QFile file(name);
+        check(file.open(QIODevice::WriteOnly) && file.write(data)==data.size(), "write DNS fixture");
+    };
+    check(linuxRoutingDnsAvailability(path,{},LinuxDnsCheck::Service)==State::UnreadableDns, "unreadable resolver configuration");
+    writeFile(path,"nameserver 127.0.0.53\nnameserver 192.0.2.53\n");
+    check(linuxRoutingDnsAvailability(path,control,LinuxDnsCheck::Service)==State::OtherResolver, "mixed resolver configuration cannot receive all split DNS");
+    writeFile(path,"nameserver 127.0.0.53 127.0.0.53\n");
+    check(linuxRoutingDnsAvailability(path,{},LinuxDnsCheck::Service)==State::UnreadableDns, "malformed nameserver line rejected before service check");
+    writeFile(path,"# managed\nnameserver 127.0.0.53 ; stub\n");
+    check(linuxRoutingDnsAvailability(path,{},LinuxDnsCheck::Service)==State::MissingResolvectl, "configured stub needs the resolver tool");
+    check(linuxRoutingDnsAvailability(path,"/bin/false",LinuxDnsCheck::Configuration)==State::Ready, "editing settings does not execute a resolver command");
+    check(linuxRoutingDnsAvailability(path,"/bin/false",LinuxDnsCheck::Service)==State::ResolvedUnavailable, "an inactive service cannot pass with just a stub address");
+    writeFile(control,"#!/bin/sh\n[ \"$1\" = status ] || exit 1\necho Global\n");
+    check(QFile::setPermissions(control,QFile::ReadOwner|QFile::ExeOwner)
+        && linuxRoutingDnsAvailability(path,control,LinuxDnsCheck::Service)==State::Ready, "a working resolved status confirms the stub");
+    for (const auto problem : {State::UnreadableDns,State::OtherResolver,State::MissingResolvectl,State::ResolvedUnavailable})
+        check(!linuxRoutingGuidance(problem).isEmpty() && !linuxRoutingGuidance(problem).contains("sudo"),
+            "resolver guidance must not replace user-managed DNS");
 }
 
 static void preparationChecks()
