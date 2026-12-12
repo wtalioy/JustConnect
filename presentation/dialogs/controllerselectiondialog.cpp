@@ -64,6 +64,7 @@ ControllerSelectionDialog::ControllerSelectionDialog(QWidget *parent,bool settin
         if (!submit->isEnabled()) return;
         const auto value=manual() ? address->text().trimmed() : choices->currentData().toString();
         if (!EmbeddedCoreEngine::validControllerAddress(value)) {
+            submit->setEnabled(false);
             showError(QT_TR_NOOP("Enter a local address without credentials, a query or a fragment."));
             if (manual()) address->setFocus();
             return;

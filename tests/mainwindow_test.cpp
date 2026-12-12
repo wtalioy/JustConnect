@@ -1133,13 +1133,13 @@ static void controllerLanguageChangesPreserveData(MainWindow &window) {
     screenshot(choice,"controller-manual.png");
     switchLanguage("zh_CN");
     check(choice->windowTitle()=="Clash 共存" && instances->currentText()=="输入本地地址…"
-        && endpoint->text()=="http://example.invalid" && accept->text()=="保存"
+        && endpoint->text()=="http://example.invalid" && accept->text()=="保存" && !accept->isEnabled()
         && error->isVisible() && error->text().contains("本地地址") && refresh->text()=="刷新",
         "the controller picker translates the active error and retains the draft");
     QCoreApplication::processEvents();
     screenshot(choice,"controller-zh.png");
     endpoint->setText("http://127.0.0.1:31012");
-    check(!error->isVisible(),"editing the address clears an obsolete error");
+    check(!error->isVisible() && accept->isEnabled(),"correcting an invalid address clears the error and allows submission");
     refresh->click();
     check(choice->isVisible() && !refresh->isEnabled() && !accept->isEnabled(),"refresh keeps the picker open and blocks stale submissions");
     waitForUi([&]{return choice && refresh->isEnabled();});

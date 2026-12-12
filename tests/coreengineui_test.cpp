@@ -993,8 +993,10 @@ static void controllerSelectionContracts() {
     const auto statePath=QDir(root.path()).filePath("state.ini");
     QFile state(statePath);check(state.open(QIODevice::WriteOnly|QIODevice::Truncate),"prepare an unreadable preference file");
     state.write("[broken");state.close();
-    dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
-    check(callbacks==3 && !dialog->findChild<QLabel *>("controllerError")->text().isEmpty(),"failed preference save cannot start a connection or report success");
+    save=dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+    save->click();
+    check(callbacks==3 && !dialog->findChild<QLabel *>("controllerError")->text().isEmpty() && save->isEnabled(),
+        "a failed preference write can be retried without starting a connection or reporting success");
     selection.cancel();check(callbacks==4 && !chosen,"failed save can be cancelled");
     QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     QTemporaryDir queuedRoot;QSemaphore entered,release;std::atomic<int> queuedReads=0;
