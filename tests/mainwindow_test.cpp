@@ -821,13 +821,17 @@ static void changeLanguageFromSettings(MainWindow &window,const QString &languag
     if (!report.isEmpty()) {
         auto *viewport=dialog->findChild<QScrollArea *>()->viewport();
         auto *behavior=dialog->findChild<QComboBox *>("closeBehaviorComboBox");
-        check(choice->width()<behavior->width() && behavior->width()<=behavior->sizeHint().width(),
-            "application preference dropdowns use their content width instead of filling the column");
+        check(choice->x()==behavior->x() && choice->width()==behavior->width()
+            && behavior->width()==qMax(choice->sizeHint().width(),behavior->sizeHint().width()),
+            "preference dropdowns align at both edges and stay compact at the longer option's width");
         QLabel *languageLabel=nullptr;
         for (auto *label:dialog->findChildren<QLabel *>()) if (label->buddy()==choice) languageLabel=label;
         check(languageLabel && languageLabel->mapTo(viewport,QPoint()).x()<=4,
             "the compact fields keep their labels aligned with the left edge of the settings page");
         auto *controller=dialog->findChild<QPushButton *>("controllerSettingsButton");
+        check(controller->mapTo(viewport,controller->rect().topRight()).x()
+                ==behavior->mapTo(viewport,behavior->rect().topRight()).x(),
+            "the instance chooser shares the field column's right edge");
         check(viewport->rect().contains(QRect(controller->mapTo(viewport,QPoint()),controller->size())),
             "the default native settings size exposes the complete Clash chooser");
         check(dialog->grab().save(QDir(report).filePath("settings-"+ApplicationLanguage::instance().current()+".png")),"save native preferences screenshot");
@@ -1396,6 +1400,14 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
         "application settings paint from the top before the scrollbar policy settles");
     settings->resize(320, 360);
     waitForUi([&] { return preferencesScroll->verticalScrollBar()->isVisible(); });
+    if (const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR"); !report.isEmpty())
+        check(settings->grab().save(QDir(report).filePath("settings-compact.png")),"save narrow preferences");
+    for (auto *choice:settings->findChildren<QComboBox *>()) {
+        const auto x=choice->mapTo(preferencesScroll->viewport(),QPoint()).x();
+        check(x>=0 && x+choice->width()<=preferencesScroll->viewport()->width()
+            && choice->width()>=choice->sizeHint().width(),
+            "narrow preferences keep both choices and their chevrons fully visible");
+    }
     auto *preferencesBar=preferencesScroll->verticalScrollBar();
     check(settings->width()-(preferencesBar->mapTo(settings,QPoint()).x()+preferencesBar->width())<=10,
         "application settings use the same scrollbar inset when they need to scroll");

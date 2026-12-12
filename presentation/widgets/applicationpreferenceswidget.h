@@ -22,9 +22,11 @@ protected:
 private:
     void retranslate();
     void savePreferences();
+    void showSaveResult(bool saved);
+    void showInstance(bool automatic);
     QComboBox *language,*behavior;
     QCheckBox *autoStart,*silentStart,*checkUpdates;
-    QLabel *languageLabel,*behaviorLabel,*hint,*error;
+    QLabel *languageLabel,*behaviorLabel,*instance,*hint,*error;
     QPushButton *controller;
     QGroupBox *behaviorGroup,*startupGroup,*clashGroup;
     const char *errorText=nullptr;

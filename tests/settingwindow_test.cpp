@@ -327,10 +327,20 @@ static void exerciseSettings(QApplication &app,const QTemporaryDir &directory) {
     check(settings.value("JustConnect/KeepAliveMode")=="off" && settings.value("JustConnect/KeepAliveURL")=="https://campus.example.invalid/status",
         "simplifying the editor preserves a disabled traffic mode and its saved target");
     window=open();
+    const auto savedController=QStringLiteral("http://127.0.0.1:31002");
+    check(SavedConnectionStore().setControllerAddress(savedController),"seed the saved controller choice");
     ApplicationPreferencesWidget preferences(nullptr);
     // Use the content's preferred width to exercise side-by-side rows; narrow wrapping has separate coverage.
     preferences.resize(preferences.sizeHint().expandedTo(QSize(540,560)));preferences.show();app.processEvents();
-    check(checkFormRows(&preferences)==2,"check both global preference dropdown rows");preferences.hide();
+    check(checkFormRows(&preferences)==2,"check both global preference dropdown rows");
+    const auto *chooser=preferences.findChild<QPushButton *>("controllerSettingsButton");
+    bool savedVisible=false;
+    for (auto *label:preferences.findChildren<QLabel *>()) {
+        if (label->buddy()==chooser) savedVisible=label->isVisible() && label->text()=="Saved address";
+        check(!label->text().contains(savedController),"settings do not expose the controller address on the overview");
+    }
+    check(savedVisible && SavedConnectionStore().setControllerAddress({}),"saved controller mode is visible beside the chooser");
+    preferences.hide();
     const auto statePath=QDir(QFileInfo(SavedConnectionStore().connectionPath("")).absolutePath()).filePath("state.ini");
     auto *updates=preferences.findChild<QCheckBox *>("checkUpdateAfterStartCheckBox");
     check(updates && !updates->isChecked() && !window->findChild<QCheckBox *>("checkUpdateAfterStartCheckBox"),

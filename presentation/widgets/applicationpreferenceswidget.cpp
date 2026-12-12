@@ -19,40 +19,79 @@
 
 ApplicationPreferencesWidget::ApplicationPreferencesWidget(QWidget *parent) : QWidget(parent) {
     const SavedConnectionStore preferences;
-    auto *layout=new QVBoxLayout(this);layout->setSpacing(12);layout->setContentsMargins(0,0,0,0);
-    behaviorGroup=new QGroupBox(this);layout->addWidget(behaviorGroup);
-    auto *form=new QFormLayout(behaviorGroup);form->setHorizontalSpacing(12);form->setVerticalSpacing(8);form->setContentsMargins(0,0,0,0);
-    form->setFormAlignment(Qt::AlignLeft|Qt::AlignTop);
+    auto *layout=new QVBoxLayout(this);
+    layout->setContentsMargins(0,0,0,0);
+    layout->setSpacing(22);
+
+    behaviorGroup=new QGroupBox(this);
+    layout->addWidget(behaviorGroup);
+    auto *form=new QFormLayout(behaviorGroup);
+    form->setContentsMargins(0,0,0,0);
+    form->setHorizontalSpacing(12);
+    form->setVerticalSpacing(8);
     form->setLabelAlignment(Qt::AlignLeft|Qt::AlignVCenter);
     form->setRowWrapPolicy(QFormLayout::WrapLongRows);
-    form->setFieldGrowthPolicy(QFormLayout::FieldsStayAtSizeHint);
-    language=new QComboBox(this);language->setObjectName("languageComboBox");
-    language->addItem("English","en");language->addItem(QString::fromUtf8("简体中文"),"zh_CN");
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    const auto choice=[this,form](const char *name, QLabel *&label) {
+        auto *combo=new QComboBox(behaviorGroup);
+        combo->setObjectName(name);
+        combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+        label=new QLabel(behaviorGroup);
+        label->setBuddy(combo);
+        label->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Expanding);
+        form->addRow(label,combo);
+        form->setAlignment(combo,Qt::AlignRight);
+        return combo;
+    };
+    language=choice("languageComboBox",languageLabel);
+    language->addItem("English","en");
+    language->addItem(QString::fromUtf8("简体中文"),"zh_CN");
     language->setCurrentIndex(language->findData(ApplicationLanguage::instance().current()));
-    languageLabel=new QLabel(this);languageLabel->setBuddy(language);form->addRow(languageLabel,language);
-    behavior=new QComboBox(this);behavior->setObjectName("closeBehaviorComboBox");
-    behavior->addItem(QString(),true);behavior->addItem(QString(),false);
+    behavior=choice("closeBehaviorComboBox",behaviorLabel);
+    behavior->addItem(QString(),true);
+    behavior->addItem(QString(),false);
     behavior->setCurrentIndex(preferences.closeToTray()?0:1);
-    behaviorLabel=new QLabel(this);behaviorLabel->setBuddy(behavior);form->addRow(behaviorLabel,behavior);
-    for (auto *choice:{language,behavior}) choice->setSizeAdjustPolicy(QComboBox::AdjustToContents);
-    for(auto *label:{languageLabel,behaviorLabel}) label->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Expanding);
-    startupGroup=new QGroupBox(this);layout->addWidget(startupGroup);
-    auto *startup=new QVBoxLayout(startupGroup);startup->setContentsMargins(0,0,0,0);startup->setSpacing(4);
-    autoStart=new AlignedCheckBox(this);autoStart->setObjectName("autoStartCheckBox");
-    autoStart->setChecked(preferences.autoStartEnabled());startup->addWidget(autoStart);
-    silentStart=new AlignedCheckBox(this);silentStart->setObjectName("silentStartCheckBox");
-    silentStart->setChecked(preferences.silentStartEnabled());startup->addWidget(silentStart);
-    checkUpdates=new AlignedCheckBox(this);checkUpdates->setObjectName("checkUpdateAfterStartCheckBox");
-    checkUpdates->setChecked(preferences.checkUpdatesAtStartup());startup->addWidget(checkUpdates);
-    clashGroup=new QGroupBox(this);layout->addWidget(clashGroup);
-    auto *clash=new QVBoxLayout(clashGroup);clash->setContentsMargins(0,0,0,0);clash->setSpacing(8);
-    controller=new QPushButton(this);controller->setObjectName("controllerSettingsButton");controller->setAutoDefault(false);clash->addWidget(controller,0,Qt::AlignLeft);
+    hint=new QLabel(behaviorGroup);
+    hint->setWordWrap(true);
+    hint->setProperty("secondary",true);
+    form->addRow(hint);
+
+    startupGroup=new QGroupBox(this);
+    layout->addWidget(startupGroup);
+    auto *startup=new QVBoxLayout(startupGroup);
+    startup->setContentsMargins(0,0,0,0);
+    startup->setSpacing(4);
+    const auto option=[this,startup](const char *name,bool enabled) {
+        auto *box=new AlignedCheckBox(startupGroup);
+        box->setObjectName(name);
+        box->setChecked(enabled);
+        startup->addWidget(box);
+        return box;
+    };
+    autoStart=option("autoStartCheckBox",preferences.autoStartEnabled());
+    silentStart=option("silentStartCheckBox",preferences.silentStartEnabled());
+    checkUpdates=option("checkUpdateAfterStartCheckBox",preferences.checkUpdatesAtStartup());
+
+    clashGroup=new QGroupBox(this);
+    layout->addWidget(clashGroup);
+    auto *clash=new QHBoxLayout(clashGroup);
+    clash->setContentsMargins(0,0,0,0);
+    instance=new QLabel(clashGroup);
+    instance->setWordWrap(true);
+    clash->addWidget(instance,1);
+    controller=new QPushButton(clashGroup);
+    controller->setObjectName("controllerSettingsButton");
+    controller->setAutoDefault(false);
     PresentationHelpers::setButtonIcon(controller,":/resource/controller.svg");
-    hint=new QLabel(this);hint->setWordWrap(true);hint->setProperty("secondary",true);layout->addWidget(hint);
+    instance->setBuddy(controller);
+    clash->addWidget(controller);
     auto *selection=new ControllerSelectionCoordinator(this,this);
-    connect(controller,&QPushButton::clicked,selection,[this,selection] {
+    connect(controller,&QPushButton::clicked,this,[this,selection] {
         controller->setEnabled(false);
-        selection->choose([this](std::optional<QString>){controller->setEnabled(true);},true);
+        selection->choose([this](std::optional<QString> address) {
+            controller->setEnabled(true);
+            if (address) showInstance(address->isEmpty());
+        },true);
     });
     error=new QLabel(this);error->setObjectName("preferenceError");error->setWordWrap(true);error->setProperty("warning",true);error->hide();layout->addWidget(error);
     layout->addStretch();
@@ -62,15 +101,15 @@ ApplicationPreferencesWidget::ApplicationPreferencesWidget(QWidget *parent) : QW
         connect(choice,&QCheckBox::toggled,this,[this,choice](bool enabled) {
             const SavedConnectionStore preferences;
             const bool saved=choice==silentStart ? preferences.setSilentStartEnabled(enabled) : preferences.setCheckUpdatesAtStartup(enabled);
-            if (saved) {errorText=nullptr;error->hide();return;}
+            showSaveResult(saved);
+            if (saved) return;
             const QSignalBlocker blocker(choice);
             choice->setChecked(!enabled);
-            errorText=QT_TR_NOOP("Could not save preferences. Your previous settings are unchanged.");
-            error->setText(tr(errorText));error->show();
         });
     }
     connect(autoStart, &QCheckBox::toggled, this, [this](bool enabled) {
         if (isSavingStartup()) return;
+        errorText=nullptr;
         error->hide();
         pendingAutoStart = enabled;
         autoStart->setEnabled(false);
@@ -98,31 +137,45 @@ ApplicationPreferencesWidget::ApplicationPreferencesWidget(QWidget *parent) : QW
     retranslate();
 }
 void ApplicationPreferencesWidget::savePreferences() {
-    if (ApplicationLanguage::instance().savePreferences(language->currentData().toString(),behavior->currentData().toBool())) {
-        errorText=nullptr;error->hide();return;
-    }
+    const bool saved=ApplicationLanguage::instance().savePreferences(language->currentData().toString(),behavior->currentData().toBool());
+    showSaveResult(saved);
+    if (saved) return;
     const QSignalBlocker languageBlocker(language),behaviorBlocker(behavior);
     language->setCurrentIndex(language->findData(ApplicationLanguage::instance().current()));
     behavior->setCurrentIndex(SavedConnectionStore().closeToTray()?0:1);
-    errorText=QT_TR_NOOP("Could not save preferences. Your previous settings are unchanged.");
-    error->setText(tr(errorText));error->show();
+}
+
+void ApplicationPreferencesWidget::showSaveResult(bool saved) {
+    errorText=saved ? nullptr : QT_TR_NOOP("Could not save preferences. Your previous settings are unchanged.");
+    if (errorText) error->setText(tr(errorText));
+    error->setVisible(!saved);
+}
+void ApplicationPreferencesWidget::showInstance(bool automatic) {
+    instance->setText(automatic ? tr("Automatic discovery") : tr("Saved address"));
 }
 void ApplicationPreferencesWidget::retranslate() {
-    behaviorGroup->setTitle(tr("Behavior"));startupGroup->setTitle(tr("Startup"));clashGroup->setTitle(tr("Clash coexistence"));
-    languageLabel->setText(tr("Language"));behaviorLabel->setText(tr("When closing the window"));
+    behaviorGroup->setTitle(tr("General"));startupGroup->setTitle(tr("Startup"));clashGroup->setTitle(tr("Clash coexistence"));
+    languageLabel->setText(tr("Language"));behaviorLabel->setText(tr("When closing"));
     const QSignalBlocker blocker(behavior);
-    behavior->setItemText(0,tr("Keep running in the system tray"));behavior->setItemText(1,tr("Disconnect and exit"));
+    behavior->setItemText(0,tr("Keep in system tray"));behavior->setItemText(1,tr("Disconnect and exit"));
+    language->ensurePolished();
+    behavior->ensurePolished();
+    const auto width=qMax(language->sizeHint().width(),behavior->sizeHint().width());
+    language->setFixedWidth(width);
+    behavior->setFixedWidth(width);
     autoStart->setText(tr("Launch at sign-in"));silentStart->setText(tr("Start in the background"));
     checkUpdates->setText(tr("Check for updates at startup"));
-    QString explanation=tr("Changes save automatically.");
-    if (!SavedConnectionStore::supportsLanguage(SavedConnectionStore().language()))
-        explanation+='\n'+tr("The saved language is invalid. English is being used.");
+    const SavedConnectionStore preferences;
+    QString explanation;
+    if (!SavedConnectionStore::supportsLanguage(preferences.language()))
+        explanation=tr("The saved language is invalid. English is being used.");
     else if (!QSystemTrayIcon::isSystemTrayAvailable())
-        explanation+='\n'+tr("Without a system tray, closing the window exits JustConnect.");
+        explanation=tr("Without a system tray, closing the window exits JustConnect.");
     hint->setText(explanation);
+    hint->setVisible(!explanation.isEmpty());
+    showInstance(preferences.controllerAddress().isEmpty());
     controller->setText(tr("Choose instance…"));
-    if (errorText) error->setText(tr(errorText));
-    else if (!error->isHidden()) error->setText(PresentationHelpers::platformOperationMessage(operationError));
+    if (!error->isHidden()) error->setText(errorText ? tr(errorText) : PresentationHelpers::platformOperationMessage(operationError));
 }
 void ApplicationPreferencesWidget::changeEvent(QEvent *event) {
     QWidget::changeEvent(event);

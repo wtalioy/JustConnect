@@ -7,6 +7,10 @@
         <source>App settings</source>
         <translation>应用设置</translation>
     </message>
+    <message>
+        <source>Changes save automatically.</source>
+        <translation>更改自动保存。</translation>
+    </message>
 </context>
 <context>
     <name>ApplicationPreferencesWidget</name>
@@ -22,8 +26,8 @@
     </message>
     <message>
         <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="82"/>
-        <source>Behavior</source>
-        <translation>外观与行为</translation>
+        <source>General</source>
+        <translation>通用</translation>
     </message>
     <message>
         <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="82"/>
@@ -42,12 +46,12 @@
     </message>
     <message>
         <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="83"/>
-        <source>When closing the window</source>
+        <source>When closing</source>
         <translation>关闭窗口时</translation>
     </message>
     <message>
         <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="85"/>
-        <source>Keep running in the system tray</source>
+        <source>Keep in system tray</source>
         <translation>在托盘保持运行</translation>
     </message>
     <message>
@@ -66,9 +70,12 @@
         <translation>后台启动</translation>
     </message>
     <message>
-        <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="87"/>
-        <source>Changes save automatically.</source>
-        <translation>更改自动保存。</translation>
+        <source>Automatic discovery</source>
+        <translation>自动发现</translation>
+    </message>
+    <message>
+        <source>Saved address</source>
+        <translation>已保存的地址</translation>
     </message>
     <message>
         <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="89"/>

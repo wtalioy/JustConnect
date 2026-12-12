@@ -3,6 +3,7 @@
 
 #include <QDialogButtonBox>
 #include <QEvent>
+#include <QLabel>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QTimer>
@@ -36,11 +37,17 @@ ApplicationPreferencesDialog::ApplicationPreferencesDialog(QWidget *parent) : QD
     });
     auto *buttons=new QDialogButtonBox(QDialogButtonBox::Close,this);
     buttons->setObjectName("applicationSettingsButtons");
-    buttons->setContentsMargins(0,0,padding-scrollInset,0);
+    auto *footer=new QHBoxLayout;
+    footer->setContentsMargins(0,0,padding-scrollInset,0);
+    saveHint=new QLabel(tr("Changes save automatically."),this);
+    saveHint->setProperty("secondary",true);
+    saveHint->setWordWrap(true);
+    footer->addWidget(saveHint,1);
+    footer->addWidget(buttons);
     connect(buttons,&QDialogButtonBox::rejected,this,&QDialog::reject);
-    layout->addWidget(buttons);
+    layout->addLayout(footer);
     setMinimumSize(320,360);
-    resize(560,560);
+    resize(500,500);
     scroll->setWidget(contents);
     ensurePolished();
     layout->activate();
@@ -54,5 +61,8 @@ ApplicationPreferencesDialog::ApplicationPreferencesDialog(QWidget *parent) : QD
 void ApplicationPreferencesDialog::changeEvent(QEvent *event)
 {
     QDialog::changeEvent(event);
-    if (event->type()==QEvent::LanguageChange) setWindowTitle(tr("App settings"));
+    if (event->type()==QEvent::LanguageChange) {
+        setWindowTitle(tr("App settings"));
+        saveHint->setText(tr("Changes save automatically."));
+    }
 }
