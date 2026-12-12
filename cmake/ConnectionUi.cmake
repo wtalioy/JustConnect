@@ -8,6 +8,7 @@ function(justconnect_add_connection_ui TARGET)
         "${REPO}/presentation/coordinators/authenticationcachecoordinator.cpp"
         "${REPO}/presentation/coordinators/connectionuicontroller.cpp"
         "${REPO}/presentation/coordinators/controllerselectioncoordinator.cpp"
+        "${REPO}/presentation/dialogs/controllerselectiondialog.cpp"
         "${REPO}/infrastructure/settings/savedconnectionstore.cpp"
         "${REPO}/presentation/dialogs/settingwindow/settingwindow.cpp"
         "${REPO}/presentation/widgets/serversettingswidget.cpp"

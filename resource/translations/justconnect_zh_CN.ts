@@ -1181,87 +1181,74 @@ The account stays linked. To use another account, add a connection.</source>
     </message>
 </context>
 <context>
-    <name>ControllerSelectionCoordinator</name>
+    <name>ControllerSelectionDialog</name>
     <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="59"/>
+        <source>Select a controller</source>
+        <translation>请选择控制接口</translation>
+    </message>
+    <message>
         <source>Clash coexistence</source>
         <translation>Clash 共存</translation>
     </message>
     <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="64"/>
-        <source>Choose the local controller to use. Changes apply to the next connection.</source>
-        <translation>选择本地控制接口，下次连接时生效。</translation>
+        <source>Changes apply to the next connection.</source>
+        <translation>更改将在下次连接时生效。</translation>
     </message>
     <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="65"/>
         <source>Automatic discovery is unavailable. Retry or enter a local controller address.</source>
         <translation>自动发现不可用，请重试或输入本地控制地址。</translation>
     </message>
     <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="69"/>
         <source>Automatically discover</source>
         <translation>自动发现</translation>
     </message>
     <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="72"/>
-        <source>%1 · PID %2 · %3</source>
-        <translation>%1 · PID %2 · %3</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="74"/>
         <source>Enter local address…</source>
         <translation>输入本地地址…</translation>
     </message>
     <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="75"/>
         <source>Controller</source>
         <translation>控制接口</translation>
     </message>
     <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="77"/>
         <source>A loopback HTTP(S), unix:// or pipe:// address</source>
         <translation>回环 HTTP(S)、unix:// 或 pipe:// 地址</translation>
     </message>
     <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="78"/>
         <source>Local address</source>
         <translation>本地地址</translation>
     </message>
     <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="92"/>
         <source>Save</source>
         <translation>保存</translation>
     </message>
     <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="92"/>
         <source>Use controller</source>
         <translation>使用此接口</translation>
     </message>
     <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="93"/>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="95"/>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="95"/>
         <source>Refresh</source>
         <translation>刷新</translation>
     </message>
     <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="104"/>
         <source>Select an instance or enter its local address.</source>
         <translation>请选择实例或输入本地地址。</translation>
     </message>
     <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="109"/>
-        <source>Enter a local endpoint without credentials, a query or a fragment.</source>
-        <translation>请输入本地地址，不含凭据、查询或 fragment。</translation>
+        <source>Enter a local address without credentials, a query or a fragment.</source>
+        <translation>请输入本地地址，不要包含凭据、查询参数或片段。</translation>
     </message>
     <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="112"/>
         <source>The preference could not be saved. Your previous choice is unchanged.</source>
         <translation>无法保存偏好，原选择保持不变。</translation>
     </message>
     <message>
         <source>Refresh controllers</source>
         <translation>刷新控制器列表</translation>
+    </message>
+    <message>
+        <source>Looking for local controllers…</source>
+        <translation>正在查找本地控制接口…</translation>
     </message>
 </context>
 <context>

@@ -1,7 +1,9 @@
 #include <algorithm>
+#include <atomic>
 #include "presentation/browser/signinbrowser.h"
 #include "presentation/presentationhelpers.h"
 #include "presentation/coordinators/connectiondiagnostics.h"
+#include "presentation/coordinators/controllerselectioncoordinator.h"
 #include "presentation/main/mainwindow.h"
 #include "presentation/i18n/applicationlanguage.h"
 #include "presentation/dialogs/loginwindow/loginwindow.h"
@@ -926,20 +928,20 @@ static void languagePreferences(MainWindow &window) {
 }
 
 #define waitForUi(...) UiWait::until(__FILE__,__LINE__,__VA_ARGS__)
+static void screenshot(QWidget *widget,const QString &name) {
+    const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
+    if (!report.isEmpty()) check(widget->grab().save(QDir(report).filePath(name)),"save synthetic native UI screenshot");
+}
+static void switchLanguage(const QString &next) {
+    check(ApplicationLanguage::instance().savePreferences(next,SavedConnectionStore().closeToTray()),"save language with a draft open");
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr,QEvent::LayoutRequest);
+    QCoreApplication::processEvents();
+}
 static void authenticationLanguageChangesPreserveData(MainWindow &window) {
-    const auto screenshot=[](QWidget *widget,const QString &name) {
-        const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
-        if (!report.isEmpty()) check(widget->grab().save(QDir(report).filePath(name)),"save synthetic native authentication UI screenshot");
-    };
-    const auto language=[](const QString &next) {
-        check(ApplicationLanguage::instance().savePreferences(next,SavedConnectionStore().closeToTray()),"save the active authentication language");
-        QCoreApplication::processEvents();
-        QCoreApplication::sendPostedEvents(nullptr,QEvent::LayoutRequest);
-        QCoreApplication::processEvents();
-    };
     auto *dialogs=window.findChild<AuthDialogCoordinator *>();dialogs->requestLogin("alice","typed-password");
     auto *login=window.findChild<LoginWindow *>();auto *remember=login->findChild<QCheckBox *>("saveLoginDetailCheckBox");remember->setChecked(true);
-    language("zh_CN");
+    switchLanguage("zh_CN");
     check(login->windowTitle()==QString::fromUtf8("登录") && login->findChild<QLineEdit *>("usernameLineEdit")->text()=="alice"
         && login->findChild<QLineEdit *>("passwordLineEdit")->text()=="typed-password" && remember->isChecked(),"language switching preserves login input and consent");
     auto *signIn=login->findChild<QDialogButtonBox *>("buttonBox")->button(QDialogButtonBox::Ok);
@@ -982,7 +984,7 @@ static void authenticationLanguageChangesPreserveData(MainWindow &window) {
     phone->setText(" 1234567 ");country->setText(" ");
     check(!send->isEnabled(),"blank country code cannot start SMS verification");
     country->setText("86");
-    language("en");
+    switchLanguage("en");
     check(send->isEnabled() && send->text()=="Continue" && phone->text()==" 1234567 ","phone draft and submission survive translation");
     screenshot(phone->window(),"phone.png");
     int phoneSubmissions=0;
@@ -993,10 +995,10 @@ static void authenticationLanguageChangesPreserveData(MainWindow &window) {
     QApplication::sendEvent(phone,&enterPhone);
     check(phoneSubmissions==1 && !phone->window()->isVisible(),"Return submits the trimmed number once without opting into storage");
     QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
-    language("zh_CN");
+    switchLanguage("zh_CN");
     dialogs->requestAuthentication({{"generation","1"},{"request_id","1"},{"challenge",QJsonObject{{"kind","sms"},{"can_skip_secondary_auth",true}}}},{});
     auto *code=window.findChild<QLineEdit *>("authCodeEdit");auto *skip=window.findChild<QCheckBox *>("skipSecondaryAuthCheckBox");code->setText("654321");skip->setChecked(true);
-    language("en");
+    switchLanguage("en");
     check(code->text()=="654321" && skip->isChecked() && code->window()->windowTitle()=="SMS code","active MFA translation preserves the code, choices and challenge window");
     check(code->window()->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->text()=="Verify",
         "the translated verification action remains descriptive");
@@ -1011,7 +1013,7 @@ static void authenticationLanguageChangesPreserveData(MainWindow &window) {
     dialogs->closeAuthentication();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     QPixmap image(40,24);image.fill(Qt::white);QByteArray png;QBuffer buffer(&png);check(buffer.open(QIODevice::WriteOnly) && image.save(&buffer,"PNG"),"prepare a bounded captcha fixture");
     auto *captcha=new GraphCaptchaWindow(&window);captcha->setGraph(png,true);captcha->show();captcha->findChild<QLineEdit *>("codeEdit")->setText("typed-code");
-    language("zh_CN");
+    switchLanguage("zh_CN");
     check(captcha->windowTitle()==QString::fromUtf8("图形验证码") && captcha->findChild<QLineEdit *>("codeEdit")->text()=="typed-code","captcha translation never reloads the image or clears entered text");
     screenshot(captcha,"captcha.png");
     captcha->setGraph(png,false);
@@ -1035,7 +1037,7 @@ static void authenticationLanguageChangesPreserveData(MainWindow &window) {
             "clear, submit and cancel share the same text button style");
     }
     screenshot(captcha,"captcha-points.png");
-    captcha->reject();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);language("en");
+    captcha->reject();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);switchLanguage("en");
     QTcpServer page;check(page.listen(QHostAddress::LocalHost),"listen on a temporary local sign-in fixture");
     QObject::connect(&page,&QTcpServer::newConnection,&page,[&] {
         while (auto *socket=page.nextPendingConnection()) {
@@ -1052,13 +1054,69 @@ static void authenticationLanguageChangesPreserveData(MainWindow &window) {
     QObject::connect(view,&SignInBrowser::loadStarted,view,[&]{++loads;});
     QObject::connect(view,&SignInBrowser::loadFinished,view,[&](bool okay){check(okay,"load local browser translation fixture");loaded=true;});
     browser->setInitialUrl(QUrl(origin+"/page"));waitForUi([&]{return loaded;},UiWait::BrowserStartupTimeoutMs);
-    language("zh_CN");
+    switchLanguage("zh_CN");
     screenshot(browser,"server-sign-in-zh.png");
-    language("en");
+    switchLanguage("en");
     bool read=false;QString text;view->runJavaScript("document.querySelector('#typed').value",[&](const QVariant &value){text=value.toString();read=true;});waitForUi([&]{return read;});
     check(text=="typed-value" && loads==1 && browser->windowTitle()=="Server sign-in","language switching preserves the preset page without reloading it");
     screenshot(browser,"server-sign-in.png");
     browser->reject();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+}
+
+static void controllerLanguageChangesPreserveData(MainWindow &window) {
+    switchLanguage("en");
+    QTemporaryDir directory;
+    std::atomic<int> reads=0;
+    ControllerSelectionCoordinator picker(&window,&window,directory.path(),[&] {
+        if (++reads>=3) return EmbeddedCoreEngine::ControllerDiscovery{CoreEngine::RequestStatus::Success,{}};
+        return EmbeddedCoreEngine::ControllerDiscovery{CoreEngine::RequestStatus::Success,
+            {QJsonObject{{"name","Mihomo"},{"pid",1217},{"endpoint","http://127.0.0.1:31011"}}}};
+    });
+    int cancelled=0;
+    picker.choose([&](auto result){if (!result) ++cancelled;},true);
+    const auto controller=[&]{return window.findChild<QDialog *>("controllerSelectionDialog");};
+    waitForUi([&]{return controller() && controller()->isVisible();});
+    QPointer<QDialog> choice=controller();
+    auto *instances=choice->findChild<QComboBox *>("controllerChoices");
+    auto *endpoint=choice->findChild<QLineEdit *>("controllerAddress");
+    auto *error=choice->findChild<QLabel *>("controllerError");
+    auto *accept=choice->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+    auto *refresh=choice->findChild<QPushButton *>("refreshControllersButton");
+    QCoreApplication::processEvents();
+    screenshot(choice,"controllers.png");
+    const int compactHeight=choice->height();
+    instances->setCurrentIndex(instances->count()-1);
+    endpoint->setText("http://example.invalid");
+    accept->click();
+    QCoreApplication::processEvents();
+    screenshot(choice,"controller-manual.png");
+    switchLanguage("zh_CN");
+    check(choice->windowTitle()=="Clash 共存" && instances->currentText()=="输入本地地址…"
+        && endpoint->text()=="http://example.invalid" && accept->text()=="保存"
+        && error->isVisible() && error->text().contains("本地地址") && refresh->text()=="刷新",
+        "the controller picker translates the active error and retains the draft");
+    QCoreApplication::processEvents();
+    screenshot(choice,"controller-zh.png");
+    endpoint->setText("http://127.0.0.1:31012");
+    check(!error->isVisible(),"editing the address clears an obsolete error");
+    refresh->click();
+    check(choice->isVisible() && !refresh->isEnabled() && !accept->isEnabled(),"refresh keeps the picker open and blocks stale submissions");
+    waitForUi([&]{return choice && refresh->isEnabled();});
+    check(accept->isEnabled() && endpoint->isVisible() && endpoint->text()=="http://127.0.0.1:31012",
+        "refreshing candidates preserves manual input");
+    switchLanguage("en");
+    instances->setCurrentIndex(0);
+    QCoreApplication::processEvents();
+    check(!endpoint->isVisible() && choice->height()==compactHeight,"leaving manual input restores the compact height");
+    instances->setCurrentIndex(1);
+    refresh->click();
+    waitForUi([&]{return choice && refresh->isEnabled();});
+    check(instances->currentIndex()==-1 && !instances->placeholderText().isEmpty() && !accept->isEnabled(),
+        "a disappeared controller cannot silently select another endpoint");
+    refresh->click();
+    choice->reject();
+    waitForUi([&]{return !picker.isReading() && !choice;});
+    check(cancelled==1,"cancel returns once without saving the manual address");
 }
 
 static void profileSetupLanguageChangesPreserveData(MainWindow &window) {
@@ -1081,11 +1139,7 @@ static void profileSetupLanguageChangesPreserveData(MainWindow &window) {
         credentialRead.release();
     };
     CredentialAccess access(std::move(store));
-    const auto language=[&](const QString &value) {
-        check(ApplicationLanguage::instance().savePreferences(value,SavedConnectionStore().closeToTray()),"change language with a profile draft open");
-        QCoreApplication::processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::LayoutRequest);QCoreApplication::processEvents();
-    };
-    language("en");
+    switchLanguage("en");
     QPointer<SettingWindow> editor=new SettingWindow(&window,&access,CredentialAccess::source(settings,{}));
     editor->resize(560,480);
     auto *scroll=editor->findChild<QScrollArea *>("loginTab");
@@ -1138,7 +1192,7 @@ static void profileSetupLanguageChangesPreserveData(MainWindow &window) {
     user->setText("editor-user");secret->setText("editor-password");show->setChecked(true);
     editor->findChild<QPlainTextEdit *>("domainDnsRulesEdit")->setPlainText("service.example.invalid");
     const auto methodValue=method->currentData();auto *currentContent=scroll->widget();
-    language("zh_CN");
+    switchLanguage("zh_CN");
     checkColumns();
     check(secret->actions().size()==visibilityActions && show->text()==QString::fromUtf8("隐藏")
         && !show->shortcut().isEmpty() && !secret->accessibleDescription().isEmpty(),
@@ -1153,7 +1207,7 @@ static void profileSetupLanguageChangesPreserveData(MainWindow &window) {
         "profile editor translation preserves its tab, method identity, probe target and secret draft");
     const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
     if(!report.isEmpty())check(editor->grab().save(QDir(report).filePath("profile-editor.png")),"save synthetic native profile editor screenshot");
-    language("en");
+    switchLanguage("en");
     editor->findChild<QPushButton *>("saveProfileButton")->click();
     waitForUi([&]{return !editor || !editor->isSaving();});
     check(settings.value("JustConnect/AuthID")=="opaque-method" && settings.value("Credential/Username")=="editor-user"
@@ -1691,7 +1745,10 @@ int main(int argc,char **argv) {
                 "returning to the automatic profile restores network protection");
         }
         if (app.arguments().contains("--auth-language")) authenticationLanguageChangesPreserveData(window);
-        if (app.arguments().contains("--profile-language")) profileSetupLanguageChangesPreserveData(window);
+        if (app.arguments().contains("--profile-language")) {
+            controllerLanguageChangesPreserveData(window);
+            profileSetupLanguageChangesPreserveData(window);
+        }
         if (app.arguments().contains("--chinese-startup")) {
             check(ApplicationLanguage::instance().current()=="zh_CN" && window.findChild<QPushButton *>("connectButton")->text()==QString::fromUtf8("连接"),"a new process restores the saved Chinese preference");
             changeLanguageFromSettings(window,"en");
