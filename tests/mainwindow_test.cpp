@@ -221,6 +221,15 @@ static void accessPath(MainWindow &window,ApplicationLogger &logger,ApplicationL
     ConnectionDiagnostics diagnostics(core,&session,&policy,window.findChild<SystemProxySession *>());
     ConnectionDetailsDialog details(&diagnostics,&policy,&logger,&log,&window);
     details.openDetails();
+    const auto textArea=[](QTreeWidget *tree) {
+        QStyleOptionViewItem cell;
+        cell.initFrom(tree);
+        cell.rect=QRect(0,0,160,48);
+        cell.features=QStyleOptionViewItem::HasDisplay;
+        cell.text="Label";
+        return tree->style()->subElementRect(QStyle::SE_ItemViewItemText,&cell,tree);
+    };
+    const auto overviewArea=textArea(details.findChild<QTreeWidget *>("diagnosticReport"));
     auto *tabs=details.findChild<QTabWidget *>("detailsTabs");
     tabs->setCurrentWidget(details.findChild<QWidget *>("routeTab"));
     auto *host=details.findChild<QLineEdit *>("routeHost");
@@ -255,6 +264,7 @@ static void accessPath(MainWindow &window,ApplicationLogger &logger,ApplicationL
     emit core->routeDescribed("70",core->query,match,CoreEngine::RequestStatus::Success);
     check(!button->isEnabled() && results->topLevelItemCount()==0,"late results cannot cross edits or connections");
     emit core->routeDescribed("71",core->query,match,CoreEngine::RequestStatus::Success);
+    check(overviewArea==textArea(results),"the initial overview and the later rule report use the same cell insets");
     const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
     // A scaled desktop can cap the window before the guidance fits on one line.
     details.setFixedSize(details.size());

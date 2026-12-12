@@ -41,7 +41,6 @@ ConnectionDetailsDialog::ConnectionDetailsDialog(ConnectionDiagnostics *diagnost
     : QDialog(parent), ui(std::make_unique<Ui::ConnectionDetailsDialog>()), diagnostics(diagnostics), policy(policy), logFile(logFile)
 {
     ui->setupUi(this);
-    setObjectName("detailsDialog");
     resize(640,568);
     ui->logPlainTextEdit->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     for (auto *report : {ui->diagnosticReport,ui->routeReport}) {

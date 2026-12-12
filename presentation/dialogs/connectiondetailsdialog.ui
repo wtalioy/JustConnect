@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ui version="4.0">
  <class>ConnectionDetailsDialog</class>
- <widget class="QDialog" name="ConnectionDetailsDialog">
+ <widget class="QDialog" name="detailsDialog">
   <property name="windowTitle">
    <string>Connection details</string>
   </property>
@@ -45,6 +45,7 @@
        </item>
        <item>
         <widget class="QLabel" name="proxySetupHelp">
+         <property name="secondary" stdset="0"><bool>true</bool></property>
          <property name="wordWrap"><bool>true</bool></property>
          <property name="text"><string>Send campus hostnames to the proxy. In Firefox, enable “Proxy DNS when using SOCKS v5”. For curl, use the SOCKS5 URL with socks5h://.</string></property>
         </widget>
@@ -187,6 +188,7 @@
        </item>
        <item>
         <widget class="QLabel" name="routeHelp">
+         <property name="secondary" stdset="0"><bool>true</bool></property>
          <property name="text"><string>Uses current rules and cached answers. No DNS query or connection is made.</string></property>
          <property name="wordWrap"><bool>true</bool></property>
         </widget>
@@ -200,6 +202,7 @@
       <layout class="QVBoxLayout" name="logsTabLayout">
        <item>
         <widget class="QLabel" name="statusDetailLabel">
+         <property name="secondary" stdset="0"><bool>true</bool></property>
          <property name="wordWrap"><bool>true</bool></property>
         </widget>
        </item>
