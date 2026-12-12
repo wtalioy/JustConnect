@@ -1,45 +1,37 @@
+#include "mainwindow.h"
+
+#include <QCloseEvent>
+#include <QSettings>
 #include <QtConcurrentRun>
 #include <QDesktopServices>
 #include <QDebug>
-#include <QFile>
-#include <QFileInfo>
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QAccessible>
-#include <QActionGroup>
 #include <QMenu>
 #include <QDialog>
-#include <QLineEdit>
-#include <QStyle>
 #include <QTimer>
 #include <QPushButton>
 #include <QLabel>
 #include <QMessageBox>
-#include <QScreen>
 #include <QSysInfo>
-#include <QHBoxLayout>
 #include <QHash>
-#include <QTemporaryDir>
-#include <QVBoxLayout>
-#include <QtAlgorithms>
-#include <algorithm>
-#include <memory>
 #include <optional>
 #include "infrastructure/settings/savedconnectionstore.h"
 
-#include "mainwindow.h"
+#include "application/connectionsession.h"
+#include "application/savedconnectionservice.h"
+#include "application/systemproxysession.h"
+#include "presentation/dialogs/settingwindow/settingwindow.h"
 #include "presentation/appearance/applicationappearance.h"
 #include "presentation/dialogs/networkpolicywindow.h"
 #include "presentation/dialogs/connectiondetailsdialog.h"
 #include "presentation/dialogs/applicationpreferencesdialog.h"
-#include "presentation/widgets/alignedcheckbox.h"
 
 #include "application/networkpolicysession.h"
 #include "application/applicationconstants.h"
-#include "application/defaultsettings.h"
 #include "application/commandlineoptions.h"
-#include "application/settingsmigrator.h"
 #include "infrastructure/update/updatechecker.h"
 #include "infrastructure/update/updateinstaller.h"
 #include "presentation/coordinators/connectionuicontroller.h"
@@ -71,76 +63,6 @@ QString manualUpdateHint(const QString &version)
     return reason+"\n"+QSysInfo::prettyProductName()+" · "+architecture;
 }
 
-QString defaultConnectionLabel(const QSettings &settings)
-{
-    const auto server = settings.value("JustConnect/ServerAddress").toString().trimmed();
-    if (server.isEmpty()) return MainWindow::tr("Unnamed connection");
-    return DefaultSettings::matchesBuiltInServer(server) ? MainWindow::tr("Fudan") : server;
-}
-
-std::optional<QString> requestConnectionName(QWidget *parent,const QString &title,const QString &action,
-    const QString &initial={},bool *reuseServer=nullptr)
-{
-    QDialog dialog(parent);
-    dialog.setObjectName("connectionNameDialog");
-    dialog.setWindowTitle(title);
-    dialog.setMinimumWidth(qMin(400,dialog.screen()->availableGeometry().width()-32));
-    auto *layout=new QVBoxLayout(&dialog);
-    layout->setContentsMargins(26,24,26,24);
-    layout->setSpacing(8);
-    auto *label=new QLabel(MainWindow::tr("Connection name"),&dialog);
-    label->setObjectName("connectionNameLabel");
-    auto *name=new QLineEdit(initial,&dialog);
-    name->setObjectName("connectionNameEdit");
-    label->setBuddy(name);
-    auto *hint=new QLabel(MainWindow::tr("Use letters, numbers, underscores or hyphens."),&dialog);
-    hint->setObjectName("connectionNameHint");
-    hint->setProperty("secondary",true);
-    hint->setWordWrap(true);
-    name->setAccessibleDescription(hint->text());
-    layout->addWidget(label);
-    layout->addWidget(name);
-    layout->addWidget(hint);
-    if (reuseServer) {
-        auto *reuse=new AlignedCheckBox(MainWindow::tr("Use current server and sign-in method"),&dialog);
-        reuse->setObjectName("reuseServerCheckBox");
-        auto *scope=new QLabel(MainWindow::tr("Accounts, certificate settings and routing stay separate. Review them before connecting."),&dialog);
-        scope->setProperty("secondary",true);
-        scope->setWordWrap(true);
-        scope->hide();
-        reuse->setAccessibleDescription(scope->text());
-        layout->addWidget(reuse);
-        layout->addWidget(scope);
-        QObject::connect(reuse,&QCheckBox::toggled,&dialog,[scope,reuseServer,&dialog](bool checked) {
-            *reuseServer=checked;
-            scope->setVisible(checked);
-            dialog.layout()->activate();
-            dialog.resize(dialog.width(),dialog.heightForWidth(dialog.width()));
-        });
-    }
-    auto *cancel=new QPushButton(MainWindow::tr("Cancel"),&dialog);
-    cancel->setObjectName("connectionNameCancel");
-    cancel->setProperty("promptPrimary",false);
-    auto *primary=new QPushButton(action,&dialog);
-    primary->setObjectName("connectionNamePrimary");
-    primary->setProperty("promptPrimary",true);
-    primary->setDefault(true);
-    auto *buttons=new QHBoxLayout;
-    buttons->setSpacing(8);
-    buttons->addStretch();
-    buttons->addWidget(cancel);
-    buttons->addWidget(primary);
-    layout->addSpacing(8);
-    layout->addLayout(buttons);
-    QObject::connect(cancel,&QPushButton::clicked,&dialog,&QDialog::reject);
-    QObject::connect(primary,&QPushButton::clicked,&dialog,&QDialog::accept);
-    name->setFocus(Qt::OtherFocusReason);
-    name->selectAll();
-    dialog.ensurePolished();
-    dialog.resize(dialog.minimumWidth(),dialog.heightForWidth(dialog.minimumWidth()));
-    if (dialog.exec()!=QDialog::Accepted) return std::nullopt;
-    return name->text();
-}
 }
 
 MainWindow::MainWindow(
@@ -158,12 +80,10 @@ MainWindow::MainWindow(
         CommandLineOptions::value(QCoreApplication::arguments(), "--config-path");
     coordinator = new MainWindowCoordinator(this, overrideConfigPath, this, networkFactory);
     savedConnections = coordinator->connectionSettingsService();
-    currentConnectionId = savedConnections->currentConnectionId();
-    settings = savedConnections->settings();
 
     upgradeSettings();
     const SavedConnectionStore preferences;
-    if (!savedConnections->usesOverrideConfiguration() && !preferences.migrateUpdateCheck(*settings))
+    if (!savedConnections->usesOverrideConfiguration() && !preferences.migrateUpdateCheck(*savedConnections->settings()))
         qWarning() << "Could not migrate the startup update preference";
 
 #ifndef Q_OS_MACOS
@@ -184,16 +104,12 @@ MainWindow::MainWindow(
     connect(ui->detailsButton,&QPushButton::clicked,details,&ConnectionDetailsDialog::openDetails);
     connect(details,&ConnectionDetailsDialog::networkProtectionRequested,ui->inspectNetworkAction,&QAction::trigger);
     connect(ui->openLogAction,&QAction::triggered,details,&ConnectionDetailsDialog::openLogFile);
-    authenticationDialogs = coordinator->authenticationDialogs();
     connectionSession = coordinator->connection();
-    connectionSession->selectProfile(SavedConnectionService::routingMode(*settings));
+    connectionSession->selectProfile(SavedConnectionService::routingMode(*savedConnections->settings()));
     systemProxySession = coordinator->systemProxy();
     updateChecker = coordinator->updates();
     connect(coordinator->credentials(),&CredentialAccess::configurationSaved,this,[this](const QString &path) {
-        if (settings && settings->fileName()==path) {
-            updateConnectionSummary();
-            refreshConnectionMenu();
-        }
+        if (savedConnections->settings()->fileName()==path) refreshConnectionMenu();
     });
     connect(coordinator->credentials(),&CredentialAccess::temporarySignInStored,this,[this] {
         showNotification(tr("Sign-in kept until you quit"),
@@ -215,7 +131,7 @@ MainWindow::MainWindow(
                 auto tone = PromptDialog::Tone::Update;
                 const bool interrupt=install && connectionSession->isActive();
                 const bool reconnect=install && connectionSession->state()==ConnectionState::Running
-                    && !savedConnections->usesOverrideConfiguration() && settings->value("Common/ConnectAfterStart").toBool();
+                    && !savedConnections->usesOverrideConfiguration() && savedConnections->settings()->value("Common/ConnectAfterStart").toBool();
                 if (offer) {
                     title=available ? tr("Update available") : tr("Latest stable release");
                     description=available ? tr("Version %1 is available. You’re using %2.").arg(latestVersion,currentVersion)
@@ -277,8 +193,6 @@ MainWindow::MainWindow(
     ui->menubar->hide();
 #endif
 
-
-    updateConnectionSummary();
     updateVersionInfo();
     updateConnectionState(connectionSession->state());
     trayIcon->show();
@@ -288,14 +202,11 @@ MainWindow::MainWindow(
     connect(connectionSession, &ConnectionSession::progressChanged, this, [this] { updateConnectionState(connectionSession->state()); });
     connect(connectionSession, &ConnectionSession::observationsChanged, this, &MainWindow::updateMaintenanceDetails);
 
-
-    // 文件-退出
     connect(ui->exitAction, &QAction::triggered, this, &MainWindow::gracefullyQuit);
 
     connect(ui->preferencesAction,&QAction::triggered,this,&MainWindow::showApplicationPreferences);
 
-    // 文件-设置
-    connect(ui->settingAction,&QAction::triggered,this,[this]{showConnectionSettings();});
+    connect(ui->settingAction,&QAction::triggered,this,&MainWindow::showConnectionSettings);
 
     connect(ui->inspectNetworkAction, &QAction::triggered, this, [this] {
         if (!networkPolicyWindow) {
@@ -312,7 +223,7 @@ MainWindow::MainWindow(
     });
 
     connect(ui->clearClientDataAction,&QAction::triggered,this,[this] {
-        if (coordinator->credentials()->isBusy(settings->fileName()) || connectionUiController->isConfigurationSaving()) {
+        if (coordinator->credentials()->isBusy(savedConnections->settings()->fileName()) || connectionUiController->isConfigurationSaving()) {
             PresentationHelpers::showMessage(this,tr("Secure storage is busy"),tr("Wait for the current operation before clearing legacy data."));return;
         }
         const auto source=coordinator->credentialSource();
@@ -324,12 +235,10 @@ MainWindow::MainWindow(
         });
     });
 
-    // 帮助-检查更新
     connect(ui->checkUpdateAction,&QAction::triggered,this,[this] {
         updateChecker->check(CheckMode::Manual);
     });
 
-    // 帮助-项目主页
     connect(ui->projectAction, &QAction::triggered,
             [&]()
             {
@@ -348,7 +257,7 @@ MainWindow::MainWindow(
         connectionSession,
         systemProxySession,
         coordinator->networkPolicy(),
-        authenticationDialogs,
+        coordinator->authenticationDialogs(),
         logger,
         coordinator->credentials(),
         [this]() { return savedConnections->settings(); },
@@ -376,7 +285,7 @@ MainWindow::MainWindow(
     QApplication::setQuitOnLastWindowClosed(false);
     connect(connectionUiController,&ConnectionUiController::readyToQuit,this,[this] {
         exitReady=true;
-        settings->sync();
+        savedConnections->settings()->sync();
         if (!property("systemShutdown").toBool() && updateChecker->hasStagedUpdate()
             && !updateChecker->launchStagedUpdate(reconnectAfterUpdate))
             PresentationHelpers::showMessage(this,tr("Could not start the installer"),
@@ -404,7 +313,7 @@ MainWindow::MainWindow(
     const auto startup=arguments.value(1);
     const bool updateFailed=startup==UpdateInstaller::FailedOption;
     const bool afterUpdate=updateFailed || UpdateInstaller::isRestartOption(startup);
-    const bool connectAtStartup=settings->value("Common/ConnectAfterStart").toBool();
+    const bool connectAtStartup=savedConnections->settings()->value("Common/ConnectAfterStart").toBool();
     if (afterUpdate ? startup==UpdateInstaller::ResumeOption && connectAtStartup
                     : connectAtStartup || arguments.contains("--connect"))
         connectionUiController->enableCampusAccess();
@@ -433,11 +342,7 @@ MainWindow::MainWindow(
         updateChecker->check();
     }
 
-    if (afterUpdate || !savedConnections->silentStartEnabled() || !QSystemTrayIcon::isSystemTrayAvailable())
-    {
-        show();
-
-    }
+    if (afterUpdate || !savedConnections->silentStartEnabled() || !QSystemTrayIcon::isSystemTrayAvailable()) show();
 }
 
 void MainWindow::showUpdateInformation(const QString &title,const QString &description)
@@ -488,7 +393,10 @@ void MainWindow::changeEvent(QEvent *event)
     addConnectionAction->setText(tr("Add connection…"));renameConnectionAction->setText(tr("Rename connection…"));deleteConnectionAction->setText(tr("Delete connection…"));
     trayConnectionMenu->setTitle(tr("Connections"));trayShowAction->setText(tr("Show window"));
     trayCloseAction->setText(tr("Exit %1").arg(QApplication::applicationName()));
-    connectionUiController->refreshActions();refreshConnectionMenu();updateConnectionSummary();updateVersionInfo();updateConnectionState(connectionSession->state());
+    connectionUiController->refreshActions();
+    refreshConnectionMenu();
+    updateVersionInfo();
+    updateConnectionState(connectionSession->state());
 }
 
 bool MainWindow::eventFilter(QObject *watched,QEvent *event)
@@ -513,40 +421,10 @@ void MainWindow::closeEvent(QCloseEvent *event)
     }
 }
 
-
 void MainWindow::showApplicationPreferences()
 {
     if (!preferencesWindow) preferencesWindow=new ApplicationPreferencesDialog(this);
     PresentationHelpers::activateWindow(preferencesWindow);
-}
-
-void MainWindow::showConnectionSettings() {
-    if (connectionUiController->isConfigurationSaving()) {
-        PresentationHelpers::showMessage(this,tr("Saving connection"),tr("Wait for the save to finish."));return;
-    }
-    if (!settingWindow) {
-        if (!connectionSession->isActive()) connectionUiController->cancelPendingCredentials();
-        settingWindow=new SettingWindow(this,coordinator->credentials(),coordinator->credentialSource());
-        settingWindow->setObjectName("connectionSettingsDialog");
-        const auto path=settings->fileName();
-        connect(settingWindow,&QDialog::accepted,this,[this,path] {
-            if (settings->fileName()==path)
-                connectionSession->selectProfile(SavedConnectionService::routingMode(*settings));
-        });
-        connect(settingWindow,&SettingWindow::connectRequested,this,[this,path] {
-            if (settings->fileName()==path) connectionUiController->enableCampusAccess();
-        },Qt::QueuedConnection);
-    }
-    settingWindow->setProfileEditable(!connectionSession->isActive());
-    PresentationHelpers::activateWindow(settingWindow);
-}
-
-void MainWindow::resetConnectionUi()
-{
-    connectionUiController->cancelPendingCredentials();
-    connectionSession->selectProfile(SavedConnectionService::routingMode(*settings));
-    updateConnectionSummary();
-    details->resetLog();
 }
 
 void MainWindow::updateConnectionState(ConnectionState state)
@@ -697,25 +575,6 @@ void MainWindow::updateMaintenanceDetails()
     details->setConnectionStatus(detail);
 }
 
-QString MainWindow::connectionName() const
-{
-    if (savedConnections->usesOverrideConfiguration())
-        return QFileInfo(settings->fileName()).completeBaseName();
-    return currentConnectionId.isEmpty() ? defaultConnectionLabel(*settings) : currentConnectionId;
-}
-
-void MainWindow::updateConnectionSummary()
-{
-    const auto name = connectionName();
-    const auto server = settings->value("JustConnect/ServerAddress").toString().trimmed();
-    ui->profileMenuButton->setText(name);
-    ui->profileMenuButton->setAccessibleName(tr("Current connection: %1").arg(name));
-    ui->profileMenuButton->setToolTip(server.isEmpty() || server == name ? name : name + "\n" + server);
-    details->setConnectionSummary(QStringLiteral("aTrust · ") + name + (server.isEmpty()
-        ? QStringLiteral(" · ") + tr("No server configured")
-        : server == name ? QString() : QStringLiteral(" · ") + server));
-}
-
 void MainWindow::restoreWindow()
 {
     if (exitReady || property("systemShutdown").toBool()) return;
@@ -725,7 +584,6 @@ void MainWindow::restoreWindow()
 
 void MainWindow::setupTrayIcon()
 {
-    // 系统托盘
     trayIcon = new QSystemTrayIcon(this);
     trayIcon->setToolTip(QApplication::applicationName());
 
@@ -758,23 +616,8 @@ void MainWindow::setupTrayIcon()
 #endif
 }
 
-void MainWindow::setupConnectionMenu()
+void MainWindow::setupClashActions()
 {
-    // Cocoa uses separate menu surfaces. Share their actions instead of sharing submenus.
-    auto *popup = new QMenu(ui->profileMenuButton);
-    ui->profileMenuButton->setMenu(popup);
-    switchGroup = new QActionGroup(ui->profileMenu);
-    connect(switchGroup,&QActionGroup::triggered,this,[this](QAction *action) {
-        switchConnection(action->data().toString());
-    });
-    connectionActionsSeparator = ui->profileMenu->addSeparator();
-    ui->profileMenu->addAction(ui->settingAction);
-    addConnectionAction = ui->profileMenu->addAction(tr("Add connection…"));
-    renameConnectionAction = ui->profileMenu->addAction(tr("Rename connection…"));
-    renameConnectionAction->setObjectName("renameConnectionAction");
-    deleteConnectionAction = ui->profileMenu->addAction(tr("Delete connection…"));
-    deleteConnectionAction->setObjectName("deleteConnectionAction");
-    ui->profileMenu->addSeparator();
     copyClashScriptAction = ui->profileMenu->addAction(tr("Copy Clash script"),this,[this]{ exportClashScript(true); });
     copyClashScriptAction->setObjectName("copyClashScriptAction");
     importClashScriptAction = ui->profileMenu->addAction(QString(),this,[this]{ exportClashScript(false); });
@@ -789,59 +632,12 @@ void MainWindow::setupConnectionMenu()
         clashHint=nullptr;
         updateConnectionState(connectionSession->state());
     });
-    for (auto *menu:{popup,ui->profileMenu}) connect(menu,&QMenu::aboutToShow,this,[this] {
+    for (auto *menu:{ui->profileMenuButton->menu(),ui->profileMenu}) connect(menu,&QMenu::aboutToShow,this,[this] {
         removeClashScriptAction->setVisible(ClashExtension::hasIntegration(ClashExtension::vergeGlobalScriptPath()));
         updateClashExport();
     });
     connect(connectionSession,&ConnectionSession::stateChanged,this,&MainWindow::updateClashExport);
     connect(coordinator->networkPolicy(),&NetworkPolicySession::changed,this,&MainWindow::updateClashExport);
-    ui->profileMenu->addSeparator();
-    ui->profileMenu->addAction(ui->clearAuthenticationCacheAction);
-    ui->profileMenu->addAction(ui->clearClientDataAction);
-    popup->addActions(ui->profileMenu->actions());
-
-    connect(addConnectionAction, &QAction::triggered, this, &MainWindow::createConnection);
-    addConnectionAction->setObjectName("addConnectionAction");
-    connect(renameConnectionAction, &QAction::triggered, this, &MainWindow::renameCurrentConnection);
-    connect(deleteConnectionAction, &QAction::triggered, this, &MainWindow::deleteCurrentConnection);
-
-    refreshConnectionMenu();
-}
-
-void MainWindow::refreshConnectionMenu()
-{
-    auto connectionIds = savedConnections->connections();
-    connectionIds.prepend(QString());
-    const auto actions = switchGroup->actions();
-    const bool rebuild = actions.size() != connectionIds.size()
-        || !std::equal(actions.cbegin(), actions.cend(), connectionIds.cbegin(),
-            [](const QAction *action, const QString &id) { return action->data().toString() == id; });
-    const bool overrideConfiguration = savedConnections->usesOverrideConfiguration();
-    const auto defaultName = currentConnectionId.isEmpty() && !overrideConfiguration
-        ? connectionName()
-        : defaultConnectionLabel(QSettings(SavedConnectionStore().connectionPath({}), QSettings::IniFormat));
-    if (rebuild) {
-        qDeleteAll(actions);
-        for (const auto &id : connectionIds) {
-            auto *action=switchGroup->addAction(id);
-            action->setData(id);
-            action->setCheckable(true);
-        }
-        const auto choices=switchGroup->actions();
-        ui->profileMenu->insertActions(connectionActionsSeparator,choices);
-        ui->profileMenuButton->menu()->insertActions(connectionActionsSeparator,choices);
-        trayConnectionMenu->addActions(choices);
-    }
-    for (auto *action : switchGroup->actions()) {
-        const auto id=action->data().toString();
-        if (id.isEmpty()) action->setText(defaultName);
-        action->setChecked(!overrideConfiguration && id==currentConnectionId);
-    }
-
-    updateClashExport();
-    const bool currentProfileIsManaged = !currentConnectionId.isEmpty() && !overrideConfiguration;
-    renameConnectionAction->setEnabled(currentProfileIsManaged);
-    deleteConnectionAction->setEnabled(currentProfileIsManaged);
 }
 
 void MainWindow::updateClashExport()
@@ -952,205 +748,6 @@ void MainWindow::changeClashScript(const QString &path, const std::optional<Clas
     });
 }
 
-void MainWindow::switchConnection(const QString &connectionId)
-{
-    if (!savedConnections->usesOverrideConfiguration()
-        && connectionId == currentConnectionId)
-    {
-        return;
-    }
-
-    if (connectionSession != nullptr && connectionSession->isActive())
-    {
-        PresentationHelpers::showMessage(this, tr("Could not switch connection"), tr("Disconnect before switching connections."),PromptDialog::Tone::Warning);
-        refreshConnectionMenu();
-        return;
-    }
-
-    if (connectionUiController->isConfigurationSaving() || (settingWindow && settingWindow->isSaving())) {
-        PresentationHelpers::showMessage(this,tr("Saving connection"),tr("Wait for the save before switching connections."));refreshConnectionMenu();return;
-    }
-    if (settingWindow != nullptr)
-    {
-        settingWindow->close();
-    }
-
-    if (!savedConnections->switchTo(connectionId))
-    {
-        PresentationHelpers::showMessage(this,tr("Could not switch connection"),tr("Could not save the current connection or read the selected connection. Check the file permissions and contents."),PromptDialog::Tone::Warning);
-        refreshConnectionMenu();
-        return;
-    }
-    settings = savedConnections->settings();
-    currentConnectionId = savedConnections->currentConnectionId();
-
-    upgradeSettings();
-    resetConnectionUi();
-    refreshConnectionMenu();
-
-    qInfo().noquote() << tr("Switched connection");
-}
-
-void MainWindow::createConnection()
-{
-    if (connectionUiController->isConfigurationSaving() || (settingWindow && settingWindow->isSaving())) {
-        PresentationHelpers::showMessage(this,tr("Saving connection"),tr("Wait for the save before adding a connection."));return;
-    }
-    if (connectionSession != nullptr && connectionSession->isActive())
-    {
-        PresentationHelpers::showMessage(this, tr("Could not add connection"), tr("Disconnect before adding a connection."),PromptDialog::Tone::Warning);
-        return;
-    }
-
-    const auto current=SavedConnectionService::load(*settings);
-    bool reuseServer=false;
-    const auto name=requestConnectionName(this,tr("Add connection…"),tr("Continue"),{},
-        current.endpoint.server.isEmpty() || current.endpoint.authType.isEmpty() ? nullptr : &reuseServer);
-    if (!name)
-    {
-        return;
-    }
-
-    const auto draft=std::make_shared<QTemporaryDir>();
-    if (!draft->isValid())
-    {
-        PresentationHelpers::showMessage(this, tr("Could not add connection"), tr("The new connection could not be created."),PromptDialog::Tone::Critical);
-        return;
-    }
-    QSettings draftSettings(draft->filePath("connection.ini"),QSettings::IniFormat);
-    DefaultSettings::reset(draftSettings);
-    if (reuseServer) {
-        auto values=DefaultSettings::schoolTemplate(*settings);
-        // A local draft can retain the selected gateway method, unlike an exported template.
-        for (const auto *key : {"JustConnect/AuthID","JustConnect/AuthSubType","JustConnect/LoginDomain",DefaultSettings::SignInMethodName})
-            values.insert(key,settings->value(key).toString());
-        for (auto it=values.cbegin();it!=values.cend();++it) draftSettings.setValue(it.key(),it.value());
-    }
-    const auto source=CredentialAccess::source(draftSettings,{});
-    if (source.scope.isEmpty()) {
-        PresentationHelpers::showMessage(this,tr("Could not add connection"),tr("The new connection could not be created."),PromptDialog::Tone::Critical);
-        return;
-    }
-    if (settingWindow) settingWindow->close();
-    connectionUiController->cancelPendingCredentials();
-    settingWindow=new SettingWindow(this,coordinator->credentials(),source,nullptr,[this,draft,requestedName=*name] {
-        if (connectionSession->isActive()
-            || savedConnections->createAndSwitch(requestedName,draft->filePath("connection.ini")).isEmpty()) return false;
-        settings=savedConnections->settings();
-        currentConnectionId=savedConnections->currentConnectionId();
-        resetConnectionUi();
-        refreshConnectionMenu();
-        return true;
-    });
-    settingWindow->setObjectName("connectionSettingsDialog");
-    connect(settingWindow,&SettingWindow::connectRequested,connectionUiController,&ConnectionUiController::enableCampusAccess,Qt::QueuedConnection);
-    PresentationHelpers::activateWindow(settingWindow);
-}
-
-void MainWindow::renameCurrentConnection()
-{
-    if (coordinator->credentials()->isBusy(settings->fileName()) || connectionUiController->isConfigurationSaving() || (settingWindow && settingWindow->isSaving())) {
-        PresentationHelpers::showMessage(this,tr("Secure storage is busy"),tr("Wait for the current operation before renaming."));return;
-    }
-    const auto name=requestConnectionName(this,tr("Rename connection…"),tr("Rename"),currentConnectionId);
-    if (!name)
-    {
-        return;
-    }
-
-    const QString normalizedName = savedConnections->normalizeConnectionId(*name);
-    if (normalizedName.isEmpty())
-    {
-        PresentationHelpers::showMessage(this, tr("Could not rename connection"), tr("The connection name cannot be empty."),PromptDialog::Tone::Warning);
-        return;
-    }
-    if (normalizedName == currentConnectionId)
-    {
-        return;
-    }
-    if (connectionSession != nullptr && connectionSession->isActive())
-    {
-        PresentationHelpers::showMessage(this, tr("Could not rename connection"), tr("Disconnect before renaming a connection."),PromptDialog::Tone::Warning);
-        return;
-    }
-
-    if (settingWindow != nullptr)
-    {
-        settingWindow->close();
-    }
-    connectionUiController->cancelPendingCredentials();
-    const auto source=coordinator->credentialSource();
-    coordinator->credentials()->migrate(source).then(this,[this,source,normalizedName](const CredentialResult &result) {
-        if (!CredentialAccess::matches(source,*settings)) return;
-        if (!result.succeeded()) {PresentationHelpers::showMessage(this,tr("Rename incomplete"),PresentationHelpers::credentialOperationMessage(result.status)+tr("\nComplete the legacy credential migration first, or add a new connection."),PromptDialog::Tone::Warning);return;}
-        if (!savedConnections->renameCurrent(normalizedName)) {PresentationHelpers::showMessage(this,tr("Could not rename connection"),tr("The name is already in use or the connection cannot be renamed."),PromptDialog::Tone::Warning);return;}
-        currentConnectionId=savedConnections->currentConnectionId();settings=savedConnections->settings();
-        updateConnectionSummary();refreshConnectionMenu();details->resetLog();qInfo().noquote()<<tr("Connection renamed");
-    });
-}
-
-void MainWindow::deleteCurrentConnection()
-{
-    if (savedConnections->usesOverrideConfiguration()) {PresentationHelpers::showMessage(this,tr("Could not delete connection"),tr("External connections cannot be deleted here."),PromptDialog::Tone::Warning);return;}
-    if (coordinator->credentials()->isBusy(settings->fileName()) || connectionUiController->isConfigurationSaving() || (settingWindow && settingWindow->isSaving())) {
-        PresentationHelpers::showMessage(this,tr("Secure storage is busy"),tr("Wait for the current operation before deleting the connection."));return;
-    }
-    if (currentConnectionId.isEmpty())
-    {
-        PresentationHelpers::showMessage(this, tr("Could not delete connection"), tr("The primary connection cannot be deleted."),PromptDialog::Tone::Warning);
-        return;
-    }
-
-    if (!PresentationHelpers::actionPrompt(this,tr("Delete connection"),
-        tr("Delete “%1”?").arg(currentConnectionId) + "\n\n" +
-        tr("This removes its settings and old cache. Clear saved credentials and sign-ins first if you want them removed too."),
-        tr("Delete"))) return;
-
-    if (connectionSession != nullptr && connectionSession->isActive())
-    {
-        PresentationHelpers::showMessage(this, tr("Could not delete connection"), tr("Disconnect before deleting a connection."),PromptDialog::Tone::Warning);
-        return;
-    }
-    if (settingWindow != nullptr)
-    {
-        settingWindow->close();
-    }
-    connectionUiController->cancelPendingCredentials();
-    const auto legacy=coordinator->credentialSource().legacyCachePath;
-    if (!legacy.isEmpty() && QFileInfo::exists(legacy) && !QFile::remove(legacy)) {
-        PresentationHelpers::showMessage(this,tr("Delete incomplete"),tr("The legacy cache could not be removed. The connection was preserved. Check access permissions and retry."),PromptDialog::Tone::Warning);return;
-    }
-    if (!savedConnections->removeCurrentAndSwitchToDefault())
-    {
-        PresentationHelpers::showMessage(this, tr("Could not delete connection"), tr("The connection settings file could not be deleted."),PromptDialog::Tone::Warning);
-        return;
-    }
-
-    currentConnectionId = savedConnections->currentConnectionId();
-    settings = savedConnections->settings();
-    upgradeSettings();
-    resetConnectionUi();
-    refreshConnectionMenu();
-    qInfo().noquote() << tr("Connection deleted");
-}
-
-void MainWindow::upgradeSettings()
-{
-    const SettingsMigrationAction action = SettingsMigrator::prepare(*settings,
-        currentConnectionId.isEmpty() && !savedConnections->usesOverrideConfiguration());
-    if (action == SettingsMigrationAction::MigrateAutoStart)
-    {
-        if (!savedConnections->migrateAutoStartSetting(settings->value("Common/AutoStart", false).toBool())) {
-            PresentationHelpers::showMessage(this, tr("Startup preference migration failed"), tr("The previous startup preference could not be saved. The old configuration is preserved for retry."),PromptDialog::Tone::Warning);
-            return;
-        }
-    }
-    if (action == SettingsMigrationAction::Failed || !SettingsMigrator::finish(*settings))
-    {
-        PresentationHelpers::showMessage(this, tr("Connection settings migration incomplete"), tr("The upgraded connection settings could not be saved. The previous settings were kept for retry."),PromptDialog::Tone::Warning);
-    }
-}
-
 void MainWindow::updateVersionInfo()
 {
     const VersionInfo &versionInfo = updateChecker->versionInfo();
@@ -1189,7 +786,7 @@ void MainWindow::showNotification(const QString &title, const QString &content, 
 
 void MainWindow::cleanUpWhenQuit()
 {
-    settings->sync();
+    savedConnections->settings()->sync();
 
     if (connectionSession->isActive() || systemProxySession->isBusy() || systemProxySession->needsCleanup() || coordinator->credentials()->isBusy())
         qWarning() << "Application exited before ordered cleanup completed";

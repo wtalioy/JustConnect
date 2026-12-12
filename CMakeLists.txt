@@ -96,6 +96,7 @@ add_library(justconnect_desktop OBJECT
     infrastructure/process/terminationrequests.cpp
     ${justconnect_appearance_sources}
     presentation/main/mainwindow.cpp
+    presentation/main/mainwindowprofiles.cpp
     presentation/main/mainwindow.ui
     presentation/main/mainwindowcoordinator.cpp
     presentation/coordinators/connectiondiagnostics.cpp

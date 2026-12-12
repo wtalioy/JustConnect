@@ -3,18 +3,11 @@
 
 #include <QMainWindow>
 #include <QSystemTrayIcon>
-#include <QCloseEvent>
-#include <QSettings>
 #include <QPointer>
 #include <QTimer>
 
 #include <optional>
 #include "application/clashextension.h"
-#include "application/connectionsession.h"
-#include "application/savedconnectionservice.h"
-#include "application/systemproxysession.h"
-#include "presentation/dialogs/settingwindow/settingwindow.h"
-#include "presentation/coordinators/authdialogcoordinator.h"
 #include "presentation/main/mainwindowcoordinator.h"
 
 namespace Ui
@@ -28,11 +21,12 @@ class ApplicationLogFile;
 class ConnectionUiController;
 class ConnectionDetailsDialog;
 class NetworkPolicyWindow;
-class UpdateChecker;
+class SettingWindow;
+enum class ConnectionState;
 
 class MainWindow : public QMainWindow
 {
-Q_OBJECT
+    Q_OBJECT
 
 public:
     explicit MainWindow(
@@ -45,7 +39,6 @@ public:
     ~MainWindow() override;
 
 public slots:
-
     void restoreWindow();
     void cleanUpWhenQuit();
     void gracefullyQuit();
@@ -59,7 +52,6 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
     void changeEvent(QEvent *event) override;
 
-
 private:
     bool exitReady=false;
     bool viewsInitialized=false;
@@ -67,14 +59,14 @@ private:
     void showApplicationPreferences();
     void showConnectionSettings();
 
-
+    bool isSavingConnection() const;
     void resetConnectionUi();
 
     void updateConnectionState(ConnectionState state);
     void updateMaintenanceDetails();
 
     QString connectionName() const;
-    void updateConnectionSummary();
+    void updateConnectionSummary(const QString &name);
 
     void showNotification(
         const QString &title,
@@ -94,6 +86,7 @@ private:
     void setupConnectionMenu();
 
     void refreshConnectionMenu();
+    void setupClashActions();
     void updateClashExport();
     void exportClashScript(bool copy);
     void changeClashScript(const QString &path, const std::optional<ClashExtension::Export> &prepared);
@@ -126,15 +119,12 @@ private:
     QAction *deleteConnectionAction;
     ConnectionSession *connectionSession = nullptr;
     SystemProxySession *systemProxySession = nullptr;
-    AuthDialogCoordinator *authenticationDialogs = nullptr;
     ConnectionUiController *connectionUiController=nullptr;
     MainWindowCoordinator *coordinator;
     ConnectionDetailsDialog *details;
     UpdateChecker *updateChecker;
     bool reconnectAfterUpdate = false;
-    QSettings *settings;
     SavedConnectionService *savedConnections;
-    QString currentConnectionId;
     QString statusTitle, statusDetail;
 
     QPointer<SettingWindow> settingWindow;
