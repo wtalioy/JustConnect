@@ -78,9 +78,10 @@ QFuture<CredentialResult> CredentialAccess::save(const CredentialSource &source,
         }
         if (result.succeeded() && updateCredentials) result=credentials.save(source.scope,connectionOptions);
         if (!result.succeeded()) return result;
-        result=checkSource(source,settings,true);
-        if (!result.succeeded()) return result;
-        return CredentialResult{SavedConnectionService::writePublic(settings,publicChanges) ? CredentialStatus::Success : CredentialStatus::Failed,{}};
+        const auto current=checkSource(source,settings,true);
+        if (!current.succeeded()) return current;
+        if (!SavedConnectionService::writePublic(settings,publicChanges)) return CredentialResult{CredentialStatus::Failed,{}};
+        return result;
     }).then(this,[this,path=source.path,saving](const CredentialResult &result) {
         end(path,saving);
         if (result.succeeded() && saving) emit configurationSaved(path);

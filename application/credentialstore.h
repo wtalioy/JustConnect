@@ -7,6 +7,7 @@ struct CredentialResult {
     CredentialStatus status = CredentialStatus::Failed;
     QByteArray value;
     qint64 nativeCode = 0;
+    bool sessionOnly = false;
     bool succeeded() const { return status==CredentialStatus::Success; }
 };
 

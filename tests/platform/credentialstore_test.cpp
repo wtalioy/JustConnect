@@ -115,10 +115,11 @@ int main(int argc,char **argv) {
             // No usable keyring: sign-in still works for the current session,
             // with the secret held in process memory only and no plain file.
             expect(store->read(a),CredentialStatus::NotFound,"unavailable read starts empty");
-            expect(store->write(a,original()),CredentialStatus::Success,"session-only write");
+            const auto written=store->write(a,original());
+            expect(written,CredentialStatus::Success,"session-only write");
             const auto session=store->read(a);
             expect(session,CredentialStatus::Success,"session read back");
-            require(session.value==original(),"session secret round trip");
+            require(written.sessionOnly && session.sessionOnly && session.value==original(),"session secret round trip identifies memory storage");
             expect(store->remove(a),CredentialStatus::Success,"session removal");
             expect(store->read(a),CredentialStatus::NotFound,"removed session secret");
         } else if (mode=="denied") {
@@ -152,11 +153,15 @@ int main(int argc,char **argv) {
             // Plain credential writes never land in a plain file, on any backend.
             const auto plain=digest(a.toUtf8()+"plain");
             const auto plainCleanup=qScopeGuard([&]{store->remove(plain);});
-            expect(store->write(plain,payload),CredentialStatus::Success,"plain credential write");
+            const auto written=store->write(plain,payload);
+            expect(written,CredentialStatus::Success,"plain credential write");
             const auto fallbackDirectory=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
             require(!QFile::exists(fallbackDirectory+"/credentials/v1/"+plain),
                     "credential write leaked into a plain file");
-            require(store->read(plain).value==payload,"session write not readable in this process");
+            const auto current=store->read(plain);
+            require(current.value==payload && current.sessionOnly==written.sessionOnly,"storage lifetime matches the same-process readback");
+            if (written.sessionOnly)
+                require(QProcess::execute(program,{"roundtrip-read",plain,{},"missing"})==0,"temporary credential survived restart");
 #endif
 #if defined(Q_OS_MACOS)
             // Read item attributes from the isolated store without requesting secret data.

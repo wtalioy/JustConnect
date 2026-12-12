@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSettings>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QUuid>
 #include <functional>
@@ -20,6 +21,8 @@ void expect(const CredentialResult &result,Status status,const char *message) {r
 class Store final:public CredentialStore {
 public:
     QHash<QString,QByteArray> values;
+    QSet<QString> temporary;
+    bool sessionOnly=false;
     QString deniedExistingKey;
     Status readStatus=Status::Success,writeStatus=Status::Success,removeStatus=Status::Success;
     bool loseWrite=false,loseRemoval=false;
@@ -27,19 +30,23 @@ public:
     CredentialResult read(const QString &key) override {
         if (key==deniedExistingKey && values.contains(key)) return {Status::PermissionDenied,{}};
         if (readStatus!=Status::Success) return {readStatus,{}};
-        return values.contains(key) ? CredentialResult{Status::Success,values.value(key)} : CredentialResult{Status::NotFound,{}};
+        return values.contains(key) ? CredentialResult{Status::Success,values.value(key),0,temporary.contains(key)} : CredentialResult{Status::NotFound,{}};
     }
     CredentialResult write(const QString &key,const QByteArray &value) override {
         if (key==deniedExistingKey && values.contains(key)) return {Status::PermissionDenied,{}};
         if (writeStatus!=Status::Success) return {writeStatus,{}};
-        if (!loseWrite) values.insert(key,value);
+        if (!loseWrite) {
+            values.insert(key,value);
+            if (sessionOnly) temporary.insert(key); else temporary.remove(key);
+        }
         if (afterWrite) afterWrite();
-        return {Status::Success,{}};
+        return {Status::Success,{},0,sessionOnly};
     }
     CredentialResult remove(const QString &key) override {
         if (removeStatus!=Status::Success) return {removeStatus,{}};
         if (!loseRemoval) {
             values.remove(key);
+            temporary.remove(key);
             if (key==deniedExistingKey) deniedExistingKey.clear();
         }
         return {Status::Success,{}};
@@ -201,6 +208,31 @@ void authenticationCacheFailuresAndCorruption() {
     require(loaded.account.isEmpty() && loaded.data.isEmpty(),"corrupt bytes never escape");
 }
 
+void temporaryStoragePreservesOriginals() {
+    QTemporaryDir folder;require(folder.isValid(),"migration fixture");
+    QSettings settings(folder.filePath("legacy.ini"),QSettings::IniFormat);
+    const auto p=profile();legacy(settings,p);
+    const auto scope=ConnectionCredentialVault::ensureScope(settings);
+    const auto cache=folder.filePath("cache");
+    write(cache,"legacy fixture");
+    const auto original=bytes(settings.fileName());
+    Store store;store.sessionOnly=true;
+    ConnectionCredentialVault vault(store);
+    for (int i=0;i<2;++i) {
+        expect(vault.migrate(settings,scope,p),Status::Unavailable,"session-only password readback is not durable");
+        expect(vault.quarantine(cache,scope),Status::Unavailable,"session-only archive is not durable");
+        require(bytes(settings.fileName())==original && bytes(cache)=="legacy fixture","retry preserves both originals byte for byte");
+    }
+    ConnectionCredentials loaded;
+    require(vault.load(scope,p,loaded).sessionOnly && loaded.password==p.credentials.password,"temporary credential reads stay identifiable");
+    store.sessionOnly=false;
+    expect(vault.migrate(settings,scope,p),Status::Success,"retry after keyring recovery");
+    expect(vault.quarantine(cache,scope),Status::Success,"archive after keyring recovery");
+    require(store.temporary.isEmpty() && !QFile::exists(cache) && !settings.contains("Credential/Password")
+        && store.values.value(ConnectionCredentialVault::legacyCacheKey(scope))=="legacy fixture"
+        && vault.load(scope,p,loaded).succeeded() && loaded.totpSecret==p.credentials.totpSecret,
+        "originals are removed only after both verified persistent writes");
+}
 void verifiedMigration() {
     QTemporaryDir folder;require(folder.isValid(),"migration directory");
     Store store;ConnectionCredentialVault vault(store);const auto p=profile();const auto path=folder.filePath("legacy.ini");
@@ -376,6 +408,7 @@ void sealedLegacyCache() {
 int main(int argc,char **argv) {
     QCoreApplication app(argc,argv);
     try {
+        temporaryStoragePreservesOriginals();
         isolatedIdentities();authenticationCacheIsSeparateAndScoped();authenticationCacheFailuresAndCorruption();verifiedMigration();interruptedMigration();migrationSaveFailure();corruptAndFailedOperations();unboundAndFutureLegacy();sealedLegacyCache();clearsOnlySelectedLegacyCache();
         std::cout<<"PASS: scoped credentials, verified migration, real file failure/retry and unbound cache quarantine\n";
         return 0;

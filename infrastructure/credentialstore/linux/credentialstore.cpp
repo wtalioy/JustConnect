@@ -101,7 +101,7 @@ public:
         if (!available()) {
             QMutexLocker guard(&mutex);
             const auto cached = session.constFind(key);
-            if (cached != session.constEnd()) return {CredentialStatus::Success, *cached};
+            if (cached != session.constEnd()) return {CredentialStatus::Success, *cached, 0, true};
             return FileStore::read(key);
         }
         QMutexLocker guard(&mutex);
@@ -124,7 +124,7 @@ public:
             || mapped == CredentialStatus::PermissionDenied)
             return {mapped, {}, error ? qint64(error->code) : 0};
         const auto cached = session.constFind(key);
-        if (cached != session.constEnd()) return {CredentialStatus::Success, *cached};
+        if (cached != session.constEnd()) return {CredentialStatus::Success, *cached, 0, true};
         // Files written by earlier releases remain readable while the keyring is authoritative.
         const auto fallback = FileStore::read(key);
         if (fallback.succeeded()) return fallback;
@@ -138,7 +138,7 @@ public:
         if (!available()) {
             QMutexLocker guard(&mutex);
             session.insert(key, value);
-            return {CredentialStatus::Success, {}};
+            return {CredentialStatus::Success, {}, 0, true};
         }
         QMutexLocker guard(&mutex);
         const auto stored = keyringWrite(key, value);
@@ -155,7 +155,7 @@ public:
         // the current session, in process memory only — credentials and tokens are never
         // written to a plain file. Restart-durable records go through writePersistent().
         session.insert(key, value);
-        return {CredentialStatus::Success, {}};
+        return {CredentialStatus::Success, {}, 0, true};
     }
     CredentialResult writePersistent(const QString &key, const QByteArray &value) override {
         if (!validKey(key)) return {CredentialStatus::InvalidArgument, {}};

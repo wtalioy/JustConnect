@@ -94,7 +94,7 @@ CredentialResult ConnectionCredentialVault::writeVerified(const QString &key,con
     if (verified.status==Status::NotFound) return {Status::Failed,{}};
     if (!verified.succeeded()) return verified;
     if (verified.value!=value) return {Status::Failed,{}};
-    return {Status::Success,{}};
+    return {Status::Success,{},0,written.sessionOnly || verified.sessionOnly};
 }
 CredentialResult ConnectionCredentialVault::load(const QString &scope,const ConnectionOptions &p,ConnectionCredentials &credentials) {
     credentials={};
@@ -105,7 +105,7 @@ CredentialResult ConnectionCredentialVault::load(const QString &scope,const Conn
     if (result.value.size()>CredentialStore::MaxBytes) return {Status::Limit,{}};
     if (!decode(result.value,credentials)) return {Status::InvalidArgument,{}};
     credentials.username=p.credentials.username;
-    return {Status::Success,{}};
+    return {Status::Success,{},0,result.sessionOnly};
 }
 CredentialResult ConnectionCredentialVault::save(const QString &scope,const ConnectionOptions &p) {
     if (p.credentials.username.isEmpty() && p.endpoint.phone.isEmpty()) return {Status::InvalidArgument,{}};
@@ -128,7 +128,7 @@ CredentialResult ConnectionCredentialVault::loadAuthenticationCache(const QStrin
     const auto decoded=QByteArray::fromBase64Encoding(object.value("data").toString().toLatin1(),QByteArray::AbortOnBase64DecodingErrors);
     if (!decoded || decoded.decoded.isEmpty()) return {Status::InvalidArgument,{}};
     cache={object.value("account").toString(),decoded.decoded};
-    return {Status::Success,{}};
+    return {Status::Success,{},0,result.sessionOnly};
 }
 CredentialResult ConnectionCredentialVault::saveAuthenticationCache(const QString &scope,const ConnectionOptions &p,const AuthenticationCache &cache) {
     const auto id=authenticationCacheKey(scope,p);
@@ -157,9 +157,13 @@ CredentialResult ConnectionCredentialVault::preserveVerified(const QString &id,c
     if (!CredentialStore::validKey(id)) return {Status::InvalidArgument,{}};
     if (value.size()>CredentialStore::MaxBytes) return {Status::Limit,{}};
     const auto existing=store.read(id);
-    if (existing.status==Status::NotFound) return writeVerified(id,value);
-    if (!existing.succeeded()) return existing;
-    return {existing.value==value ? Status::Success : Status::Conflict,{}};
+    if (existing.succeeded()) {
+        if (existing.value!=value) return {Status::Conflict,{}};
+        if (!existing.sessionOnly) return {Status::Success,{}};
+    } else if (existing.status!=Status::NotFound) return existing;
+    // A memory-only readback cannot replace the original on disk.
+    const auto saved=writeVerified(id,value);
+    return saved.sessionOnly ? CredentialResult{Status::Unavailable,{}} : saved;
 }
 CredentialResult ConnectionCredentialVault::clear(QSettings &settings,const QString &scope,const ConnectionOptions &p) {
     const auto password=settings.value("Credential/Password"),totp=settings.value("Credential/TOTPSecret");
@@ -196,11 +200,13 @@ CredentialResult ConnectionCredentialVault::migrate(QSettings &settings,const QS
                 // A stale INI must not overwrite a newer secure value.
                 if ((!legacy.password.isEmpty() && existing.password!=legacy.password)
                     || (!legacy.totpSecret.isEmpty() && existing.totpSecret!=legacy.totpSecret)) return {Status::Conflict,{}};
-            } else if (found.status==Status::NotFound) {
-                auto migrated=p;migrated.credentials=legacy;
+            } else if (found.status!=Status::NotFound) return found;
+            if (!found.succeeded() || found.sessionOnly) {
+                auto migrated=p;migrated.credentials=found.sessionOnly ? existing : legacy;
                 const auto saved=save(scope,migrated);
                 if (!saved.succeeded()) return saved;
-            } else return found;
+                if (saved.sessionOnly) return {Status::Unavailable,{}};
+            }
         }
     }
     return eraseLegacy(settings,password,totp,legacy.username);
