@@ -42,6 +42,8 @@ ApplicationPreferencesWidget::ApplicationPreferencesWidget(QWidget *parent) : QW
     autoStart->setChecked(preferences.autoStartEnabled());startup->addWidget(autoStart);
     silentStart=new AlignedCheckBox(this);silentStart->setObjectName("silentStartCheckBox");
     silentStart->setChecked(preferences.silentStartEnabled());startup->addWidget(silentStart);
+    checkUpdates=new AlignedCheckBox(this);checkUpdates->setObjectName("checkUpdateAfterStartCheckBox");
+    checkUpdates->setChecked(preferences.checkUpdatesAtStartup());startup->addWidget(checkUpdates);
     clashGroup=new QGroupBox(this);layout->addWidget(clashGroup);
     auto *clash=new QVBoxLayout(clashGroup);clash->setContentsMargins(0,0,0,0);clash->setSpacing(8);
     controller=new QPushButton(this);controller->setObjectName("controllerSettingsButton");controller->setAutoDefault(false);clash->addWidget(controller,0,Qt::AlignLeft);
@@ -56,12 +58,17 @@ ApplicationPreferencesWidget::ApplicationPreferencesWidget(QWidget *parent) : QW
     layout->addStretch();
     connect(language,&QComboBox::currentIndexChanged,this,&ApplicationPreferencesWidget::savePreferences);
     connect(behavior,&QComboBox::currentIndexChanged,this,&ApplicationPreferencesWidget::savePreferences);
-    connect(silentStart,&QCheckBox::toggled,this,[this](bool enabled) {
-        if (SavedConnectionStore().setSilentStartEnabled(enabled)) {error->hide();return;}
-        QSignalBlocker blocker(silentStart);silentStart->setChecked(SavedConnectionStore().silentStartEnabled());
-        errorText=QT_TR_NOOP("Could not save background startup. Your previous setting is unchanged.");
-        error->setText(tr(errorText));error->show();
-    });
+    for (auto *choice:{silentStart,checkUpdates}) {
+        connect(choice,&QCheckBox::toggled,this,[this,choice](bool enabled) {
+            const SavedConnectionStore preferences;
+            const bool saved=choice==silentStart ? preferences.setSilentStartEnabled(enabled) : preferences.setCheckUpdatesAtStartup(enabled);
+            if (saved) {errorText=nullptr;error->hide();return;}
+            const QSignalBlocker blocker(choice);
+            choice->setChecked(!enabled);
+            errorText=QT_TR_NOOP("Could not save preferences. Your previous settings are unchanged.");
+            error->setText(tr(errorText));error->show();
+        });
+    }
     connect(autoStart, &QCheckBox::toggled, this, [this](bool enabled) {
         if (isSavingStartup()) return;
         error->hide();
@@ -106,6 +113,7 @@ void ApplicationPreferencesWidget::retranslate() {
     const QSignalBlocker blocker(behavior);
     behavior->setItemText(0,tr("Keep running in the system tray"));behavior->setItemText(1,tr("Disconnect and exit"));
     autoStart->setText(tr("Launch at sign-in"));silentStart->setText(tr("Start in the background"));
+    checkUpdates->setText(tr("Check for updates at startup"));
     QString explanation=tr("Changes save automatically.");
     if (!SavedConnectionStore::supportsLanguage(SavedConnectionStore().language()))
         explanation+='\n'+tr("The saved language is invalid. English is being used.");

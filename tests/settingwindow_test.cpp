@@ -257,16 +257,25 @@ int main(int argc,char **argv) {
     preferences.resize(preferences.sizeHint().expandedTo(QSize(540,560)));preferences.show();app.processEvents();
     check(checkFormRows(&preferences)==2,"check both global preference dropdown rows");preferences.hide();
     const auto statePath=QDir(QFileInfo(SavedConnectionStore().connectionPath("")).absolutePath()).filePath("state.ini");
+    auto *updates=preferences.findChild<QCheckBox *>("checkUpdateAfterStartCheckBox");
+    check(updates && !updates->isChecked() && !window->findChild<QCheckBox *>("checkUpdateAfterStartCheckBox"),
+        "startup update checks are opt-in and live only in app settings");
+    updates->setChecked(true);
+    check(SavedConnectionStore().checkUpdatesAtStartup(),"the global update preference saves immediately");
     const auto retainedTTL=settings.value("JustConnect/DNSTTL");
     check(SavedConnectionStore().setSilentStartEnabled(false),"seed an existing global preference before injecting its write failure");
     check(QFile::rename(statePath,statePath+".backup") && QDir().mkdir(statePath),"simulate global preference write failure");
+    updates->setChecked(false);
+    check(updates->isChecked() && !preferences.findChild<QLabel *>("preferenceError")->isHidden(),
+        "an unsuccessful update preference save restores the last displayed choice");
     preferences.findChild<QCheckBox *>("silentStartCheckBox")->setChecked(true);
     check(window && window->isVisible() && settings.value("JustConnect/DNSTTL")==retainedTTL
         && !preferences.findChild<QCheckBox *>("silentStartCheckBox")->isChecked()
         && !preferences.findChild<QLabel *>("preferenceError")->isHidden(),
         "global preference failure restores its control and leaves the profile unchanged");
     check(QDir().rmdir(statePath) && QFile::rename(statePath+".backup",statePath),"repair global preference storage");
-    check(!SavedConnectionStore().silentStartEnabled(),"failed preference write preserves the previous choice");
+    check(!SavedConnectionStore().silentStartEnabled() && SavedConnectionStore().checkUpdatesAtStartup(),
+        "failed preference writes preserve the previous choices");
     expectedText.clear();window->reject();ready();
     settings.setValue("JustConnect/SecondaryDNS","not-an-address");
     settings.setValue("JustConnect/LocalDNSServer","not a resolver");settings.sync();window=open();

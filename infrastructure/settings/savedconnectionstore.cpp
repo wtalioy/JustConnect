@@ -6,10 +6,13 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
+#include "application/defaultsettings.h"
 #include "application/settingsmigrator.h"
 
 namespace
 {
+constexpr auto updateCheckKey="Global/CheckUpdateAfterStart";
+
 bool writeState(const QString &path,const QVariantMap &values)
 {
     if (QFileInfo::exists(path) && !SettingsMigrator::readableFile(path)) return false;
@@ -185,6 +188,25 @@ bool SavedConnectionStore::silentStartEnabled() const
 bool SavedConnectionStore::setSilentStartEnabled(bool enabled) const
 {
     return writeState(statePath,"Global/SilentStart",enabled);
+}
+
+bool SavedConnectionStore::migrateUpdateCheck(const QSettings &profile) const
+{
+    const QSettings state(statePath,QSettings::IniFormat);
+    if (state.contains(updateCheckKey)) return state.status()==QSettings::NoError;
+    const bool enabled=profile.value(DefaultSettings::LegacyUpdateCheck,false).toBool();
+    return profile.status()==QSettings::NoError && setCheckUpdatesAtStartup(enabled);
+}
+
+bool SavedConnectionStore::checkUpdatesAtStartup() const
+{
+    const QSettings state(statePath,QSettings::IniFormat);
+    return state.value(updateCheckKey,false).toBool() && state.status()==QSettings::NoError;
+}
+
+bool SavedConnectionStore::setCheckUpdatesAtStartup(bool enabled) const
+{
+    return writeState(statePath,updateCheckKey,enabled);
 }
 
 QString SavedConnectionStore::controllerAddress() const

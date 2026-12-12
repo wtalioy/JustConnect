@@ -281,7 +281,7 @@ bool SettingWindow::confirmImport(const QSettings &draft,int ignored)
     if (changed({"Credential/Username","JustConnect/PhoneCountryCode","JustConnect/PhoneNumber",DefaultSettings::RememberAuthentication}))
         groups<<tr("account");
     if (changed({"JustConnect/TLSVerify","JustConnect/TLSCAPEM","JustConnect/AllowUnverifiedNodes"})) groups<<tr("certificate trust");
-    if (changed({"Common/ConnectAfterStart","Common/CheckUpdateAfterStart","Common/AutoReconnect","Common/ReconnectTime"})) groups<<tr("startup and reconnect");
+    if (changed({"Common/ConnectAfterStart","Common/AutoReconnect","Common/ReconnectTime"})) groups<<tr("startup and reconnect");
     if (changed({DefaultSettings::RoutingModeKey,DefaultSettings::HTTPPortKey,DefaultSettings::SocksPortKey,DefaultSettings::AdditionalClashTargets,
         DefaultSettings::DomainDnsRules,"JustConnect/KeepAliveMode","JustConnect/KeepAliveURL","JustConnect/DNSTTL","JustConnect/DisableRemoteDNS",
         "JustConnect/LocalDNSServer","JustConnect/SecondaryDNS","JustConnect/BindInterface","JustConnect/AutoDetectInterface"}))
@@ -332,7 +332,6 @@ void SettingWindow::loadSettings(const QSettings &source) {
     ui->countryCodeLineEdit->setText(source.value("JustConnect/PhoneCountryCode","86").toString());
     ui->phoneNumberLineEdit->setText(source.value("JustConnect/PhoneNumber").toString());
     ui->connectAfterStartCheckBox->setChecked(source.value("Common/ConnectAfterStart").toBool());
-    ui->checkUpdateAfterStartCheckBox->setChecked(source.value("Common/CheckUpdateAfterStart").toBool());
     ui->autoReconnectCheckBox->setChecked(source.value("Common/AutoReconnect").toBool());
     selectedAuthType=method;updateAuthFields();retranslate();
 
@@ -348,7 +347,7 @@ QVariantMap SettingWindow::publicChanges() const {
     changes.insert("JustConnect/AuthSubType",selectedAuthSubType);changes.insert("JustConnect/LoginDomain",selectedAuthDomain);
     changes.insert(DefaultSettings::SignInMethodName,selectedAuthName);
     changes.insert("JustConnect/PhoneCountryCode",ui->countryCodeLineEdit->text().trimmed());changes.insert("JustConnect/PhoneNumber",ui->phoneNumberLineEdit->text().trimmed());
-    changes.insert("Common/ConnectAfterStart",ui->connectAfterStartCheckBox->isChecked());changes.insert("Common/CheckUpdateAfterStart",ui->checkUpdateAfterStartCheckBox->isChecked());
+    changes.insert("Common/ConnectAfterStart",ui->connectAfterStartCheckBox->isChecked());
     changes.insert("Common/AutoReconnect",ui->autoReconnectCheckBox->isChecked());
     return changes;
 }

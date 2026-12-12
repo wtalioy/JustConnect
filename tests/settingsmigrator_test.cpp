@@ -125,6 +125,7 @@ bool exportsOnlyPublicConfiguration()
     source.setValue(DefaultSettings::DomainDnsRules,"private.example.invalid");
     source.setValue(DefaultSettings::AdditionalClashTargets,"192.0.2.42:22");
     source.setValue("Common/ConnectAfterStart",true);
+    source.setValue("Common/CheckUpdateAfterStart",true);
     source.setValue("Unknown/Cookie","unknown-secret");
     source.sync();
     QFile file(source.fileName());
@@ -133,13 +134,16 @@ bool exportsOnlyPublicConfiguration()
     const auto target=folder.filePath("export.ini");
     if (!DefaultSettings::exportTo(source,target)) return false;
     QSettings exported(target,QSettings::IniFormat);
-    for (const auto &key:QStringList{"Credential/Password","Credential/TOTPSecret","Credential/OtherAccount/Ticket","JustConnect/LoginURL","Unknown/Cookie"})
+    for (const auto &key:QStringList{"Credential/Password","Credential/TOTPSecret","Credential/OtherAccount/Ticket","JustConnect/LoginURL","Unknown/Cookie","Common/CheckUpdateAfterStart"})
         if (exported.contains(key)) return false;
     if (exported.value("JustConnect/ServerAddress")!="vpn.example.invalid"
         || exported.value("JustConnect/ServerPort")!=8443 || exported.value("JustConnect/AuthID")!="selected-method"
         || exported.value("Credential/Username")!="alice" || exported.value("JustConnect/SOCKS5Port")!=0
         || SettingsMigrator::prepare(exported)==SettingsMigrationAction::Failed || !SettingsMigrator::finish(exported)) return false;
     if (DefaultSettings::exportTo(source,source.fileName())) return false;
+    QSettings personal(folder.filePath("personal-draft.ini"),QSettings::IniFormat);
+    if (!SettingsMigrator::publicDraft(source,personal) || personal.contains("Common/CheckUpdateAfterStart")
+        || !personal.value("Common/ConnectAfterStart").toBool()) return false;
     const auto school=folder.filePath("school.ini");
     if (!DefaultSettings::exportTo(source,school,DefaultSettings::ExportScope::SchoolTemplate)) return false;
     QSettings share(school,QSettings::IniFormat),draft(folder.filePath("school-draft.ini"),QSettings::IniFormat);

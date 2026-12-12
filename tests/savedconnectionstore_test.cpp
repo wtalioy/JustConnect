@@ -86,6 +86,26 @@ bool closeBehaviorIsGlobalAndFailedWritesRetainThePreference()
     return !SavedConnectionStore(directory.path()).closeToTray() && manager.setCloseToTray(true) && SavedConnectionStore(directory.path()).closeToTray();
 }
 
+bool updateChecksMigrateOnceAcrossProfiles()
+{
+    QTemporaryDir folder;
+    SavedConnectionStore manager(folder.path());
+    QSettings first(manager.connectionPath(""),QSettings::IniFormat);
+    first.setValue("Common/CheckUpdateAfterStart",true);
+    first.sync();
+    const auto before=read(first.fileName());
+    if (!manager.migrateUpdateCheck(first) || !manager.checkUpdatesAtStartup()) return false;
+    const auto id=manager.createConnection("school");
+    if (id.isEmpty() || !manager.setActiveConnection(id)) return false;
+    QSettings second(manager.connectionPath(id),QSettings::IniFormat);
+    second.setValue("Common/CheckUpdateAfterStart",false);
+    second.sync();
+    SavedConnectionStore reopened(folder.path());
+    if (!reopened.migrateUpdateCheck(second) || !reopened.checkUpdatesAtStartup()
+        || !reopened.setCheckUpdatesAtStartup(false)) return false;
+    return manager.migrateUpdateCheck(first) && !manager.checkUpdatesAtStartup() && read(first.fileName())==before;
+}
+
 bool languageAndClosePreferencesAreGlobalAndSavedTogether()
 {
     QTemporaryDir directory;SavedConnectionStore manager(directory.path());
@@ -159,5 +179,5 @@ bool createsPhysicalFilesForEmptyProfiles()
 int main(int argc, char *argv[])
 {
     QCoreApplication application(argc, argv);
-    return languageAndClosePreferencesAreGlobalAndSavedTogether() && controllerChoiceIsGlobalAndFailedWritesPreserveIt() && closeBehaviorIsGlobalAndFailedWritesRetainThePreference() && createsIndependentEmptyConnections() && publishesDraftWithItsCredentialScope() && createsPhysicalFilesForEmptyProfiles() && rejectsMalformedStateAndRecovers() ? 0 : 1;
+    return updateChecksMigrateOnceAcrossProfiles() && languageAndClosePreferencesAreGlobalAndSavedTogether() && controllerChoiceIsGlobalAndFailedWritesPreserveIt() && closeBehaviorIsGlobalAndFailedWritesRetainThePreference() && createsIndependentEmptyConnections() && publishesDraftWithItsCredentialScope() && createsPhysicalFilesForEmptyProfiles() && rejectsMalformedStateAndRecovers() ? 0 : 1;
 }

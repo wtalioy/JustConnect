@@ -118,6 +118,9 @@ MainWindow::MainWindow(
     settings = savedConnections->settings();
 
     upgradeSettings();
+    const SavedConnectionStore preferences;
+    if (!savedConnections->usesOverrideConfiguration() && !preferences.migrateUpdateCheck(*settings))
+        qWarning() << "Could not migrate the startup update preference";
 
 #ifndef Q_OS_MACOS
     // On macOS Qt would replace the Dock icon supplied by the app bundle.
@@ -345,7 +348,7 @@ MainWindow::MainWindow(
         PresentationHelpers::showMessage(this,tr("Update incomplete"),
             tr("The update could not be installed. Check for updates to try again."),PromptDialog::Tone::Warning);
     });
-    else if (settings->value("Common/CheckUpdateAfterStart").toBool())
+    else if (preferences.checkUpdatesAtStartup())
     {
         updateChecker->check();
     }

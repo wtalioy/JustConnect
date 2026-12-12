@@ -11,11 +11,6 @@
 <context>
     <name>ApplicationPreferencesWidget</name>
     <message>
-        <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="57"/>
-        <source>Could not save background startup. Your previous setting is unchanged.</source>
-        <translation>无法保存后台启动偏好，已保留原设置。</translation>
-    </message>
-    <message>
         <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="66"/>
         <source>Startup registration changed, but its preference could not be saved. Check it before retrying.</source>
         <translation>系统项已修改，但偏好保存失败，请检查后重试。</translation>
@@ -89,6 +84,10 @@
         <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="93"/>
         <source>Choose instance…</source>
         <translation>选择实例…</translation>
+    </message>
+    <message>
+        <source>Check for updates at startup</source>
+        <translation>启动后检查更新</translation>
     </message>
 </context>
 <context>
@@ -2757,11 +2756,6 @@ Some system settings may have changed. Check them before retrying.</source>
         <location filename="../../presentation/dialogs/settingwindow/settingwindow.ui" line="276"/>
         <source>Startup and connection</source>
         <translation>启动与连接</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/dialogs/settingwindow/settingwindow.ui" line="282"/>
-        <source>Check for updates at startup</source>
-        <translation>启动后检查更新</translation>
     </message>
     <message>
         <location filename="../../presentation/dialogs/settingwindow/settingwindow.ui" line="289"/>

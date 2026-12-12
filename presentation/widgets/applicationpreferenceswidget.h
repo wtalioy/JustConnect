@@ -23,7 +23,7 @@ private:
     void retranslate();
     void savePreferences();
     QComboBox *language,*behavior;
-    QCheckBox *autoStart,*silentStart;
+    QCheckBox *autoStart,*silentStart,*checkUpdates;
     QLabel *languageLabel,*behaviorLabel,*hint,*error;
     QPushButton *controller;
     QGroupBox *behaviorGroup,*startupGroup,*clashGroup;
