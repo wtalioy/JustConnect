@@ -25,6 +25,7 @@ public:
 
     static ConnectionOptions load(const QSettings &settings);
     static ConnectionOptions load(const QVariantMap &settings);
+    static RoutingMode routingMode(const QSettings &settings);
     static bool validPublicChanges(const QVariantMap &changes);
     static bool writePublic(QSettings &settings,const QVariantMap &changes);
     QSettings *settings() const;

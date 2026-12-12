@@ -60,6 +60,11 @@ int main(int argc,char **argv) {
     check(SavedConnectionService::load(saved).proxy.httpBind=="127.0.0.1:11081","a profile without an HTTP port enables the shipped default HTTP listener");
     saved.setValue(DefaultSettings::HTTPPortKey,0);
     check(SavedConnectionService::load(saved).proxy.httpBind.isEmpty(),"an explicit zero disables the HTTP listener");
+    check(SavedConnectionService::routingMode(saved)==RoutingMode::LocalProxy && profile.routingMode==RoutingMode::LocalProxy,
+        "the disconnected home shows the local routing mode that will be used on connect");
+    saved.setValue(DefaultSettings::RoutingModeKey,"unknown");
+    check(SavedConnectionService::routingMode(saved)==RoutingMode::Automatic && SavedConnectionService::load(saved).routingMode==RoutingMode::Automatic,
+        "an unknown routing mode falls back to automatic on both home and connect");
     check(profile.dns.secondary=="10.0.0.2" && profile.dns.localDnsServer=="127.0.0.1:5353" && profile.dns.ttl==60 && profile.dns.disableRemoteDns && profile.behavior.bindInterface=="fixture0" && profile.behavior.autoDetectInterface,"supported network settings survive reload");
     saved.setValue("Common/NeedsConfiguration",true);
     check(SavedConnectionService::load(saved).endpoint.server.isEmpty(),"legacy protocol cannot connect before explicit configuration");

@@ -186,7 +186,7 @@ MainWindow::MainWindow(
     connect(ui->openLogAction,&QAction::triggered,details,&ConnectionDetailsDialog::openLogFile);
     authenticationDialogs = coordinator->authenticationDialogs();
     connectionSession = coordinator->connection();
-    connectionSession->selectProfile(SavedConnectionService::load(*settings).routingMode);
+    connectionSession->selectProfile(SavedConnectionService::routingMode(*settings));
     systemProxySession = coordinator->systemProxy();
     updateChecker = coordinator->updates();
     connect(coordinator->credentials(),&CredentialAccess::configurationSaved,this,[this](const QString &path) {
@@ -531,7 +531,7 @@ void MainWindow::showConnectionSettings() {
         const auto path=settings->fileName();
         connect(settingWindow,&QDialog::accepted,this,[this,path] {
             if (settings->fileName()==path)
-                connectionSession->selectProfile(SavedConnectionService::load(*settings).routingMode);
+                connectionSession->selectProfile(SavedConnectionService::routingMode(*settings));
         });
         connect(settingWindow,&SettingWindow::connectRequested,this,[this,path] {
             if (settings->fileName()==path) connectionUiController->enableCampusAccess();
@@ -544,7 +544,7 @@ void MainWindow::showConnectionSettings() {
 void MainWindow::resetConnectionUi()
 {
     connectionUiController->cancelPendingCredentials();
-    connectionSession->selectProfile(SavedConnectionService::load(*settings).routingMode);
+    connectionSession->selectProfile(SavedConnectionService::routingMode(*settings));
     updateConnectionSummary();
     details->resetLog();
 }
