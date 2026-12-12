@@ -60,6 +60,11 @@ grep -Fq '<action id="org.justconnect.network-helper">' "$policy" &&
     { echo "polkit policy does not annotate $helper_path; configure with -DCMAKE_INSTALL_PREFIX=/usr" >&2; exit 1; }
 grep -rq "$helper_path" "$stage/usr/bin/JustConnect" || { echo "application does not embed $helper_path; configure with -DCMAKE_INSTALL_PREFIX=/usr" >&2; exit 1; }
 
+# Check the linked binaries even when the build host's Qt tolerates copy relocations.
+readelf --wide --relocs "$stage/usr/bin/JustConnect" "$stage/usr/bin/JustConnectProxyRecovery" |
+    awk '/_COPY[[:space:]].*@Qt_6/ { print "Unexpected Qt copy relocation: " $0 > "/dev/stderr"; failed=1 }
+         END { exit failed }'
+
 # Release payloads carry no debug sections: the Go core's DWARF dominates the
 # installed size otherwise. --strip-debug keeps dynamic symbols (and the Go
 # runtime's pclntab), so the payload still launches against system libraries.

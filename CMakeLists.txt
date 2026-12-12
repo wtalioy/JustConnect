@@ -43,6 +43,11 @@ find_package(Qt6 ${justconnect_minimum_qt} COMPONENTS
     REQUIRED
 )
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # A system Qt upgrade can leave PIE copies of QCoreApplication::self uninitialized.
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-fPIC>")
+endif()
+
 include(cmake/CoreLibrary.cmake)
 include(cmake/Application.cmake)
 include(cmake/SignInBrowser.cmake)
