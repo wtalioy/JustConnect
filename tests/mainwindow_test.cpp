@@ -266,6 +266,16 @@ static void accessPath(MainWindow &window,ApplicationLogger &logger,ApplicationL
         check(results->fontMetrics().horizontalAdvance(help->text(1))<results->columnWidth(1)
             || results->visualItemRect(help).height()>results->visualItemRect(results->topLevelItem(0)).height(),
             "long application guidance wraps instead of losing the last line");
+        const auto originalSize=details.size();
+        const int textWidth=results->fontMetrics().horizontalAdvance(help->text(1));
+        const auto wraps=[&]{return results->visualItemRect(help).height()>results->visualItemRect(results->topLevelItem(0)).height();};
+        details.resize(details.width()+textWidth+64-results->columnWidth(1),700);
+        QCoreApplication::processEvents();
+        UiWait::until(__FILE__,__LINE__,[&]{return !wraps();},1000);
+        // The whole string now fits the column, but not its padded text area.
+        details.resize(details.width()+textWidth+12-results->columnWidth(1),details.height());
+        UiWait::until(__FILE__,__LINE__,wraps,1000);
+        details.resize(originalSize);
         check(host->text()=="portal.example.edu" && host->cursorPosition()==0,
             "the submitted hostname is trimmed and visible from the start");
     }

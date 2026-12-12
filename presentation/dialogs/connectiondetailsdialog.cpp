@@ -23,11 +23,12 @@ class ReportValueDelegate final : public QStyledItemDelegate {
 public:
     explicit ReportValueDelegate(QTreeWidget *tree) : QStyledItemDelegate(tree), tree(tree) {}
     QSize sizeHint(const QStyleOptionViewItem &option,const QModelIndex &index) const override {
-        // QTreeView wraps during painting but omits the available width when sizing a row.
+        // Measure at the width used for painting, inside the style's item padding.
         auto cell=option;
-        cell.rect.setWidth(tree->columnWidth(index.column()));
+        initStyleOption(&cell,index);
         cell.features |= QStyleOptionViewItem::WrapText;
-        cell.rect.setHeight(tree->viewport()->height());
+        cell.rect=QRect(0,0,tree->columnWidth(index.column()),tree->viewport()->height());
+        cell.rect=tree->style()->subElementRect(QStyle::SE_ItemViewItemText,&cell,tree);
         return QStyledItemDelegate::sizeHint(cell,index);
     }
 private:
@@ -49,6 +50,8 @@ ConnectionDetailsDialog::ConnectionDetailsDialog(ConnectionDiagnostics *diagnost
         report->setSelectionMode(QAbstractItemView::NoSelection);
         report->setFocusPolicy(Qt::TabFocus);
         report->setItemDelegateForColumn(1,new ReportValueDelegate(report));
+        // A stretched column normally repaints with the cached row heights.
+        connect(report->header(),&QHeaderView::sectionResized,report,&QTreeWidget::doItemsLayout,Qt::QueuedConnection);
     }
     const auto refreshVisible=[this] {
         if (!this->diagnostics->routeAvailable()) ui->routeHost->setText({});
