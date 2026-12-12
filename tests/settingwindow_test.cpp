@@ -208,8 +208,13 @@ int main(int argc,char **argv) {
                 }
             } else if (auto *dialog=qobject_cast<QFileDialog *>(widget); dialog && dialog->isVisible() && !fileSelection.isEmpty()) {
                 const auto path=fileSelection; fileSelection.clear();
-                dialog->setDirectory(QFileInfo(path).absolutePath()); dialog->selectFile(QFileInfo(path).fileName());
-                check(QMetaObject::invokeMethod(dialog,"accept"),"accept selected test file");
+                // QFileDialog::selectFile leaves a focused name field untouched.
+                auto *fileName=dialog->findChild<QLineEdit *>("fileNameEdit");
+                check(fileName,"Qt file dialog has a name field");
+                dialog->setDirectory(QFileInfo(path).absolutePath());
+                fileName->setFocus();
+                fileName->setText(QFileInfo(path).fileName());
+                check(QMetaObject::invokeMethod(dialog,"accept") && !dialog->isVisible(),"accept selected test file");
             }
         }
     }); dismiss.start(1);
