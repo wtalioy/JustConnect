@@ -50,6 +50,9 @@ public:
     void forgetAuthenticationCache();
 
     ConnectionState state() const;
+    ConnectionError error() const { return sessionState.error(); }
+    bool signInRejected() const { return observation("authentication").result=="failed"; }
+    bool signInUnconfirmed() const { return observation("authentication").result=="running"; }
     ConnectionPhase phase() const { return currentPhase; }
     SessionObservation observation(const QString &stage) const { return observations.value(stage); }
     bool isActive() const;

@@ -29,6 +29,7 @@ class Engine final : public CoreEngine
     }
     void respond(const QJsonObject &) override
     {
+        emit responseAccepted();
     }
     void readSnapshot(Snapshot kind, const QString &id) override
     {
@@ -238,6 +239,32 @@ try
     check(connection.state()==ConnectionState::Disconnected && connection.observation("renewal").result.isEmpty()
         && !report.contains("setup_") && !report.contains("Local proxy only") && !report.contains("11080")
         && report.contains("System capture: Not active"),"selecting an idle profile clears all previous session evidence");
+    const QJsonObject request{{"generation","7"},{"request_id","8"},
+        {"challenge",QJsonObject{{"kind","oauth2"},{"login_url","https://private.invalid/"}}}};
+    check(connection.start(localOptions,{}),"start a web sign-in attempt");
+    emit engine->observation("authentication","running",QDateTime::currentDateTimeUtc());
+    emit engine->authenticationRequired(request);
+    check(diagnostics.report().contains("Sign-in page requested"),"a requested page has not yet loaded");
+    connection.submitResponse(CoreEngine::responseFor(request,{{"action","submit"},{"callback_url","https://private.invalid/?code=do-not-export"}}));
+    emit engine->diagnostic("setup_authentication_failed");
+    emit engine->finished(ConnectionError::TIMED_OUT);
+    report=diagnostics.report();
+    check(report.contains("Web result submitted") && report.contains("Result: Timed out") && !report.contains("private.invalid")
+        && !report.contains("do-not-export") && !report.contains("confirmed sign-in") && connection.signInUnconfirmed(),
+        "submitting a browser result does not establish gateway acceptance and never exposes callback details");
+    check(connection.start(localOptions,{}),"retry and cancel a web sign-in attempt");
+    emit engine->authenticationRequired(request);
+    connection.submitResponse(CoreEngine::responseFor(request,{{"action","cancel"}}));
+    report=diagnostics.report();
+    check(!connection.isActive() && report.contains("Sign-in cancelled") && !report.contains("Timed out"),
+        "cancelling a prompt is distinct from gateway failure or timeout");
+    check(connection.start(localOptions,{}),"start a successful sign-in followed by a resource failure");
+    emit engine->observation("authentication","succeeded",QDateTime::currentDateTimeUtc());
+    emit engine->diagnostic("setup_resources_failed");
+    emit engine->finished(ConnectionError::CLIENT_FAILED);
+    report=diagnostics.report();
+    check(!connection.signInUnconfirmed() && report.contains("Gateway confirmed sign-in") && report.contains("setup_resources_failed"),
+        "a later resource failure preserves the confirmed sign-in");
     std::cout << "PASS: current-generation diagnostic evidence, redaction, failed observation and passive rendering\n";
     return 0;
 }

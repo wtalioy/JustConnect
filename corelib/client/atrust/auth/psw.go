@@ -73,7 +73,7 @@ func (s *Session) pswImpl(username, password, loginDomain, graphCheckCode string
 		if re.Data.GraphCheckCodeEnable == 1 {
 			return re.Data.GraphCheckCodeEnable, nil
 		}
-		return 0, fmt.Errorf("password authentication failed with code %d: %s", re.Code, re.Message)
+		return 0, fmt.Errorf("%w: password authentication failed with code %d: %s", ErrSignInRejected, re.Code, re.Message)
 	}
 
 	if re.Data.Ticket == "" && re.Data.GraphCheckCodeEnable == 0 {

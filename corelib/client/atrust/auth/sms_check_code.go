@@ -111,7 +111,7 @@ func (s *Session) smsCheckCodeImpl(code, phone, loginDomain, graphCheckCode stri
 		if re.Data.GraphCheckCodeEnable == 1 {
 			return re.Data.GraphCheckCodeEnable, nil
 		}
-		return 0, fmt.Errorf("SMS authentication failed with code %d: %s", re.Code, re.Message)
+		return 0, fmt.Errorf("%w: SMS authentication failed with code %d: %s", ErrSignInRejected, re.Code, re.Message)
 	}
 
 	if re.Data.Ticket == "" && re.Data.GraphCheckCodeEnable == 0 {

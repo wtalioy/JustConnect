@@ -562,6 +562,25 @@ static void platformFailureDetailAppearsInTheErrorDialog() {
     emit network->stopped(network->attempt,{});
     emit engine->finished(ConnectionError::NONE);
     check(edits==3 && !session.usesLocalProxy(),"opening settings leaves the routing decision to the user");
+    closeError.disconnect();
+    int signInErrors=0;
+    QObject::connect(&closeError,&QTimer::timeout,[&]{
+        for(auto *widget:QApplication::topLevelWidgets()) if(auto *box=qobject_cast<PromptDialog *>(widget);box && box->isVisible()) {
+            if (signInErrors==2)
+                check(box->text().contains("timed out before the gateway confirmed"),"timeout identifies the unfinished sign-in");
+            else check(box->text().contains(signInErrors==0 ? "could not be confirmed" : "did not accept")
+                    && box->text().contains("official client") && !box->text().contains("password"),
+                    "the sign-in error distinguishes unknown outcome and a negative gateway response without guessing the cause");
+            ++signInErrors;
+            box->accept();
+        }
+    });
+    for (const auto *result : {"running","failed","running"}) {
+        check(session.start(local,{}),"start the sign-in error fixture");
+        emit engine->observation("authentication",result,QDateTime::currentDateTimeUtc());
+        emit engine->finished(signInErrors==2 ? ConnectionError::TIMED_OUT : ConnectionError::CLIENT_FAILED);
+    }
+    check(signInErrors==3,"all sign-in failures are explained");
 }
 
 static void failedNetworkRecoveryOffersRetryWhileCoreStops() {
@@ -736,6 +755,8 @@ static void browserCookiesStayInLoginDialog() {
     };
     QWidget parent;
     AuthDialogCoordinator dialogs(&parent);
+    QStringList events;
+    QObject::connect(&dialogs,&AuthDialogCoordinator::browserDiagnostic,[&](const QString &code){events.append(code);});
     dialogs.requestAuthentication({{"schema_version",1},{"generation","1"},{"request_id","1"},
         {"challenge",QJsonObject{{"kind","cas"},{"login_url",base+"/first"}}}},QUrl(base));
     auto *first=qobject_cast<SsoLoginWebView *>(challenge(parent));
@@ -752,6 +773,8 @@ static void browserCookiesStayInLoginDialog() {
     until([&]{return cookieRead;});check(initialCookie,"the first real SSO page stores its cookie");
     visit(first,"/echo");
     check(cookies.size()==1 && cookies[0],"cookie works within the current login dialog");
+    check(events.contains("sign_in_page_loaded") && !events.join(' ').contains(base),
+        "successful native navigation reports a stage without the login address");
     auto *second=new SsoLoginWebView(nullptr,QUrl(base+"/passport/v1/auth/cas"));second->show();visit(second,"/echo");
     check(cookies.size()==2 && !cookies[1],"another SSO dialog cannot reuse the first login's cookie");
     delete second;delete first;
@@ -821,6 +844,14 @@ static void browserValidatesCallbackNavigation() {
     check(responses==1,"valid OAuth redirect is delivered once");
     check(callback==base+"/passport/v1/auth/httpsOauth2?code=fixture","OAuth returns the exact callback URL");
     check(callbackRequests==0,"the OAuth callback is intercepted before HTTP submission");
+    emit view->initializationFailed();
+#ifdef Q_OS_WIN
+    check(warning->text().contains("WebView2"),"Windows browser startup guidance");
+#elif defined(Q_OS_MACOS)
+    check(warning->text().contains("WKWebView"),"macOS browser startup guidance");
+#else
+    check(warning->text().contains("WebKitGTK"),"Linux browser startup guidance");
+#endif
     bool browserDestroyed=false;
     QObject::connect(view,&QObject::destroyed,&logger,[&]{browserDestroyed=true;});
     delete dialog;

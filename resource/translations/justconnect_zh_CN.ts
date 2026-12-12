@@ -567,6 +567,126 @@ This connection remains usable. You may need to sign in again later.</source>
         <source>Automatic routing</source>
         <translation>自动分流</translation>
     </message>
+    <message>
+        <source>Sign-in page requested</source>
+        <translation>已请求登录页</translation>
+    </message>
+    <message>
+        <source>Sign-in page loaded</source>
+        <translation>登录页已加载</translation>
+    </message>
+    <message>
+        <source>Web result submitted for verification</source>
+        <translation>已提交网页登录结果，等待验证</translation>
+    </message>
+    <message>
+        <source>Saved sign-in restored</source>
+        <translation>已恢复上次登录</translation>
+    </message>
+    <message>
+        <source>Gateway confirmed sign-in</source>
+        <translation>网关已确认登录</translation>
+    </message>
+    <message>
+        <source>Additional verification requested</source>
+        <translation>网关要求进一步验证</translation>
+    </message>
+    <message>
+        <source>Verification response submitted</source>
+        <translation>已提交验证信息</translation>
+    </message>
+    <message>
+        <source>Sign-in cancelled</source>
+        <translation>登录已取消</translation>
+    </message>
+    <message>
+        <source>Could not load the sign-in page</source>
+        <translation>登录页加载失败</translation>
+    </message>
+    <message>
+        <source>Sign-in address or callback blocked</source>
+        <translation>登录地址或回调未通过检查</translation>
+    </message>
+    <message>
+        <source>Sign-in page certificate rejected</source>
+        <translation>登录页证书未通过检查</translation>
+    </message>
+    <message>
+        <source>Sign-in browser could not start</source>
+        <translation>登录浏览器无法启动</translation>
+    </message>
+    <message>
+        <source>Timed out</source>
+        <translation>请求超时</translation>
+    </message>
+    <message>
+        <source>Network connection failed</source>
+        <translation>网络连接失败</translation>
+    </message>
+    <message>
+        <source>Connection failed</source>
+        <translation>连接失败</translation>
+    </message>
+    <message>
+        <source>Certificate not trusted</source>
+        <translation>证书不受信任</translation>
+    </message>
+    <message>
+        <source>TLS negotiation failed</source>
+        <translation>TLS 协商失败</translation>
+    </message>
+    <message>
+        <source>Sign-in method changed</source>
+        <translation>登录方式已变化</translation>
+    </message>
+    <message>
+        <source>Unsupported sign-in step</source>
+        <translation>不支持此登录步骤</translation>
+    </message>
+    <message>
+        <source>Session expired</source>
+        <translation>会话已失效</translation>
+    </message>
+    <message>
+        <source>Sign-in required</source>
+        <translation>需要登录</translation>
+    </message>
+    <message>
+        <source>Network permission denied</source>
+        <translation>网络授权被拒绝</translation>
+    </message>
+    <message>
+        <source>Background helper unavailable</source>
+        <translation>后台助手不可用</translation>
+    </message>
+    <message>
+        <source>SOCKS5 listener unavailable</source>
+        <translation>SOCKS5 监听失败</translation>
+    </message>
+    <message>
+        <source>HTTP listener unavailable</source>
+        <translation>HTTP 监听失败</translation>
+    </message>
+    <message>
+        <source>Core unavailable</source>
+        <translation>核心不可用</translation>
+    </message>
+    <message>
+        <source>Invalid connection settings</source>
+        <translation>连接设置无效</translation>
+    </message>
+    <message>
+        <source>Result</source>
+        <translation>结果</translation>
+    </message>
+    <message>
+        <source>Connection stopped</source>
+        <translation>连接已停止</translation>
+    </message>
+    <message>
+        <source>Gateway did not accept sign-in</source>
+        <translation>网关未接受本次登录</translation>
+    </message>
 </context>
 <context>
     <name>ConnectionUiController</name>
@@ -826,6 +946,22 @@ Network recovery is complete. Choose “Local proxy only” in connection settin
     <message>
         <source>Unexpected error. Open Details and review the diagnostic summary before sharing it.</source>
         <translation>发生意外错误。请打开“详情”，检查诊断摘要后再分享。</translation>
+    </message>
+    <message>
+        <source>Connection failed</source>
+        <translation>连接失败</translation>
+    </message>
+    <message>
+        <source>Sign-in timed out before the gateway confirmed it. Check Details for the last completed step and try again.</source>
+        <translation>登录超时，尚未收到网关确认。请在“详情”查看最后完成的步骤，然后重试。</translation>
+    </message>
+    <message>
+        <source>Sign-in could not be confirmed. Check Details for the last step. If the official client also fails, try again later or contact campus IT.</source>
+        <translation>未能确认登录结果。请在“详情”查看登录进度。如果官方客户端也无法登录，请稍后重试或联系学校信息部门。</translation>
+    </message>
+    <message>
+        <source>The gateway did not accept this sign-in step. Check the selected method and try again. If the official client also fails, contact campus IT.</source>
+        <translation>网关未接受本次验证。请核对登录方式后重试。如果官方客户端也无法登录，请联系学校信息部门。</translation>
     </message>
 </context>
 <context>
@@ -1826,6 +1962,14 @@ Complete the legacy credential migration first, or add a new connection.</source
     <message>
         <source>Connection deleted</source>
         <translation>已删除连接</translation>
+    </message>
+    <message>
+        <source>Sign-in incomplete</source>
+        <translation>登录未完成</translation>
+    </message>
+    <message>
+        <source>See Details for the last sign-in step.</source>
+        <translation>可在“详情”查看最后的登录进度。</translation>
     </message>
 </context>
 <context>
@@ -2874,11 +3018,6 @@ Some system settings may have changed. Check them before retrying.</source>
         <translation>登录页证书验证失败，请检查服务器、系统时间和服务器 CA。</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/ssologinwebview/ssologinwebview.cpp" line="138"/>
-        <source>The system sign-in browser could not start. On Windows, install or update Microsoft Edge WebView2 Runtime.</source>
-        <translation>无法启动系统登录浏览器。Windows 请安装或更新 Microsoft Edge WebView2 Runtime。</translation>
-    </message>
-    <message>
         <location filename="../../presentation/dialogs/ssologinwebview/ssologinwebview.cpp" line="139"/>
         <source>This sign-in address or callback is not allowed. Check your server and sign-in method.</source>
         <translation>不允许使用该登录地址或回调，请检查服务器和认证方式。</translation>
@@ -2887,6 +3026,22 @@ Some system settings may have changed. Check them before retrying.</source>
         <location filename="../../presentation/dialogs/ssologinwebview/ssologinwebview.ui" line="83"/>
         <source>Page address</source>
         <translation>页面地址</translation>
+    </message>
+    <message>
+        <source>The sign-in browser could not start. Install or update Microsoft Edge WebView2 Runtime and reopen JustConnect.</source>
+        <translation>登录浏览器无法启动。请安装或更新 Microsoft Edge WebView2 Runtime 后重新打开 JustConnect。</translation>
+    </message>
+    <message>
+        <source>The macOS sign-in browser (WKWebView) could not start. Reopen JustConnect and check for macOS updates.</source>
+        <translation>无法启动 macOS 登录浏览器（WKWebView）。请重新打开 JustConnect 并检查 macOS 更新。</translation>
+    </message>
+    <message>
+        <source>The sign-in browser could not start. Check that WebKitGTK 4.1 is installed and reopen JustConnect in a desktop session.</source>
+        <translation>登录浏览器无法启动。请确认已安装 WebKitGTK 4.1，在图形桌面中重新打开 JustConnect。</translation>
+    </message>
+    <message>
+        <source>The sign-in page could not load. Check your connection and reload the page.</source>
+        <translation>登录页加载失败。请检查网络连接后重新加载。</translation>
     </message>
 </context>
 <context>

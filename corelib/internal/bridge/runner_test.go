@@ -30,6 +30,34 @@ import (
 
 type hostLogProbe struct{ written atomic.Bool }
 
+func TestGatewayRefusalReportsOnlyTheObservedSignInResult(t *testing.T) {
+	g := newGateway(t)
+	g.rejectAuth.Store(true)
+	e := New(RunProtocol)
+	h := create(t, e)
+	startProtocol(t, e, h, g.config(t))
+	rejected := false
+	for {
+		data, _, status := e.Read(h, MaxOutput, 10000)
+		var ev event
+		if status != OK || json.Unmarshal(data, &ev) != nil || strings.Contains(string(data), "private-") {
+			t.Fatal("invalid or unredacted sign-in event", status)
+		}
+		if ev.Type == "observation" && ev.Stage == "authentication" && ev.Result == "failed" {
+			rejected = true
+		}
+		if ev.Type == "authentication_cache" || ev.State == "ready" {
+			t.Fatal("a refusal must not change the saved session or become ready")
+		}
+		if ev.Type == "terminal" {
+			if !rejected || ev.Status != Internal {
+				t.Fatal("missing negative sign-in result", ev.Status)
+			}
+			return
+		}
+	}
+}
+
 func TestLocalProxyOnlyLifecycle(t *testing.T) {
 	g := newGateway(t)
 	g.probeDNS.Store(true)

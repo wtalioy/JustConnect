@@ -407,6 +407,9 @@ func (c *Client) SetupContext(ctx context.Context, options SetupOptions) (_ []by
 			TOTPSecret: options.TOTPSecret, ChallengeHandler: options.ChallengeHandler,
 		})
 		if err != nil {
+			if errors.Is(err, auth.ErrSignInRejected) {
+				c.report("authentication", "failed")
+			}
 			return nil, err
 		}
 	}

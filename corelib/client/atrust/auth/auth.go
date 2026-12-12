@@ -234,6 +234,9 @@ func (b *responseBody) Close() error {
 	return b.ReadCloser.Close()
 }
 
+// An explicit negative gateway response says nothing about which input was wrong.
+var ErrSignInRejected = errors.New("gateway did not accept a sign-in step")
+
 var ErrAuthMethodChanged = errors.New("authentication identity is stale or ambiguous")
 var ErrCredentialsRequired = errors.New("password credentials are required")
 

@@ -132,7 +132,7 @@ func (s *Session) customSMSCheckCode(code string, skipSecondaryAuth bool) (authS
 		return authStep{}, err
 	}
 	if result.Code != 0 {
-		return authStep{}, fmt.Errorf("customSMSCheckCode failed with code %d: %s", result.Code, result.Message)
+		return authStep{}, fmt.Errorf("%w: customSMSCheckCode failed with code %d: %s", ErrSignInRejected, result.Code, result.Message)
 	}
 
 	return authStepFromData(result.Data), nil

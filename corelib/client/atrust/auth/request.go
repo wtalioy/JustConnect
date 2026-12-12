@@ -394,7 +394,7 @@ func (s *Session) authCheck() (authStep, error) {
 	}
 
 	if ac.Code != 0 {
-		return authStep{}, fmt.Errorf("authCheck failed with code %d: %s", ac.Code, ac.Message)
+		return authStep{}, fmt.Errorf("%w: authCheck failed with code %d: %s", ErrSignInRejected, ac.Code, ac.Message)
 	}
 
 	return authStepFromData(ac.Data), nil
@@ -601,7 +601,7 @@ func (s *Session) secondarySMSCheckCodeImpl(step authStep, code string, skipSeco
 
 	if re.Code != 0 {
 
-		return authStep{}, fmt.Errorf("smsCheckCode failed with code %d: %s", re.Code, re.Message)
+		return authStep{}, fmt.Errorf("%w: smsCheckCode failed with code %d: %s", ErrSignInRejected, re.Code, re.Message)
 	}
 
 	return authStepFromData(re.Data), nil

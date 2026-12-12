@@ -15,9 +15,21 @@ struct Event { EventKind kind; const char *label; };
 
 // Only these stable codes can enter the report. Raw platform or server messages stay out.
 const QHash<QString,Event> events{
+    {"sign_in_page_requested", {Progress, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Sign-in page requested")}},
+    {"sign_in_page_loaded", {Progress, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Sign-in page loaded")}},
+    {"sign_in_result_submitted", {Progress, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Web result submitted for verification")}},
+    {"sign_in_restored", {Progress, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Saved sign-in restored")}},
+    {"sign_in_confirmed", {Progress, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Gateway confirmed sign-in")}},
+    {"verification_requested", {Progress, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Additional verification requested")}},
+    {"verification_submitted", {Progress, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Verification response submitted")}},
+    {"sign_in_cancelled", {Notice, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Sign-in cancelled")}},
+    {"sign_in_page_failed", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Could not load the sign-in page")}},
+    {"sign_in_address_rejected", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Sign-in address or callback blocked")}},
+    {"sign_in_certificate_rejected", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Sign-in page certificate rejected")}},
+    {"sign_in_browser_unavailable", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Sign-in browser could not start")}},
     {"authentication_started", {Progress, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Sign-in started")}},
     {"transport_connected", {Progress, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Tunnel established")}},
-    {"manifest_cached", {Progress, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Using cached gateway information")}},
+    {"manifest_cached", {Notice, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Using cached gateway information")}},
     {"local_controller_real_dns", {Progress, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Clash controller detected")}},
     {"local_controller_ambiguous", {Notice, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Multiple local controllers found")}},
     {"local_controller_unavailable", {Notice, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Local controller unavailable")}},
@@ -166,6 +178,27 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields(bool forSharin
         append(tr("First failure"),firstFailure);
         if (firstFailure != latestFailure) append(tr("Latest failure"),latestFailure);
         append(tr("Latest notice"),warning);
+        if (connection->state()==ConnectionState::Failed || connection->state()==ConnectionState::Interrupted) {
+            static const QHash<ConnectionError,const char *> reasons{
+                {ConnectionError::TIMED_OUT,QT_TR_NOOP("Timed out")},
+                {ConnectionError::NETWORK_FAILED,QT_TR_NOOP("Network connection failed")},
+                {ConnectionError::CLIENT_FAILED,QT_TR_NOOP("Connection failed")},
+                {ConnectionError::TLS_TRUST,QT_TR_NOOP("Certificate not trusted")},
+                {ConnectionError::TLS_PROTOCOL,QT_TR_NOOP("TLS negotiation failed")},
+                {ConnectionError::AUTHENTICATION_CHANGED,QT_TR_NOOP("Sign-in method changed")},
+                {ConnectionError::AUTHENTICATION_UNSUPPORTED,QT_TR_NOOP("Unsupported sign-in step")},
+                {ConnectionError::SESSION_INVALID,QT_TR_NOOP("Session expired")},
+                {ConnectionError::CREDENTIALS_REQUIRED,QT_TR_NOOP("Sign-in required")},
+                {ConnectionError::PERMISSION_DENIED,QT_TR_NOOP("Network permission denied")},
+                {ConnectionError::BACKGROUND_HELPER_UNAVAILABLE,QT_TR_NOOP("Background helper unavailable")},
+                {ConnectionError::LOCAL_PROXY_LISTEN,QT_TR_NOOP("SOCKS5 listener unavailable")},
+                {ConnectionError::LOCAL_HTTP_LISTEN,QT_TR_NOOP("HTTP listener unavailable")},
+                {ConnectionError::CORE_UNAVAILABLE,QT_TR_NOOP("Core unavailable")},
+                {ConnectionError::INVALID_CONFIGURATION,QT_TR_NOOP("Invalid connection settings")},
+            };
+            rows.append({tr("Result"),connection->signInRejected() ? tr("Gateway did not accept sign-in")
+                : tr(reasons.value(connection->error(),QT_TR_NOOP("Connection stopped")))});
+        }
     };
     if (connection->usesLocalProxy()) {
         const bool ready = connection->localProxyReady();

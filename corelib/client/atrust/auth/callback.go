@@ -75,6 +75,9 @@ func (s *Session) exchangeAuthCallback(callback, path, token string) error {
 	defer func(Body io.ReadCloser) {
 		_ = Body.Close()
 	}(resp.Body)
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return fmt.Errorf("%w: callback HTTP %d", ErrSignInRejected, resp.StatusCode)
+	}
 	if resp.StatusCode != http.StatusFound {
 		return fmt.Errorf("invalid status code: %d", resp.StatusCode)
 	}

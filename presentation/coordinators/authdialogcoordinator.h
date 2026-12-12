@@ -40,6 +40,7 @@ signals:
         const QString &phoneNumber,
         bool saveDetails
     );
+    void browserDiagnostic(const QString &code);
     void responseSubmitted(const QJsonObject &response);
 
 private:

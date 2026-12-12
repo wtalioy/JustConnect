@@ -89,6 +89,7 @@ MainWindowCoordinator::MainWindowCoordinator(
     connect(coreEngine, &CoreEngine::finished, systemProxySession, &SystemProxySession::disable);
     connect(connectionSession, &ConnectionSession::authenticationRequired,
         authenticationCoordinator, &AuthDialogCoordinator::requestAuthentication);
+    connect(authenticationCoordinator, &AuthDialogCoordinator::browserDiagnostic, connectionSession, &ConnectionSession::diagnostic);
     connect(authenticationCoordinator, &AuthDialogCoordinator::responseSubmitted,
         connectionSession, &ConnectionSession::submitResponse);
     connect(connectionSession, &ConnectionSession::stateChanged, this, [this](ConnectionState state) {

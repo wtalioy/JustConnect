@@ -102,7 +102,7 @@ func (s *Session) submitTokenAt(service string, payload map[string]interface{}) 
 		return authStep{}, err
 	}
 	if result.Code != 0 {
-		return authStep{}, fmt.Errorf("token authentication failed with code %d: %s", result.Code, result.Message)
+		return authStep{}, fmt.Errorf("%w: token authentication failed with code %d: %s", ErrSignInRejected, result.Code, result.Message)
 	}
 	return authStepFromData(result.Data), nil
 }
@@ -133,7 +133,7 @@ func (s *Session) accessCheck() (authStep, error) {
 		return authStep{}, err
 	}
 	if result.Code != 0 {
-		return authStep{}, fmt.Errorf("accessCheck failed with code %d: %s", result.Code, result.Message)
+		return authStep{}, fmt.Errorf("%w: accessCheck failed with code %d: %s", ErrSignInRejected, result.Code, result.Message)
 	}
 	return authStepFromData(result.Data), nil
 }

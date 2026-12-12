@@ -190,8 +190,11 @@ void AuthDialogCoordinator::requestAuthentication(const QJsonObject &request, co
         callback.setPath(kind=="cas" ? "/passport/v1/auth/cas" : "/passport/v1/auth/httpsOauth2");
         callback.setQuery(QString());callback.setFragment(QString());
         signIn = new SsoLoginWebView(parentWidget,callback,tls);
-        connect(signIn, &SsoLoginWebView::loginCompleted, this, [submit](const QString &url) {
-            if (!url.isEmpty()) submit({{"action", "submit"}, {"callback_url", url}});
+        connect(signIn, &SsoLoginWebView::diagnostic, this, [this,signIn](const QString &code) {
+            if (challengeDialog==signIn && signIn->isVisible()) emit browserDiagnostic(code);
+        });
+        connect(signIn, &SsoLoginWebView::loginCompleted, this, [this,signIn,submit](const QString &url) {
+            if (challengeDialog==signIn && !url.isEmpty()) submit({{"action", "submit"}, {"callback_url", url}});
         });
         dialog = signIn;
     } else if (kind == "trusted_device") {

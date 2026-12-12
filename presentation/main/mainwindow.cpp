@@ -532,6 +532,9 @@ void MainWindow::updateConnectionState(ConnectionState state)
         if (!connectionSession->dnsConflictSource().isEmpty()) {
             title=tr("Automatic routing stopped");
             detail=tr("Signed in, then stopped due to a DNS conflict. Network recovery is complete.");
+        } else if (connectionSession->signInUnconfirmed()) {
+            title=tr("Sign-in incomplete");
+            detail=tr("See Details for the last sign-in step.");
         } else if(phase==ConnectionPhase::NetworkRestoring){
             title=tr("Disconnected");
             detail=tr("Network recovery is confirmed. See Details for the earlier error.");

@@ -25,15 +25,16 @@ public:
 
 signals:
     void loginCompleted(const QString &url);
+    void diagnostic(const QString &code);
 
 protected:
     void changeEvent(QEvent *event) override;
 
 private:
     void setupConnections();
-    void showNavigationError();
+    enum class NavigationFailure { None, Address, Certificate, Runtime, Load };
+    void showNavigationError(NavigationFailure reason = NavigationFailure::Address);
     void updateWarning();
-    enum class NavigationFailure { None, Address, Certificate, Runtime };
     NavigationFailure failure=NavigationFailure::None;
     bool isCallbackUrl(const QUrl &url) const;
     bool isAllowedUrl(const QUrl &url) const;

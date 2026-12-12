@@ -69,6 +69,8 @@ ConnectionSession::ConnectionSession(CoreEngine *coreEngine, QObject *parent, Ne
             if (stage=="restore") currentPhase=result=="succeeded" ? ConnectionPhase::AuthenticationSucceeded : ConnectionPhase::Restoring;
             else if (stage=="authentication") currentPhase=result=="succeeded" ? ConnectionPhase::AuthenticationSucceeded : ConnectionPhase::Authenticating;
         }
+        if (currentPhase == ConnectionPhase::AuthenticationSucceeded && previousPhase != currentPhase)
+            emit diagnostic(stage=="restore" ? "sign_in_restored" : "sign_in_confirmed");
         if (currentPhase != previousPhase)
             emit progressChanged();
         else if (stage == "renewal" || stage == "traffic" || stage == "nodes" || stage == "tunnel")
@@ -93,6 +95,8 @@ ConnectionSession::ConnectionSession(CoreEngine *coreEngine, QObject *parent, Ne
         sessionState.authenticationRequested();
         pendingAuthentication = request;
         responseAction.clear();
+        const auto kind = request["challenge"].toObject()["kind"].toString();
+        emit diagnostic(kind=="cas" || kind=="oauth2" ? "sign_in_page_requested" : "verification_requested");
         emit authenticationRequired(request, serverUrl(),currentOptions.tls);
     });
     connect(coreEngine, &CoreEngine::responseRejected, this, [this] {
@@ -101,8 +105,15 @@ ConnectionSession::ConnectionSession(CoreEngine *coreEngine, QObject *parent, Ne
             emit authenticationRequired(pendingAuthentication, serverUrl(),currentOptions.tls);
     });
     connect(coreEngine, &CoreEngine::responseAccepted, this, [this] {
-        if (responseAction == "cancel") stop();
-        else clearAuthentication();
+        if (state()!=ConnectionState::Starting || responseAction.isEmpty()) return;
+        if (responseAction == "cancel") {
+            emit diagnostic("sign_in_cancelled");
+            stop();
+        } else {
+            const auto kind = pendingAuthentication["challenge"].toObject()["kind"].toString();
+            emit diagnostic(kind=="cas" || kind=="oauth2" ? "sign_in_result_submitted" : "verification_submitted");
+            clearAuthentication();
+        }
     });
     connect(coreEngine, &CoreEngine::connectionEstablished, this, [this] {
         clearAuthentication();

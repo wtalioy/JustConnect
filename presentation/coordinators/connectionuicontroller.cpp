@@ -118,8 +118,10 @@ ConnectionUiController::ConnectionUiController(
             {
                 this->notificationHandler(
                     "VPN",
-                    this->connectionSession->dnsConflictSource().isEmpty() ? tr("VPN disconnected unexpectedly")
-                        : tr("Automatic routing stopped due to a DNS conflict. Network recovery is complete."),
+                    !this->connectionSession->dnsConflictSource().isEmpty()
+                        ? tr("Automatic routing stopped due to a DNS conflict. Network recovery is complete.")
+                        : this->connectionSession->state()==ConnectionState::Interrupted
+                            ? tr("VPN disconnected unexpectedly") : tr("Connection failed"),
                     QSystemTrayIcon::MessageIcon::Warning
                 );
             }
@@ -413,10 +415,16 @@ void ConnectionUiController::showConnectionError(ConnectionError error)
         return;
     }
     case ConnectionError::TIMED_OUT:
-        message=tr("The connection or sign-in timed out. Please retry.");
+        message=connectionSession->signInUnconfirmed()
+            ? tr("Sign-in timed out before the gateway confirmed it. Check Details for the last completed step and try again.")
+            : tr("The connection or sign-in timed out. Please retry.");
         break;
     case ConnectionError::CLIENT_FAILED:
-        message = tr("Connection failed. Check your network and server settings.");
+        if (connectionSession->signInRejected())
+            message = tr("The gateway did not accept this sign-in step. Check the selected method and try again. If the official client also fails, contact campus IT.");
+        else if (connectionSession->signInUnconfirmed())
+            message = tr("Sign-in could not be confirmed. Check Details for the last step. If the official client also fails, try again later or contact campus IT.");
+        else message = tr("Connection failed. Check your network and server settings.");
         break;
     case ConnectionError::CORE_UNAVAILABLE:
         message = tr("The core library is unavailable. Check that the package is complete and its ABI matches.");

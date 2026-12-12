@@ -48,6 +48,7 @@ type gateway struct {
 	sshCount         atomic.Int32
 	sshHandler       atomic.Value
 	authCount        atomic.Int32
+	rejectAuth       atomic.Bool
 	invalid          atomic.Bool
 	pauseIP          atomic.Bool
 	ipStarted        chan struct{}
@@ -151,6 +152,10 @@ func newGatewayWithNodeTLS(t *testing.T, nodeTLS *tls.Config) *gateway {
 			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.Code != "fixture-code" {
 				t.Errorf("invalid SMS response")
 				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			if g.rejectAuth.Load() {
+				fmt.Fprint(w, `{"code":42,"message":"private-refusal"}`)
 				return
 			}
 			count := g.authCount.Add(1)
