@@ -314,6 +314,13 @@ int main(int argc, char **argv) try
         check(completed==0 && !proxy.canReadLocalProxyResources(), "A stale snapshot cannot complete export");
         emit core.snapshotReady(Kind::Resources,"local",resources("192.0.2.11"),Status::Success);
         check(completed==1 && proxy.canReadLocalProxyResources() && proxy.model().isEmpty(), "Local grants never form a system capture model");
+        int failures=0;
+        proxy.readLocalProxyResources([&](const QJsonObject &snapshot){
+            check(snapshot.isEmpty(),"A failed read discards partial resources");
+            ++failures;
+        });
+        emit core.snapshotReady(Kind::Resources,"local",resources("192.0.2.11"),Status::Failed);
+        check(failures==1 && proxy.canReadLocalProxyResources(),"A failed export completes once and permits retry");
         proxy.readLocalProxyResources(read);
         proxy.clear();
         emit core.snapshotReady(Kind::Resources,"local",resources("192.0.2.12"),Status::Success);

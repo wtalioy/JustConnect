@@ -61,6 +61,8 @@ public:
     bool localProxyReady() const { return usesLocalProxy() && state()==ConnectionState::Running && currentPhase==ConnectionPhase::TransportReady; }
     int reconnectAttempt() const { return sessionState.reconnectAttempt(); }
     ProxyOptions proxyOptions() const { return currentOptions.proxy; }
+    QUuid currentAttempt() const { return attempt; }
+    ConnectionOptions localProxyExportOptions() const;
     KeepAliveOptions keepAliveOptions() const { return currentOptions.keepAlive; }
     // Detail of the platform failure that produced the primary error, for the error dialog.
     QString platformFailureDetail() const { return primaryFailure.detail; }

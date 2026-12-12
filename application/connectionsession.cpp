@@ -224,6 +224,17 @@ void ConnectionSession::submitResponse(const QJsonObject &response)
     coreEngine->respond(response);
 }
 
+ConnectionOptions ConnectionSession::localProxyExportOptions() const
+{
+    ConnectionOptions options;
+    if (localProxyReady()) {
+        options.routingMode=currentOptions.routingMode;
+        options.endpoint.server=currentOptions.endpoint.server;
+        options.endpoint.loginDomain=currentOptions.endpoint.loginDomain;
+    }
+    return options;
+}
+
 QUrl ConnectionSession::serverUrl() const
 {
     QUrl url;

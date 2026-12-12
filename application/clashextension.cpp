@@ -112,6 +112,7 @@ QString extensionFunction(const ConnectionOptions &options, const QString &conne
     if (endpoint.host() != "127.0.0.1" || endpoint.port() < 1 || !endpoint.userInfo().isEmpty() ||
         !endpoint.path().isEmpty() || endpoint.hasQuery() || endpoint.hasFragment()) return {};
     const auto rules = exportRules(options,resources);
+    if (rules.isEmpty()) return {};
     auto name = connectionName.simplified();
     name.replace(u',', u'，'); // Mihomo uses commas to separate rule fields.
     if (name.isEmpty()) name = QCoreApplication::translate("ClashExtension", "Campus");

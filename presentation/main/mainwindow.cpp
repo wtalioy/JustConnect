@@ -21,7 +21,6 @@
 #include <QHash>
 #include <QTemporaryDir>
 #include <QVBoxLayout>
-#include "presentation/widgets/connectionmenu.h"
 #include <QtAlgorithms>
 #include <algorithm>
 #include <memory>
@@ -400,8 +399,7 @@ void MainWindow::changeEvent(QEvent *event)
     QMainWindow::changeEvent(event);
     if (event->type()!=QEvent::LanguageChange || !viewsInitialized) return;
     ui->retranslateUi(this);
-    copyClashScriptAction->setText(tr("Copy Clash Extend Script"));
-    importClashScriptAction->setText(tr("Import into Clash Verge Rev"));
+    copyClashScriptAction->setText(tr("Copy Clash script"));
     addConnectionAction->setText(tr("Add connection…"));renameConnectionAction->setText(tr("Rename connection…"));deleteConnectionAction->setText(tr("Delete connection…"));
     trayConnectionMenu->setTitle(tr("Connections"));trayShowAction->setText(tr("Show window"));
     trayCloseAction->setText(tr("Exit %1").arg(QApplication::applicationName()));
@@ -548,7 +546,9 @@ void MainWindow::updateConnectionState(ConnectionState state)
     statusTitle = title;
     statusDetail = detail;
     const bool needsAttention=state==ConnectionState::Failed || state==ConnectionState::Interrupted || recoveryFailed;
-    ui->statusHintLabel->setText(localProxyReady ? tr("Copy proxy URLs from Details.") : needsAttention ? detail : QString());
+    if (!localProxyReady) { clashHint=nullptr; clashHintTimer.stop(); }
+    ui->statusHintLabel->setText(localProxyReady ? (clashHint ? tr(clashHint) : tr("Copy proxy URLs from Details."))
+                                                : needsAttention ? detail : QString());
     ui->statusHintLabel->setVisible(needsAttention || localProxyReady);
     ui->statusTitleLabel->setText(title);
     static const QIcon idleArtwork(":/resource/connection.svg");
@@ -661,7 +661,7 @@ void MainWindow::setupTrayIcon()
 void MainWindow::setupConnectionMenu()
 {
     // Cocoa uses separate menu surfaces. Share their actions instead of sharing submenus.
-    auto *popup = new ConnectionMenu(ui->profileMenuButton);
+    auto *popup = new QMenu(ui->profileMenuButton);
     ui->profileMenuButton->setMenu(popup);
     switchGroup = new QActionGroup(ui->profileMenu);
     traySwitchGroup = new QActionGroup(trayConnectionMenu);
@@ -675,60 +675,19 @@ void MainWindow::setupConnectionMenu()
     deleteConnectionAction = ui->profileMenu->addAction(tr("Delete connection…"));
     deleteConnectionAction->setObjectName("deleteConnectionAction");
     ui->profileMenu->addSeparator();
-    copyClashScriptAction = ui->profileMenu->addAction(tr("Copy Clash Extend Script"));
+    copyClashScriptAction = ui->profileMenu->addAction(tr("Copy Clash script"),this,[this]{ exportClashScript(true); });
     copyClashScriptAction->setObjectName("copyClashScriptAction");
-    importClashScriptAction = ui->profileMenu->addAction(tr("Import into Clash Verge Rev"));
+    importClashScriptAction = ui->profileMenu->addAction(QString(),this,[this]{ exportClashScript(false); });
     importClashScriptAction->setObjectName("importClashScriptAction");
-    for (auto *action : {copyClashScriptAction, importClashScriptAction})
-        action->setProperty("keepConnectionMenuOpen", true);
+    clashHintTimer.setSingleShot(true);
+    connect(&clashHintTimer,&QTimer::timeout,this,[this] {
+        clashHint=nullptr;
+        updateConnectionState(connectionSession->state());
+    });
     connect(popup,&QMenu::aboutToShow,this,&MainWindow::updateClashExport);
+    connect(ui->profileMenu,&QMenu::aboutToShow,this,&MainWindow::updateClashExport);
     connect(connectionSession,&ConnectionSession::stateChanged,this,&MainWindow::updateClashExport);
     connect(coordinator->networkPolicy(),&NetworkPolicySession::changed,this,&MainWindow::updateClashExport);
-    for (auto *action : {copyClashScriptAction, importClashScriptAction}) {
-        connect(action,&QAction::triggered,this,[this,popup,action] {
-            if (!action->isEnabled()) return;
-            const bool copy = action == copyClashScriptAction;
-            const auto path = copy ? QString{} : ClashExtension::vergeGlobalScriptPath();
-            if (!copy && path.isEmpty()) { updateClashExport(); return; }
-            coordinator->networkPolicy()->readLocalProxyResources([this,popup,copy,path](const QJsonObject &resources) {
-                if (resources.isEmpty() || connectionSession->state()!=ConnectionState::Running) return;
-                const auto options = SavedConnectionService::load(*settings);
-                const auto name = connectionName();
-                if (copy) {
-                    const auto script = ClashExtension::script(options,name,resources);
-                    if (script.isEmpty()) return;
-                    auto *clipboard = QApplication::clipboard();
-                    clipboard->setText(script);
-                    if (clipboard->text()!=script) return;
-                    popup->showCheckFor(copyClashScriptAction);
-                    QAccessibleAnnouncementEvent announcement(ui->profileMenuButton,
-                        QCoreApplication::translate("PresentationHelpers","Copied to clipboard"));
-                    QAccessible::updateAccessibility(&announcement);
-                    return;
-                }
-                clashImportRunning = true;
-                updateClashExport();
-                QtConcurrent::run([path,options,name,resources] {
-                    return ClashExtension::importScript(path,options,name,resources);
-                }).then(this,[this,popup](ClashExtension::ImportResult result) {
-                    clashImportRunning = false;
-                    updateClashExport();
-                    if (result==ClashExtension::ImportResult::Saved) {
-                        popup->showCheckFor(importClashScriptAction);
-                        QAccessibleAnnouncementEvent announcement(ui->profileMenuButton,
-                            tr("Script imported. Reactivate profiles in Clash Verge Rev to apply it."));
-                        QAccessible::updateAccessibility(&announcement);
-                        return;
-                    }
-                    popup->hide();
-                    PresentationHelpers::showMessage(this,tr("Could not import the Clash script"),
-                        result==ClashExtension::ImportResult::Conflict
-                            ? tr("The global script changed or its format could not be read. Reopen it in Clash Verge Rev before trying again.")
-                            : tr("Could not save the global script or its backup. You can copy the script and add it in Clash Verge Rev."),PromptDialog::Tone::Warning);
-                });
-            });
-        });
-    }
     ui->profileMenu->addSeparator();
     ui->profileMenu->addAction(ui->clearAuthenticationCacheAction);
     ui->profileMenu->addAction(ui->clearClientDataAction);
@@ -784,12 +743,76 @@ void MainWindow::refreshConnectionMenu()
 
 void MainWindow::updateClashExport()
 {
-    const auto ready = connectionSession->state()==ConnectionState::Running && connectionSession->usesLocalProxy()
-        && coordinator->networkPolicy()->canReadLocalProxyResources();
-    copyClashScriptAction->setEnabled(ready);
-    const auto installed = !ClashExtension::vergeGlobalScriptPath().isEmpty();
-    importClashScriptAction->setVisible(installed);
-    importClashScriptAction->setEnabled(ready && installed && !clashImportRunning);
+    const bool local=connectionSession->localProxyReady();
+    const bool ready=local && !clashImportRunning && coordinator->networkPolicy()->canReadLocalProxyResources();
+    for (auto *action:{copyClashScriptAction,importClashScriptAction}) {
+        action->setVisible(local);
+        action->setEnabled(ready);
+    }
+    if (local) importClashScriptAction->setText(ClashExtension::vergeGlobalScriptPath().isEmpty()
+        ? tr("Set up Clash Verge Rev…") : tr("Import into Clash Verge Rev"));
+}
+
+void MainWindow::showClashFeedback(const char *message)
+{
+    if (!connectionSession->localProxyReady()) return;
+    clashHint=message;
+    clashHintTimer.start(10000);
+    const auto text=tr(message);
+    ui->statusHintLabel->setText(text);
+    QAccessibleAnnouncementEvent announcement(ui->statusHintLabel,text);
+    QAccessible::updateAccessibility(&announcement);
+    if (!isVisible()) showNotification(tr("Clash script"),text);
+}
+
+void MainWindow::exportClashScript(bool copy)
+{
+    auto *policy=coordinator->networkPolicy();
+    if (clashImportRunning || !connectionSession->localProxyReady() || !policy->canReadLocalProxyResources()) return;
+    const auto path=copy ? QString{} : ClashExtension::vergeGlobalScriptPath();
+    if (!copy && path.isEmpty()) {
+        updateClashExport();
+        return PresentationHelpers::showMessage(this,tr("Set up Clash Verge Rev"),
+            tr("No global script was found. Open Clash Verge Rev and set up a profile, or choose Copy Clash script for manual setup."));
+    }
+    showClashFeedback(QT_TR_NOOP("Reading campus rules…"));
+    policy->readLocalProxyResources([this,copy,path](const QJsonObject &resources) {
+        if (!connectionSession->localProxyReady()) return;
+        if (resources.isEmpty())
+            return showClashFeedback(QT_TR_NOOP("Could not read campus rules. Try again from the connection menu."));
+        const auto options=connectionSession->localProxyExportOptions();
+        const auto name=connectionName();
+        if (copy) {
+            const auto script=ClashExtension::script(options,name,resources);
+            if (script.isEmpty()) return showClashFeedback(QT_TR_NOOP("No eligible campus rules to export."));
+            auto *clipboard=QApplication::clipboard();
+            clipboard->setText(script);
+            return showClashFeedback(clipboard->text()==script ? QT_TR_NOOP("Clash script copied.")
+                : QT_TR_NOOP("Could not copy the script. Check clipboard access and try again."));
+        }
+        clashImportRunning=true;
+        updateClashExport();
+        showClashFeedback(QT_TR_NOOP("Saving the Clash Verge Rev global script…"));
+        QtConcurrent::run([path,options,name,resources] {
+            return ClashExtension::importScript(path,options,name,resources);
+        }).then(this,[this,attempt=connectionSession->currentAttempt()](ClashExtension::ImportResult result) {
+            clashImportRunning=false;
+            updateClashExport();
+            if (attempt!=connectionSession->currentAttempt() || !connectionSession->localProxyReady()) return;
+            using Result=ClashExtension::ImportResult;
+            if (result==Result::Saved)
+                return showClashFeedback(QT_TR_NOOP("Script imported. Reactivate profiles in Clash Verge Rev to apply it."));
+            if (result==Result::Unavailable)
+                return showClashFeedback(QT_TR_NOOP("No eligible campus rules to export."));
+            clashHintTimer.stop();
+            clashHint=nullptr;
+            updateConnectionState(connectionSession->state());
+            PresentationHelpers::showMessage(this,tr("Could not import the Clash script"),
+                result==Result::Conflict
+                    ? tr("The global script changed or its format could not be read. Reopen it in Clash Verge Rev before trying again.")
+                    : tr("Could not save the global script or its backup. You can copy the script and add it in Clash Verge Rev."),PromptDialog::Tone::Warning);
+        });
+    });
 }
 
 bool MainWindow::switchConnection(const QString &connectionId)

@@ -10,6 +10,7 @@
 #include "presentation/dialogs/networkpolicywindow.h"
 #include "application/applicationlogger.h"
 #include "application/defaultsettings.h"
+#include "application/clashextension.h"
 #include "tests/credentialstorefixture.h"
 #include "tests/uiwait.h"
 #include "presentation/widgets/serversettingswidget.h"
@@ -187,8 +188,10 @@ static void localProxyDetails(MainWindow &window,bool enableHttp) {
     profile.proxy.socksBind="127.0.0.1:"+QString::number(socks.serverPort());
     if (enableHttp) profile.proxy.httpBind="127.0.0.1:"+QString::number(http.serverPort());
     socks.close();http.close();
+    QString generation;
+    QObject::connect(core,&CoreEngine::sessionStarted,&gateway,[&](const QString &value){generation=value;});
     check(session->start(profile,{}),"start a local session on loopback");
-    UiWait::until(__FILE__,__LINE__,[&]{return gateway.hasPendingConnections();});
+    UiWait::until(__FILE__,__LINE__,[&]{return gateway.hasPendingConnections() && !generation.isEmpty();});
     // Supply just the ready event while the isolated gateway holds the handshake.
     emit core->connectionEstablished();
     auto *tray=window.findChild<QSystemTrayIcon *>();
@@ -222,10 +225,49 @@ static void localProxyDetails(MainWindow &window,bool enableHttp) {
     }
     actions.last()->trigger();
     check(QApplication::clipboard()->text().contains("Routing mode: Local proxy only"),"the same menu copies diagnostics");
+    auto *hint=window.findChild<QLabel *>("statusHintLabel");
+    auto *script=window.findChild<QAction *>("copyClashScriptAction");
+    auto *install=window.findChild<QAction *>("importClashScriptAction");
+    check(script->isVisible() && script->isEnabled() && install->isVisible(),"a ready local proxy offers script export");
+    if (enableHttp) {
+        using Status=CoreEngine::RequestStatus;
+        auto resources=QJsonObject{{"listeners",QJsonObject{{"socks",profile.proxy.socksBind}}},
+            {"domain_resources",QJsonObject{}},{"ip_resources",QJsonArray{}}};
+        const auto complete=[&](Status status) {
+            emit core->snapshotReady(CoreEngine::Snapshot::Resources,generation,{{"resources",resources}},status);
+        };
+        const auto previous=QApplication::clipboard()->text();
+        script->trigger();
+        check(!script->isEnabled() && !install->isEnabled() && hint->text().contains("Reading campus rules"),
+            "resource reads share one busy state");
+        complete(Status::Failed);
+        check(script->isEnabled() && hint->text().contains("Could not read") && QApplication::clipboard()->text()==previous,
+            "failed resource reads keep the clipboard and offer retry");
+        script->trigger();complete(Status::Success);
+        check(hint->text().contains("No eligible") && QApplication::clipboard()->text()==previous,
+            "empty grants never replace a previous clipboard entry");
+        resources["domain_resources"]=QJsonObject{{"course.example.edu",QJsonArray{
+            QJsonObject{{"protocol","tcp"},{"port_min",443},{"port_max",443}}}}};
+        script->trigger();complete(Status::Success);
+        check(hint->text().contains("script copied") && QApplication::clipboard()->text().contains("course.example.edu")
+            && QApplication::clipboard()->text().contains(QString::number(socks.serverPort())),
+            "retry uses the running endpoint even when stored defaults have a different mode");
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+        const auto scriptPath=ClashExtension::vergeGlobalScriptPath();
+        check(!scriptPath.isEmpty() && install->text().contains("Import into"),"the test Verge profile is recognized");
+        install->trigger();complete(Status::Success);
+        UiWait::until(__FILE__,__LINE__,[&]{return install->isEnabled();});
+        QFile result(scriptPath);
+        check(result.open(QIODevice::ReadOnly) && result.readAll().contains("course.example.edu")
+            && hint->text().contains("Reactivate profiles"),"import writes the script and shows the required activation step");
+        if (!report.isEmpty()) check(window.grab().save(QDir(report).filePath("clash-imported.png")),"capture Clash feedback");
+#endif
+    }
     session->stop();
     UiWait::until(__FILE__,__LINE__,[&]{return !session->isActive();});
     check(!copy->menu() && copy->text()=="Copy diagnostics" && !help->isVisible() && !tray->toolTip().contains("Local proxy ready"),
         "disconnect removes both stale URLs and the ready state");
+    check(!script->isVisible() && !install->isVisible() && !hint->text().contains("Clash"),"disconnect clears the script actions and success hint");
     details->reject();
 }
 static void profileMenusKeepTheirActions(MainWindow &window,const QString &profile) {
@@ -1049,6 +1091,12 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
 }
 
 int main(int argc,char **argv) {
+    QTemporaryDir home;
+#if defined(Q_OS_LINUX)
+    if (argc==1) qputenv("HOME",home.path().toUtf8());
+#elif defined(Q_OS_WIN)
+    if (argc==1) qputenv("APPDATA",home.path().toUtf8());
+#endif
     QApplication app(argc,argv);
 #ifdef Q_OS_UNIX
     if (app.arguments().contains("--external-signal")) {
@@ -1066,6 +1114,22 @@ int main(int argc,char **argv) {
     QApplication::setApplicationName("JustConnect-window-test-"+QUuid::createUuid().toString(QUuid::Id128));
     QApplication::setApplicationDisplayName("JustConnect");
     QStandardPaths::setTestModeEnabled(true);
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+    if (argc==1) {
+#ifdef Q_OS_WIN
+        const auto root=qEnvironmentVariable("APPDATA");
+#else
+        const auto root=QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+#endif
+        check(home.isValid() && (root==home.path() || root.startsWith(home.path()+"/")),"Verge test data stays in an isolated directory");
+        QDir verge(QDir(root).filePath("io.github.clash-verge-rev.clash-verge-rev"));
+        check(verge.mkpath("profiles"),"create the test Verge directory");
+        for(const auto *name:{"profiles.yaml","profiles/Script.js"}) {
+            QFile file(verge.filePath(name));
+            check(file.open(QIODevice::WriteOnly|QIODevice::NewOnly),"create an isolated Verge profile");
+        }
+    }
+#endif
     const auto configRoot=QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
     QTemporaryDir folder;
     ApplicationLogger logger;ApplicationLogFile log(folder.filePath("app.log"));

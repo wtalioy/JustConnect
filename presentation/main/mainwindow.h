@@ -6,6 +6,7 @@
 #include <QCloseEvent>
 #include <QSettings>
 #include <QPointer>
+#include <QTimer>
 
 #include "application/connectionsession.h"
 #include "application/savedconnectionservice.h"
@@ -91,6 +92,8 @@ private:
 
     void refreshConnectionMenu();
     void updateClashExport();
+    void exportClashScript(bool copy);
+    void showClashFeedback(const char *message);
 
     bool switchConnection(const QString &connectionId);
 
@@ -113,6 +116,8 @@ private:
     QAction *copyClashScriptAction;
     QAction *importClashScriptAction;
     bool clashImportRunning = false;
+    const char *clashHint = nullptr;
+    QTimer clashHintTimer;
     QAction *renameConnectionAction;
     QAction *deleteConnectionAction;
     ConnectionSession *connectionSession = nullptr;

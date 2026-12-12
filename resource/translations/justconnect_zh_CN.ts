@@ -1867,10 +1867,6 @@ Complete the legacy credential migration first, or add a new connection.</source
         <translation>请等待保存完成，再切换连接。</translation>
     </message>
     <message>
-        <source>Copy Clash Extend Script</source>
-        <translation>复制 Clash 扩展脚本</translation>
-    </message>
-    <message>
         <source>Import into Clash Verge Rev</source>
         <translation>导入到 Clash Verge Rev</translation>
     </message>
@@ -1973,6 +1969,50 @@ Complete the legacy credential migration first, or add a new connection.</source
     <message>
         <source>See Details for the last sign-in step.</source>
         <translation>可在“详情”查看最后的登录进度。</translation>
+    </message>
+    <message>
+        <source>Clash script</source>
+        <translation>Clash 脚本</translation>
+    </message>
+    <message>
+        <source>Copy Clash script</source>
+        <translation>复制 Clash 脚本</translation>
+    </message>
+    <message>
+        <source>Set up Clash Verge Rev…</source>
+        <translation>设置 Clash Verge Rev…</translation>
+    </message>
+    <message>
+        <source>Set up Clash Verge Rev</source>
+        <translation>设置 Clash Verge Rev</translation>
+    </message>
+    <message>
+        <source>No global script was found. Open Clash Verge Rev and set up a profile, or choose Copy Clash script for manual setup.</source>
+        <translation>未找到全局脚本。请先打开 Clash Verge Rev 并添加配置，或使用“复制 Clash 脚本”手动配置。</translation>
+    </message>
+    <message>
+        <source>Reading campus rules…</source>
+        <translation>正在读取校园规则…</translation>
+    </message>
+    <message>
+        <source>Saving the Clash Verge Rev global script…</source>
+        <translation>正在保存 Clash Verge Rev 全局脚本…</translation>
+    </message>
+    <message>
+        <source>Clash script copied.</source>
+        <translation>已复制 Clash 脚本。</translation>
+    </message>
+    <message>
+        <source>Could not read campus rules. Try again from the connection menu.</source>
+        <translation>无法读取校园规则，请在连接菜单中重试。</translation>
+    </message>
+    <message>
+        <source>No eligible campus rules to export.</source>
+        <translation>没有可导出的校园规则。</translation>
+    </message>
+    <message>
+        <source>Could not copy the script. Check clipboard access and try again.</source>
+        <translation>无法复制脚本，请检查剪贴板权限后重试。</translation>
     </message>
 </context>
 <context>

@@ -45,7 +45,8 @@ NetworkPolicySession::NetworkPolicySession(CoreEngine *engine, DnsReader reader,
             if (localProxy) {
                 auto complete = std::exchange(localProxySnapshot, {});
                 emit changed();
-                if (complete && id == generation && status == Status::Success) complete(data["resources"].toObject());
+                if (complete && id == generation)
+                    complete(status==Status::Success ? data["resources"].toObject() : QJsonObject{});
                 return;
             }
             auto &resultStatus = isNetwork ? networkStatus : resourceStatus;
