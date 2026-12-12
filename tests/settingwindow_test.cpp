@@ -146,8 +146,9 @@ static void exerciseSettings(QApplication &app,const QTemporaryDir &directory) {
       initial->resize(760,480);app.processEvents();
       const int wideViewport=scroll->viewport()->height();
       for (auto *button : footer->buttons())
-          check(std::abs(button->mapTo(initial,button->rect().center()).y()-resetCenter())<=1,
-              "save and cancel align with the file actions across native button margins");
+          check(button->height()==reset->height()
+              && std::abs(button->mapTo(initial,button->rect().center()).y()-resetCenter())<=1,
+              "save and cancel match the height and alignment of file actions across native button margins");
       check(std::abs(resetCenter()-footer->geometry().center().y())<=1
           && reset->mapTo(initial,reset->rect().topRight()).x()+12<footer->x(),
           "a wide footer keeps file operations and the separated save group on one row");
