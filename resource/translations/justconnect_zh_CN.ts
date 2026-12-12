@@ -3349,8 +3349,12 @@ Some system settings may have changed. Check them before retrying.</source>
 <context>
     <name>SignInBrowser</name>
     <message>
-        <source>The sign-in page cannot be embedded in this desktop session and opened in a separate window instead. Complete the sign-in there.</source>
-        <translation>登录页面无法内嵌于当前桌面会话，已在独立窗口中打开；请在该窗口中完成登录。</translation>
+        <source>Use the separate window to sign in. Closing it cancels sign-in.</source>
+        <translation>请在独立窗口中完成登录。关闭该窗口将取消登录。</translation>
+    </message>
+    <message>
+        <source>Show sign-in window</source>
+        <translation>显示登录窗口</translation>
     </message>
 </context>
 <context>

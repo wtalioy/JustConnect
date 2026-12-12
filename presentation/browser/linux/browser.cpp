@@ -2,7 +2,7 @@
 #include "presentation/browser/signinbrowser.h"
 
 #include <QGuiApplication>
-#include <QCoreApplication>
+#include <QDialog>
 #include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -10,12 +10,14 @@
 #include <QLabel>
 #include <QLoggingCategory>
 #include <QPointer>
+#include <QPushButton>
 #include <QRegularExpression>
 #include <QResizeEvent>
 #include <QScopeGuard>
 #include <QSslCertificate>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QVBoxLayout>
 #include <QtEndian>
 #include <cstring>
 #include <functional>
@@ -98,7 +100,13 @@ struct SignInBrowser::Native {
     WebKitUserContentFilterStore *filterStore = nullptr;
     GtkWindow *anchor = nullptr; // Unmapped toplevel anchoring the view for X11 realization.
     GtkWindow *window = nullptr; // Separate-window fallback when embedding is unavailable.
-    QLabel *hint = nullptr; // Fills the dialog when the page shows in a separate window.
+    QLabel *hint = nullptr;
+    QPushButton *showWindow = nullptr;
+    void translateHint()
+    {
+        hint->setText(SignInBrowser::tr("Use the separate window to sign in. Closing it cancels sign-in."));
+        showWindow->setText(SignInBrowser::tr("Show sign-in window"));
+    }
     QTemporaryDir rulesDirectory;
     QUrl current, pending, topLoad;
     QString html;
@@ -662,7 +670,6 @@ void SignInBrowser::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
     if (!native->view) return;
-    if (native->hint) native->hint->setGeometry(rect());
 #if defined(GDK_WINDOWING_X11)
     if (native->embedded) {
         // Keep the GTK allocation in step so WebKit lays out at the new size;
@@ -677,7 +684,6 @@ void SignInBrowser::resizeEvent(QResizeEvent *event)
         return;
     }
 #endif
-    if (native->window) gtk_window_resize(native->window, width(), height());
 }
 
 void SignInBrowser::showEvent(QShowEvent *event)
@@ -704,6 +710,15 @@ void SignInBrowser::showEvent(QShowEvent *event)
         native->window = GTK_WINDOW(gtk_window_new(GTK_WINDOW_TOPLEVEL));
         gtk_window_set_title(native->window, "JustConnect");
         gtk_window_set_default_size(native->window, 900, 600);
+        // Let the Qt dialog cancel the challenge and own teardown of both windows.
+        g_signal_connect(native->window, "delete-event",
+            G_CALLBACK(+[](GtkWidget *, GdkEvent *, gpointer data) -> gboolean {
+                auto *browser = static_cast<SignInBrowser *>(data);
+                QTimer::singleShot(0, browser, [browser] {
+                    if (browser->isVisible()) browser->window()->close();
+                });
+                return TRUE;
+            }), this);
         if (native->anchor) {
             // The view is still GTK-childed by the anchor; move it out first,
             // since destroying the anchor would destroy the view with it.
@@ -716,17 +731,21 @@ void SignInBrowser::showEvent(QShowEvent *event)
         } else {
             gtk_container_add(GTK_CONTAINER(native->window), GTK_WIDGET(native->view));
         }
-    }
-    if (!native->hint) {
+        auto *layout = new QVBoxLayout(this);
+        layout->addStretch();
         native->hint = new QLabel(this);
         native->hint->setWordWrap(true);
         native->hint->setAlignment(Qt::AlignCenter);
-        native->hint->setText(QCoreApplication::translate("SignInBrowser",
-            "The sign-in page cannot be embedded in this desktop session and opened in a separate window instead. Complete the sign-in there."));
+        layout->addWidget(native->hint);
+        native->showWindow = new QPushButton(this);
+        native->showWindow->setAutoDefault(false);
+        native->showWindow->setDefault(true);
+        connect(native->showWindow, &QPushButton::clicked, this, [this] { gtk_window_present(native->window); });
+        layout->addWidget(native->showWindow, 0, Qt::AlignHCenter);
+        layout->addStretch();
+        native->translateHint();
+        if (auto *dialog = qobject_cast<QDialog *>(window())) dialog->resize(580, 240);
     }
-    native->hint->setGeometry(rect());
-    native->hint->show();
-    native->hint->raise();
     gtk_widget_show_all(GTK_WIDGET(native->window));
 }
 
@@ -773,6 +792,7 @@ void SignInBrowser::focusInEvent(QFocusEvent *event)
 // keeps Tab/Backtab for the page's own focus navigation instead of Qt's.
 bool SignInBrowser::event(QEvent *event)
 {
+    if (event->type() == QEvent::LanguageChange && native->hint) native->translateHint();
 #if defined(GDK_WINDOWING_X11)
     // X11/X.h defines KeyPress/KeyRelease as numeric event-type macros that
     // clobber the Qt enum names; lift them for this scope and restore.

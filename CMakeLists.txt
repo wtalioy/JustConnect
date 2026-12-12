@@ -331,6 +331,9 @@ if(BUILD_TESTING)
         target_link_libraries(signinbrowser_frames_test PRIVATE justconnect_signin_browser)
         add_test(NAME signinbrowser_frames_test COMMAND signinbrowser_frames_test)
         set_tests_properties(signinbrowser_frames_test PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=xcb")
+        # Force the separate GTK window path even on the Xvfb runner.
+        add_test(NAME signinbrowser_window_test COMMAND signinbrowser_frames_test --separate-window)
+        set_tests_properties(signinbrowser_window_test PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;GDK_BACKEND=x11;G_DEBUG=fatal-criticals")
     endif()
 
     add_executable(applicationlogger_test

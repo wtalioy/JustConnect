@@ -8,6 +8,7 @@
 #include <QIcon>
 #include <QShortcut>
 #include <QLineEdit>
+#include <QPushButton>
 #include <QToolButton>
 #include "presentation/browser/signinbrowser.h"
 #include <QUrl>
@@ -27,6 +28,7 @@ SsoLoginWebView::SsoLoginWebView(QWidget *parent,const QUrl &callback,const TlsO
     , tls(policy)
 {
     ui->setupUi(this);
+    ui->dialogButtonBox->button(QDialogButtonBox::Cancel)->setAutoDefault(false);
     ui->backButton->setIcon(QIcon(":/resource/arrow-left.svg"));
     ui->forwardButton->setIcon(QIcon(":/resource/arrow-right.svg"));
     ui->reloadButton->setIcon(QIcon(":/resource/refresh.svg"));

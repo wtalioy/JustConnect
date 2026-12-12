@@ -717,7 +717,8 @@ static void authenticationLanguageChangesPreserveData(MainWindow &window) {
         && !concealed.isNull() && !revealed.isNull() && revealed!=concealed,
         "the trailing eye toggles the rendered glyph and visibility without changing the password");
     visibility->trigger();check(passwordField->echoMode()==QLineEdit::Password,"the trailing eye conceals the password again");
-    passwordField->setFocus();waitForUi([&]{return QApplication::focusWidget()==passwordField;});
+    passwordField->setFocus();
+    waitForUi([&]{return QApplication::activeWindow()==login && QApplication::focusWidget()==passwordField;});
     const auto toggleFromKeyboard=[&] {
         QKeyEvent key(QEvent::KeyPress,Qt::Key_H,Qt::ControlModifier|Qt::ShiftModifier);
         QApplication::sendEvent(passwordField,&key);
@@ -781,7 +782,10 @@ static void authenticationLanguageChangesPreserveData(MainWindow &window) {
     auto *view=browser->findChild<SignInBrowser *>();int loads=0;bool loaded=false;
     QObject::connect(view,&SignInBrowser::loadStarted,view,[&]{++loads;});
     QObject::connect(view,&SignInBrowser::loadFinished,view,[&](bool okay){check(okay,"load local browser translation fixture");loaded=true;});
-    browser->setInitialUrl(QUrl(origin+"/page"));waitForUi([&]{return loaded;},UiWait::BrowserStartupTimeoutMs);language("zh_CN");language("en");
+    browser->setInitialUrl(QUrl(origin+"/page"));waitForUi([&]{return loaded;},UiWait::BrowserStartupTimeoutMs);
+    language("zh_CN");
+    screenshot(browser,"server-sign-in-zh.png");
+    language("en");
     bool read=false;QString text;view->runJavaScript("document.querySelector('#typed').value",[&](const QVariant &value){text=value.toString();read=true;});waitForUi([&]{return read;});
     check(text=="typed-value" && loads==1 && browser->windowTitle()=="Server sign-in","language switching preserves the preset page without reloading it");
     screenshot(browser,"server-sign-in.png");
