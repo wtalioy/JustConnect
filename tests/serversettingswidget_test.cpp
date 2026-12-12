@@ -139,13 +139,16 @@ int main(int argc,char **argv) {
         "  originalValue: addJustConnect, rules: ['MATCH,DIRECT']}); // no final newline";
     writeScript(original);
     using ImportResult = ClashExtension::ImportResult;
+    const auto initialExport=ClashExtension::prepare(local,"Fudan",snapshot);
+    check(!ClashExtension::hasIntegration(globalScript) && ClashExtension::removeScript(globalScript)==ImportResult::Conflict
+        && read(globalScript)==original,"an unmanaged user script cannot be removed");
     check(ClashExtension::importScript(globalScript,ClashExtension::prepare({},"Fudan",snapshot))==ImportResult::Unavailable && read(globalScript)==original,
         "import does not change the file with no local-proxy session");
-    check(ClashExtension::importScript(globalScript,ClashExtension::prepare(local,"Fudan",snapshot))==ImportResult::Saved,"import the current campus rules");
+    check(ClashExtension::importScript(globalScript,initialExport)==ImportResult::Saved,"import the current campus rules");
     const auto firstImport = read(globalScript);
-    check(firstImport.startsWith(original.first(3)) && firstImport.contains(original.sliced(3))
+    check(ClashExtension::hasIntegration(globalScript) && firstImport.startsWith(original.first(3)) && firstImport.contains(original.sliced(3))
         && read(globalScript+".justconnect.bak")==original,"preserve the existing script bytes and original backup");
-    check(ClashExtension::importScript(globalScript,ClashExtension::prepare(local,"Fudan",snapshot))==ImportResult::Saved && read(globalScript)==firstImport,
+    check(ClashExtension::importScript(globalScript,initialExport)==ImportResult::Saved && read(globalScript)==firstImport,
         "importing the same connection twice leaves identical script bytes");
     auto changedSnapshot = snapshot;
     changedSnapshot["listeners"] = QJsonObject{{"socks", "127.0.0.1:32084"}};
@@ -223,9 +226,44 @@ assert.deepEqual(existingScript({}).rules.slice(-2), ["DOMAIN,keep.example,DIREC
     }
     const auto editedOutside = updatedImport + "\n// new user content outside the managed script\n";
     writeScript(editedOutside);
-    check(ClashExtension::importScript(globalScript,ClashExtension::prepare(local,"Fudan",snapshot))==ImportResult::Conflict
+    check(ClashExtension::importScript(globalScript,initialExport)==ImportResult::Conflict
         && read(globalScript)==editedOutside && read(globalScript+".justconnect.bak")==original,
         "refuse a changed managed layout without deleting external edits");
+    auto editedGenerated=updatedImport;
+    editedGenerated.replace("const baseName = node.name;", "const baseName = 'user-edited';");
+    writeScript(editedGenerated);
+    check(ClashExtension::importScript(globalScript,initialExport)==ImportResult::Conflict
+        && ClashExtension::removeScript(globalScript)==ImportResult::Conflict && read(globalScript)==editedGenerated,
+        "both update and removal preserve external edits inside generated code");
+
+    auto legacy=firstImport;
+    const auto checksum=legacy.indexOf("// JustConnect generated SHA-256 ");
+    check(checksum>=0,"managed sections have an integrity check");
+    legacy.remove(checksum,legacy.indexOf('\n',checksum)+1-checksum);
+    auto editedLegacy=legacy;
+    editedLegacy.replace("const originalRules", "let originalRules");
+    writeScript(editedLegacy);
+    check(ClashExtension::removeScript(globalScript)==ImportResult::Conflict && read(globalScript)==editedLegacy,
+        "legacy script edits are never stripped by marker position alone");
+    writeScript(legacy);
+    check(ClashExtension::importScript(globalScript,initialExport)==ImportResult::Saved
+        && read(globalScript)==firstImport && read(globalScript+".justconnect.legacy.bak")==legacy,
+        "v0.1.0 scripts migrate only after reproducing the generated section and keeping the old bytes");
+
+    auto custom=original;
+    custom.replace("['MATCH,DIRECT']","['DOMAIN,custom.campus.test,DIRECT', 'MATCH,DIRECT']");
+    auto editedOriginal=updatedImport;
+    editedOriginal.replace(original.sliced(3),custom.sliced(3));
+    writeScript(editedOriginal);
+    check(ClashExtension::importScript(globalScript,initialExport)==ImportResult::Saved
+        && read(globalScript).contains(custom.sliced(3)) && read(globalScript+".justconnect.bak")==original,
+        "refresh retains in-place user rule edits and never replaces the original backup");
+    check(ClashExtension::removeScript(globalScript)==ImportResult::Saved && read(globalScript)==custom
+        && !ClashExtension::hasIntegration(globalScript) && read(globalScript+".justconnect.bak")==original,
+        "removal restores the edited user script including BOM, line endings and no final newline");
+    check(ClashExtension::importScript(globalScript,initialExport)==ImportResult::Saved
+        && read(globalScript+".justconnect.bak")==original && ClashExtension::removeScript(globalScript)==ImportResult::Saved
+        && read(globalScript)==custom,"import after removal preserves both the first backup and the later custom script");
     mode->setCurrentIndex(0);
     check(rules->isVisibleTo(&editor) && !dnsHelp->text().contains("Clash"),
         "automatic routing keeps domain DNS editable without Clash guidance");

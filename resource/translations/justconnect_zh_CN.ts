@@ -1903,24 +1903,8 @@ Complete the legacy credential migration first, or add a new connection.</source
         <translation>请等待保存完成，再切换连接。</translation>
     </message>
     <message>
-        <source>Import into Clash Verge Rev</source>
-        <translation>导入到 Clash Verge Rev</translation>
-    </message>
-    <message>
         <source>Script imported. Reactivate profiles in Clash Verge Rev to apply it.</source>
         <translation>脚本已导入。请在 Clash Verge Rev 中重新激活订阅以应用。</translation>
-    </message>
-    <message>
-        <source>Could not import the Clash script</source>
-        <translation>无法导入 Clash 脚本</translation>
-    </message>
-    <message>
-        <source>The global script changed or its format could not be read. Reopen it in Clash Verge Rev before trying again.</source>
-        <translation>全局脚本已改动，或无法读取其格式。请在 Clash Verge Rev 中检查后重试。</translation>
-    </message>
-    <message>
-        <source>Could not save the global script or its backup. You can copy the script and add it in Clash Verge Rev.</source>
-        <translation>无法保存全局脚本或备份。你可以复制脚本并在 Clash Verge Rev 中添加。</translation>
     </message>
     <message>
         <source>Clear</source>
@@ -2061,6 +2045,66 @@ Complete the legacy credential migration first, or add a new connection.</source
     <message>
         <source>Script imported. Reactivate profiles in Clash Verge Rev. See Details for skipped destinations.</source>
         <translation>已导入脚本，请在 Clash Verge Rev 中重新激活配置。跳过的目标可在详情中查看。</translation>
+    </message>
+    <message>
+        <source>Import into Clash Verge Rev…</source>
+        <translation>导入到 Clash Verge Rev…</translation>
+    </message>
+    <message>
+        <source>Remove JustConnect rules…</source>
+        <translation>移除 JustConnect 规则…</translation>
+    </message>
+    <message>
+        <source>Update all Clash Verge Rev profiles?</source>
+        <translation>更新所有 Clash Verge Rev 配置？</translation>
+    </message>
+    <message>
+        <source>The global script will use campus rules from %1 (%2 total). They replace previous JustConnect rules and take priority over existing rules. Your own script is kept and runs first.</source>
+        <translation>全局脚本将使用「%1」的 %2 条校园规则，替换原有的 JustConnect 规则，并优先于其他规则匹配。你的脚本会保留并先执行。</translation>
+    </message>
+    <message>
+        <source>
+
+%1 skipped. See Details for the reasons.</source>
+        <translation>
+
+已跳过 %1 个目标，可在详情中查看原因。</translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <translation>导入</translation>
+    </message>
+    <message>
+        <source>Remove JustConnect rules?</source>
+        <translation>移除 JustConnect 规则？</translation>
+    </message>
+    <message>
+        <source>This removes the JustConnect proxy and rules from the global script for all Clash Verge Rev profiles. Your own script and backups are kept.</source>
+        <translation>将从所有 Clash Verge Rev 配置共用的全局脚本中移除 JustConnect 代理和规则。你的脚本和备份会保留。</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>移除</translation>
+    </message>
+    <message>
+        <source>JustConnect rules removed</source>
+        <translation>已移除 JustConnect 规则</translation>
+    </message>
+    <message>
+        <source>Reactivate profiles in Clash Verge Rev to apply the change.</source>
+        <translation>请在 Clash Verge Rev 中重新激活配置以应用更改。</translation>
+    </message>
+    <message>
+        <source>Could not update the Clash script</source>
+        <translation>无法更新 Clash 脚本</translation>
+    </message>
+    <message>
+        <source>The script changed or the JustConnect section could not be verified. Your file was left untouched. Review it in Clash Verge Rev.</source>
+        <translation>脚本已更改，或无法确认 JustConnect 生成的部分是否完整。原文件未改动，请在 Clash Verge Rev 中检查。</translation>
+    </message>
+    <message>
+        <source>Could not save the global script or its backup. Check that the file exists and is writable.</source>
+        <translation>无法保存全局脚本或备份。请检查文件是否存在且可写。</translation>
     </message>
 </context>
 <context>

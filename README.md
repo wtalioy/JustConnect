@@ -79,7 +79,9 @@ Select **Local proxy only**, then click **Connect** and sign in. Point your prox
 
 Send campus hostnames through the proxy so JustConnect can resolve them with campus DNS. If Firefox connects directly to JustConnect over SOCKS5, enable **Proxy DNS when using SOCKS v5**.
 
-**Using Clash Verge Rev?** Once connected, choose **Import into Clash Verge Rev** from the connection menu, then use **Reactivate Profiles** in Clash Verge Rev. The import adds the campus rules after your existing global script runs and keeps the original file as `Script.js.justconnect.bak`.
+**Using Clash Verge Rev?** Once connected, choose **Import into Clash Verge Rev** from the connection menu. Review the rule count before confirming. This updates all profiles. Your global script runs first, then JustConnect places its rules ahead of your existing rules. The first import keeps the original file as `Script.js.justconnect.bak`.
+
+To undo the import, choose **Remove JustConnect rules** from the connection menu, even after disconnecting. This keeps edits to your own script. If the generated section has changed, JustConnect stops without overwriting it. After either action, use **Reactivate Profiles** in Clash Verge Rev.
 
 **Copying the script manually?** Choose **Copy Clash script**, then open the extend script in your proxy app. For example, use [Extend Script](https://www.clashverge.dev/guide/script.html) in Clash Verge Rev.
 

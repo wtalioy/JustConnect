@@ -36,7 +36,6 @@
 #include "application/networkpolicysession.h"
 #include "application/applicationconstants.h"
 #include "application/defaultsettings.h"
-#include "application/clashextension.h"
 #include "application/commandlineoptions.h"
 #include "application/settingsmigrator.h"
 #include "infrastructure/update/updatechecker.h"
@@ -400,6 +399,7 @@ void MainWindow::changeEvent(QEvent *event)
     if (event->type()!=QEvent::LanguageChange || !viewsInitialized) return;
     ui->retranslateUi(this);
     copyClashScriptAction->setText(tr("Copy Clash script"));
+    removeClashScriptAction->setText(tr("Remove JustConnect rules…"));
     addConnectionAction->setText(tr("Add connection…"));renameConnectionAction->setText(tr("Rename connection…"));deleteConnectionAction->setText(tr("Delete connection…"));
     trayConnectionMenu->setTitle(tr("Connections"));trayShowAction->setText(tr("Show window"));
     trayCloseAction->setText(tr("Exit %1").arg(QApplication::applicationName()));
@@ -679,13 +679,20 @@ void MainWindow::setupConnectionMenu()
     copyClashScriptAction->setObjectName("copyClashScriptAction");
     importClashScriptAction = ui->profileMenu->addAction(QString(),this,[this]{ exportClashScript(false); });
     importClashScriptAction->setObjectName("importClashScriptAction");
+    removeClashScriptAction=ui->profileMenu->addAction(tr("Remove JustConnect rules…"),this,[this] {
+        changeClashScript(ClashExtension::vergeGlobalScriptPath(),std::nullopt);
+    });
+    removeClashScriptAction->setObjectName("removeClashScriptAction");
+    removeClashScriptAction->setVisible(false);
     clashHintTimer.setSingleShot(true);
     connect(&clashHintTimer,&QTimer::timeout,this,[this] {
         clashHint=nullptr;
         updateConnectionState(connectionSession->state());
     });
-    connect(popup,&QMenu::aboutToShow,this,&MainWindow::updateClashExport);
-    connect(ui->profileMenu,&QMenu::aboutToShow,this,&MainWindow::updateClashExport);
+    for (auto *menu:{popup,ui->profileMenu}) connect(menu,&QMenu::aboutToShow,this,[this] {
+        removeClashScriptAction->setVisible(ClashExtension::hasIntegration(ClashExtension::vergeGlobalScriptPath()));
+        updateClashExport();
+    });
     connect(connectionSession,&ConnectionSession::stateChanged,this,&MainWindow::updateClashExport);
     connect(coordinator->networkPolicy(),&NetworkPolicySession::changed,this,&MainWindow::updateClashExport);
     ui->profileMenu->addSeparator();
@@ -749,8 +756,9 @@ void MainWindow::updateClashExport()
         action->setVisible(local);
         action->setEnabled(ready);
     }
+    removeClashScriptAction->setEnabled(!clashImportRunning && (!local || ready));
     if (local) importClashScriptAction->setText(ClashExtension::vergeGlobalScriptPath().isEmpty()
-        ? tr("Set up Clash Verge Rev…") : tr("Import into Clash Verge Rev"));
+        ? tr("Set up Clash Verge Rev…") : tr("Import into Clash Verge Rev…"));
 }
 
 void MainWindow::showClashFeedback(const char *message)
@@ -794,29 +802,57 @@ void MainWindow::exportClashScript(bool copy)
             return showClashFeedback(prepared.skipped ? QT_TR_NOOP("Clash script copied. See Details for skipped destinations.")
                 : QT_TR_NOOP("Clash script copied."));
         }
-        clashImportRunning=true;
+        changeClashScript(path,prepared);
+    });
+}
+
+void MainWindow::changeClashScript(const QString &path, const std::optional<ClashExtension::Export> &prepared)
+{
+    if (clashImportRunning) return;
+    const auto attempt=connectionSession->currentAttempt();
+    clashImportRunning=true;
+    updateClashExport();
+    clashHintTimer.stop();
+    clashHint=nullptr;
+    updateConnectionState(connectionSession->state());
+    const bool accepted=prepared
+        ? PresentationHelpers::actionPrompt(this,tr("Update all Clash Verge Rev profiles?"),
+            tr("The global script will use campus rules from %1 (%2 total). They replace previous JustConnect rules and take priority over existing rules. Your own script is kept and runs first.")
+                .arg(connectionName(),QString::number(prepared->ruleCount))
+                + (prepared->skipped ? tr("\n\n%1 skipped. See Details for the reasons.").arg(prepared->skipped) : QString()),
+            tr("Import"))
+        : PresentationHelpers::actionPrompt(this,tr("Remove JustConnect rules?"),
+            tr("This removes the JustConnect proxy and rules from the global script for all Clash Verge Rev profiles. Your own script and backups are kept."),tr("Remove"));
+    if (!accepted || (prepared && (attempt!=connectionSession->currentAttempt() || !connectionSession->localProxyReady()))) {
+        clashImportRunning=false;
         updateClashExport();
-        showClashFeedback(QT_TR_NOOP("Saving the Clash Verge Rev global script…"));
-        QtConcurrent::run([path,prepared] {
-            return ClashExtension::importScript(path,prepared);
-        }).then(this,[this,attempt=connectionSession->currentAttempt(),skipped=prepared.skipped](ClashExtension::ImportResult result) {
-            clashImportRunning=false;
-            updateClashExport();
-            if (attempt!=connectionSession->currentAttempt() || !connectionSession->localProxyReady()) return;
-            using Result=ClashExtension::ImportResult;
-            if (result==Result::Saved)
-                return showClashFeedback(skipped ? QT_TR_NOOP("Script imported. Reactivate profiles in Clash Verge Rev. See Details for skipped destinations.")
-                    : QT_TR_NOOP("Script imported. Reactivate profiles in Clash Verge Rev to apply it."));
-            if (result==Result::Unavailable)
-                return showClashFeedback(QT_TR_NOOP("No eligible campus rules to export."));
-            clashHintTimer.stop();
-            clashHint=nullptr;
-            updateConnectionState(connectionSession->state());
-            PresentationHelpers::showMessage(this,tr("Could not import the Clash script"),
-                result==Result::Conflict
-                    ? tr("The global script changed or its format could not be read. Reopen it in Clash Verge Rev before trying again.")
-                    : tr("Could not save the global script or its backup. You can copy the script and add it in Clash Verge Rev."),PromptDialog::Tone::Warning);
-        });
+        return;
+    }
+    if (prepared) showClashFeedback(QT_TR_NOOP("Saving the Clash Verge Rev global script…"));
+    QtConcurrent::run([path,prepared] {
+        return prepared ? ClashExtension::importScript(path,*prepared) : ClashExtension::removeScript(path);
+    }).then(this,[this,attempt,remove=!prepared,skipped=prepared && prepared->skipped](ClashExtension::ImportResult result) {
+        clashImportRunning=false;
+        removeClashScriptAction->setVisible(ClashExtension::hasIntegration(ClashExtension::vergeGlobalScriptPath()));
+        updateClashExport();
+        if (!remove && (attempt!=connectionSession->currentAttempt() || !connectionSession->localProxyReady())) return;
+        using Result=ClashExtension::ImportResult;
+        if (result==Result::Saved) {
+            if (remove) {
+                details->setClashDestinations({});
+                return PresentationHelpers::showMessage(this,tr("JustConnect rules removed"),
+                    tr("Reactivate profiles in Clash Verge Rev to apply the change."));
+            }
+            return showClashFeedback(skipped ? QT_TR_NOOP("Script imported. Reactivate profiles in Clash Verge Rev. See Details for skipped destinations.")
+                : QT_TR_NOOP("Script imported. Reactivate profiles in Clash Verge Rev to apply it."));
+        }
+        clashHintTimer.stop();
+        clashHint=nullptr;
+        updateConnectionState(connectionSession->state());
+        PresentationHelpers::showMessage(this,tr("Could not update the Clash script"),
+            result==Result::Conflict
+                ? tr("The script changed or the JustConnect section could not be verified. Your file was left untouched. Review it in Clash Verge Rev.")
+                : tr("Could not save the global script or its backup. Check that the file exists and is writable."),PromptDialog::Tone::Warning);
     });
 }
 

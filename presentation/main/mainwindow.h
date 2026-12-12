@@ -8,6 +8,8 @@
 #include <QPointer>
 #include <QTimer>
 
+#include <optional>
+#include "application/clashextension.h"
 #include "application/connectionsession.h"
 #include "application/savedconnectionservice.h"
 #include "application/systemproxysession.h"
@@ -93,6 +95,7 @@ private:
     void refreshConnectionMenu();
     void updateClashExport();
     void exportClashScript(bool copy);
+    void changeClashScript(const QString &path, const std::optional<ClashExtension::Export> &prepared);
     void showClashFeedback(const char *message);
 
     bool switchConnection(const QString &connectionId);
@@ -115,6 +118,7 @@ private:
     QAction *addConnectionAction;
     QAction *copyClashScriptAction;
     QAction *importClashScriptAction;
+    QAction *removeClashScriptAction;
     bool clashImportRunning = false;
     const char *clashHint = nullptr;
     QTimer clashHintTimer;

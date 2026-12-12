@@ -272,8 +272,20 @@ static void localProxyDetails(MainWindow &window,bool enableHttp) {
 #if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
         const auto scriptPath=ClashExtension::vergeGlobalScriptPath();
         check(!scriptPath.isEmpty() && install->text().contains("Import into"),"the test Verge profile is recognized");
-        install->trigger();complete(Status::Success);
-        UiWait::until(__FILE__,__LINE__,[&]{return install->isEnabled();});
+        for (const bool accept:{false,true}) {
+            QTimer::singleShot(0,&window,[&] {
+                auto *prompt=qobject_cast<PromptDialog *>(QApplication::activeModalWidget());
+                check(prompt && prompt->text().contains("1 total") && prompt->text().contains("1 skipped")
+                    && prompt->text().contains("take priority") && prompt->dismissButton()->isDefault(),
+                    "review the global rule order and skipped count before confirming");
+                if (accept && !report.isEmpty()) check(prompt->grab().save(QDir(report).filePath("clash-preview.png")),"capture import preview");
+                (accept ? prompt->primaryButton() : prompt->dismissButton())->click();
+            });
+            install->trigger();complete(Status::Success);
+            UiWait::until(__FILE__,__LINE__,[&]{return install->isEnabled();});
+            if (!accept) check(QFileInfo(scriptPath).size()==0 && !QFileInfo::exists(scriptPath+".justconnect.bak"),
+                "cancelling import leaves the user file untouched and creates no backup");
+        }
         QFile result(scriptPath);
         check(result.open(QIODevice::ReadOnly) && result.readAll().contains("course.example.edu")
             && hint->text().contains("Reactivate profiles"),"import writes the script and shows the required activation step");
@@ -286,6 +298,32 @@ static void localProxyDetails(MainWindow &window,bool enableHttp) {
     check(!copy->menu() && copy->text()=="Copy diagnostics" && !help->isVisible() && !tray->toolTip().contains("Local proxy ready"),
         "disconnect removes both stale URLs and the ready state");
     check(!script->isVisible() && !install->isVisible() && !hint->text().contains("Clash"),"disconnect clears the script actions and success hint");
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+    if (enableHttp) {
+        auto *remove=window.findChild<QAction *>("removeClashScriptAction");
+        const auto path=ClashExtension::vergeGlobalScriptPath();
+        check(remove->isVisible() && remove->isEnabled(),"removal remains available after disconnect");
+        bool removed=false;
+        QTimer acknowledge;
+        QObject::connect(&acknowledge,&QTimer::timeout,[&] {
+            auto *dialog=qobject_cast<PromptDialog *>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            if (dialog->dismissButton()) {
+                check(dialog->text().contains("all Clash Verge Rev profiles") && dialog->dismissButton()->isDefault(),
+                    "removal is explicit about the global scope");
+            } else {
+                check(dialog->text().contains("Reactivate profiles"),"removal explains how to activate the restored script");
+                removed=true;
+            }
+            dialog->primaryButton()->click();
+        });
+        acknowledge.start(5);
+        remove->trigger();
+        UiWait::until(__FILE__,__LINE__,[&]{return removed;});
+        check(!remove->isVisible() && QFileInfo(path).size()==0 && QFileInfo::exists(path+".justconnect.bak"),
+            "removal restores the exact empty file, retains the backup and hides the action");
+    }
+#endif
     details->reject();
 }
 static void profileMenusKeepTheirActions(MainWindow &window,const QString &profile) {
@@ -311,10 +349,11 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
     for (auto *surface : {menu,menuBarProfiles}) {
         const auto actions = surface->actions();
         const auto copyIndex = actions.indexOf(copyScript);
-        check(copyIndex>=2 && copyIndex+3<actions.size() && actions[copyIndex-2]==deleteAction
+        check(copyIndex>=2 && copyIndex+4<actions.size() && actions[copyIndex-2]==deleteAction
             && actions[copyIndex-1]->isSeparator() && actions[copyIndex+1]==importScript
-            && actions[copyIndex+2]->isSeparator() && actions[copyIndex+3]==clearCache,
-            "Copy and Import share a group between connection management and cleanup");
+            && actions[copyIndex+2]==window.findChild<QAction *>("removeClashScriptAction")
+            && actions[copyIndex+3]->isSeparator() && actions[copyIndex+4]==clearCache,
+            "Clash actions share a group between connection management and cleanup");
     }
     editAction->trigger();
     auto *editor=window.findChild<SettingWindow *>();

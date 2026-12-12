@@ -2,6 +2,7 @@
 #include "networkprotection.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFileInfo>
 #include <QHostAddress>
@@ -240,10 +241,66 @@ QString ClashExtension::vergeGlobalScriptPath()
     return regularFile(QFileInfo(path)) ? path : QString{};
 }
 
-ClashExtension::ImportResult ClashExtension::importScript(const QString &path, const Export &prepared)
+bool ClashExtension::hasIntegration(const QString &path)
 {
-    const auto &extension = prepared.extension;
-    if (extension.isEmpty() || path.isEmpty()) return ImportResult::Unavailable;
+    QFile file(path);
+    if (path.isEmpty() || !regularFile(QFileInfo(path)) || !file.open(QIODevice::ReadOnly)) return false;
+    const auto header = file.read(QByteArrayView(managedStart).size()+3);
+    return header.startsWith(managedStart) || (header.startsWith("\xef\xbb\xbf") && header.endsWith(managedStart));
+}
+
+namespace {
+using ClashExtension::ImportResult;
+constexpr auto checksumPrefix = "// JustConnect generated SHA-256 ";
+
+QByteArray checksumLine(QByteArrayView generated)
+{
+    return checksumPrefix + QCryptographicHash::hash(generated,QCryptographicHash::Sha256).toHex() + '\n';
+}
+
+// v0.1.0 has no checksum. Only migrate byte-for-byte output of its generator.
+bool matchesLegacy(const QByteArray &generated)
+{
+    const QByteArray start = QByteArray(wrapper) + "function addJustConnect(config) {\n  const node = ";
+    const QByteArray separator = ";\n  const campusRoutes = ";
+    if (!generated.startsWith(start)) return false;
+    const auto split = generated.indexOf(separator,start.size());
+    if (split < 0) return false;
+    const auto array = split + separator.size();
+    const auto end = generated.indexOf("];\n",array);
+    if (end < 0) return false;
+    const auto node = QJsonDocument::fromJson(generated.sliced(start.size(),split-start.size()));
+    const auto routes = QJsonDocument::fromJson(generated.sliced(array,end-array+1));
+    if (!node.isObject() || !routes.isArray()) return false;
+    QStringList rules;
+    for (const auto &value : routes.array()) {
+        const auto rule = value.toString();
+        if (!rule.startsWith("AND,((") || !rule.endsWith("))")) return false;
+        rules.append(rule);
+    }
+    return generated == wrapper + extensionFunction(node.object(),rules).toUtf8() + managedEnd;
+}
+
+bool keepBackup(const QString &path, const QByteArray &bytes)
+{
+    QFile backup(path);
+    if (QFileInfo::exists(path)) {
+        const auto previous = readScript(path);
+        if (!previous) return false;
+        if (*previous == bytes) return true;
+        const auto version = QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex().first(12);
+        backup.setFileName(path + "." + QString::fromLatin1(version));
+        if (backup.exists()) return readScript(backup.fileName()) == bytes;
+    }
+    if (!backup.open(QIODevice::WriteOnly | QIODevice::NewOnly, QFileDevice::ReadOwner | QFileDevice::WriteOwner)) return false;
+    if (backup.write(bytes) == bytes.size() && backup.flush()) return true;
+    backup.remove();
+    return false;
+}
+
+ImportResult changeScript(const QString &path, const ClashExtension::Export *prepared)
+{
+    if (path.isEmpty() || (prepared && prepared->extension.isEmpty())) return ImportResult::Unavailable;
     const auto current = readScript(path);
     if (!current) return ImportResult::FileError;
     QStringDecoder decoder(QStringDecoder::Utf8, QStringConverter::Flag::Stateless);
@@ -252,32 +309,52 @@ ClashExtension::ImportResult ClashExtension::importScript(const QString &path, c
 
     const QByteArray bom = current->startsWith("\xef\xbb\xbf") ? current->first(3) : QByteArray{};
     auto original = current->sliced(bom.size());
-    const bool previouslyImported = original.startsWith(managedStart);
-    if (previouslyImported) {
+    QString backup;
+    if (original.startsWith(managedStart)) {
         const auto start = QByteArrayView(managedStart).size();
         const auto end = original.indexOf(originalEnd, start);
         if (end < 0 || !original.endsWith(managedEnd)) return ImportResult::Conflict;
+        const auto tail = original.sliced(end + QByteArrayView(originalEnd).size());
+        if (tail.startsWith(checksumPrefix)) {
+            const auto offset = tail.indexOf('\n') + 1;
+            const auto generated = QByteArrayView(tail).sliced(offset);
+            if (!generated.startsWith(wrapper) || tail.first(offset) != checksumLine(generated)) return ImportResult::Conflict;
+        } else {
+            if (!matchesLegacy(tail)) return ImportResult::Conflict;
+            backup = path + ".justconnect.legacy.bak";
+        }
         original = original.sliced(start, end - start);
+    } else {
+        if (!prepared) return ImportResult::Conflict;
+        backup = path + ".justconnect.bak";
     }
     if (original.contains("JustConnect global script integration") || original.contains("__justconnect"))
         return ImportResult::Conflict;
 
-    const auto updated = bom + managedStart + original + originalEnd + wrapper + extension.toUtf8() + managedEnd;
+    QByteArray updated;
+    if (prepared) {
+        const auto generated = wrapper + prepared->extension.toUtf8() + managedEnd;
+        updated = bom + managedStart + original + originalEnd + checksumLine(generated) + generated;
+    } else {
+        updated = bom + original;
+    }
     if (updated == *current) return ImportResult::Saved;
     if (updated.size() > maxScriptSize) return ImportResult::FileError;
 
     QSaveFile pending(path);
     if (!pending.open(QIODevice::WriteOnly) || pending.write(updated) != updated.size()) return ImportResult::FileError;
-    if (!previouslyImported) {
-        const auto backupPath = path + ".justconnect.bak";
-        const QFileInfo backupInfo(backupPath);
-        if (backupInfo.isSymLink() || backupInfo.isJunction() || (backupInfo.exists() && !backupInfo.isFile()))
-            return ImportResult::FileError;
-        QSaveFile backup(backupPath);
-        if (!backup.open(QIODevice::WriteOnly) || !backup.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)
-            || backup.write(*current) != current->size() || !backup.commit())
-            return ImportResult::FileError;
-    }
+    if (!backup.isEmpty() && !keepBackup(backup,*current)) return ImportResult::FileError;
     if (readScript(path) != current) return ImportResult::Conflict;
     return pending.commit() ? ImportResult::Saved : ImportResult::FileError;
+}
+}
+
+ClashExtension::ImportResult ClashExtension::importScript(const QString &path, const Export &prepared)
+{
+    return changeScript(path,&prepared);
+}
+
+ClashExtension::ImportResult ClashExtension::removeScript(const QString &path)
+{
+    return changeScript(path,nullptr);
 }

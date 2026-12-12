@@ -13,6 +13,8 @@ struct Export {
 };
 Export prepare(const ConnectionOptions &options, const QString &connectionName, const QJsonObject &resources);
 QString vergeGlobalScriptPath();
+bool hasIntegration(const QString &path);
 enum class ImportResult { Saved, Unavailable, Conflict, FileError };
+ImportResult removeScript(const QString &path);
 ImportResult importScript(const QString &path, const Export &prepared);
 }
