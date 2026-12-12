@@ -1700,7 +1700,7 @@ The account stays linked. To use another account, add a connection.</source>
     <message>
         <location filename="../../presentation/main/mainwindow.cpp" line="467"/>
         <source>The core stopped unexpectedly. See Details for the log.</source>
-        <translation>VPN 核心意外退出，请查看右侧日志。</translation>
+        <translation>VPN 核心意外退出，请在“详情”中查看日志。</translation>
     </message>
     <message>
         <location filename="../../presentation/main/mainwindow.cpp" line="472"/>
@@ -1710,7 +1710,7 @@ The account stays linked. To use another account, add a connection.</source>
     <message>
         <location filename="../../presentation/main/mainwindow.cpp" line="473"/>
         <source>Network recovery is confirmed. See Details for the earlier error.</source>
-        <translation>接管恢复已确认；此前的错误请查看右侧日志。</translation>
+        <translation>网络已恢复，可在“详情”中查看此前的错误。</translation>
     </message>
     <message>
         <location filename="../../presentation/main/mainwindow.cpp" line="475"/>
@@ -1720,7 +1720,7 @@ The account stays linked. To use another account, add a connection.</source>
     <message>
         <location filename="../../presentation/main/mainwindow.cpp" line="476"/>
         <source>Check your network and account settings. See Details for the log.</source>
-        <translation>请查看右侧日志，确认网络与账户配置。</translation>
+        <translation>请检查网络和账号设置，在“详情”中查看日志。</translation>
     </message>
     <message>
         <location filename="../../presentation/main/mainwindow.cpp" line="485"/>

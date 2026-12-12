@@ -34,8 +34,7 @@ QDialog QPushButton[promptPrimary="true"]:enabled:hover { background: #4458d5; }
 QDialog QPushButton[promptPrimary="true"]:enabled:pressed { background: #394bbd; }
 QDialog QPushButton[promptPrimary]:focus { border-color: #8994a5; }
 QDialog QPushButton[promptPrimary="true"]:focus { border-color: #293a9a; }
-QWidget#connectionActionRow QPushButton { min-height: 44px; padding: 0 10px; }
-QPushButton#detailsButton { min-width: 64px; }
+QPushButton#connectButton { min-width: 178px; min-height: 46px; border-radius: 13px; font-size: 11.5pt; }
 QPushButton:flat { border-color: transparent; background: transparent; color: #616b7c; }
 QPushButton:flat:hover { background: #e4e7ec; }
 QPushButton:flat:focus { border-color: #9aa3af; }
@@ -126,7 +125,6 @@ QLabel#aboutAppName { font-size: 18pt; font-weight: 600; }
 QLabel#aboutCredit, QLabel#aboutVersion, QLabel#aboutReleaseDate { color: #616b7c; }
 QLabel#statusHintLabel { color: #535f73; font-size: 9.75pt; }
 QLabel#statusIndicator { background: transparent; border: none; }
-QLabel#statusDetailLabel { font-size: 9pt; color: #737c8b; }
 QLabel#profileDetailLabel, QLabel#routeHelp, QLabel#routeMessage { font-size: 10.5pt; color: #616b7c; }
 QPlainTextEdit#logPlainTextEdit { font-size: 9pt; background: #f3f5f9; border: none; }
 QPushButton#controllerSettingsButton, QWidget#profileGroup QPushButton { min-height: 34px; padding: 0 10px; }
