@@ -111,9 +111,10 @@ std::optional<QString> requestConnectionName(QWidget *parent,const QString &titl
         reuse->setAccessibleDescription(scope->text());
         layout->addWidget(reuse);
         layout->addWidget(scope);
-        QObject::connect(reuse,&QCheckBox::toggled,&dialog,[scope,reuseServer](bool checked) {
+        QObject::connect(reuse,&QCheckBox::toggled,&dialog,[scope,reuseServer,&dialog](bool checked) {
             *reuseServer=checked;
             scope->setVisible(checked);
+            dialog.resize(dialog.width(),dialog.heightForWidth(dialog.width()));
         });
     }
     auto *cancel=new QPushButton(MainWindow::tr("Cancel"),&dialog);
@@ -128,11 +129,14 @@ std::optional<QString> requestConnectionName(QWidget *parent,const QString &titl
     buttons->addStretch();
     buttons->addWidget(cancel);
     buttons->addWidget(primary);
+    layout->addSpacing(8);
     layout->addLayout(buttons);
     QObject::connect(cancel,&QPushButton::clicked,&dialog,&QDialog::reject);
     QObject::connect(primary,&QPushButton::clicked,&dialog,&QDialog::accept);
     name->setFocus(Qt::OtherFocusReason);
     name->selectAll();
+    dialog.ensurePolished();
+    dialog.resize(dialog.minimumWidth(),dialog.heightForWidth(dialog.minimumWidth()));
     if (dialog.exec()!=QDialog::Accepted) return std::nullopt;
     return name->text();
 }

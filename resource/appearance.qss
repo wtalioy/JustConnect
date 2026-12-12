@@ -125,7 +125,8 @@ QLabel#aboutCredit, QLabel#aboutVersion, QLabel#aboutReleaseDate { color: #616b7
 QLabel#statusHintLabel { color: #535f73; font-size: 9.75pt; }
 QLabel#profileDetailLabel, QLabel#routeMessage { color: #616b7c; }
 QPlainTextEdit#logPlainTextEdit { font-size: 9pt; background: #f3f5f9; border: 1px solid transparent; }
-QPushButton#controllerSettingsButton, QWidget#profileGroup QPushButton { min-height: 34px; padding: 0 10px; }
+QPushButton#controllerSettingsButton, QPushButton#clearCredentialButton,
+QWidget#profileGroup QPushButton { min-height: 34px; padding: 0 10px; }
 QHeaderView::section { padding: 10px 8px; background: #f1f3f8; color: #616b7c; border: none; font-weight: 600; }
 QTreeWidget { padding: 0; alternate-background-color: #f6f7fb; }
 QTreeWidget::item { padding: 10px 8px; border-bottom: 1px solid #edf0f5; }

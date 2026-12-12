@@ -140,7 +140,8 @@ SettingWindow::SettingWindow(QWidget *parent,CredentialAccess *credentials,const
     ui->credentialsLayout->addWidget(rememberAuthentication);
     clearCredentialButton=new QPushButton(ui->credentialsGroup);clearCredentialButton->setObjectName("clearCredentialButton");clearCredentialButton->setAutoDefault(false);
     clearCredentialButton->setAttribute(Qt::WA_LayoutUsesWidgetRect);
-    ui->credentialsLayout->addWidget(clearCredentialButton);
+    PresentationHelpers::setButtonIcon(clearCredentialButton,":/resource/clear.svg");
+    ui->credentialsLayout->addWidget(clearCredentialButton,0,Qt::AlignLeft);
     connect(clearCredentialButton,&QPushButton::clicked,this,&SettingWindow::clearCredentials);
     connect(this,&QDialog::finished,this,[this]{closed=true;++loadGeneration;});
     loadSettings(settings);

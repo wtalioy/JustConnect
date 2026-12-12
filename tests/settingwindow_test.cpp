@@ -489,6 +489,9 @@ static void exerciseSettings(QApplication &app,const QTemporaryDir &directory) {
         "memory-only save notifies once and the editor shows the lifetime on re-open");
     auto *clear=window->findChild<QPushButton *>("clearCredentialButton");
     waitForSettings([&]{return clear->parentWidget()->rect().contains(clear->geometry());});
+    check(clear->width()==clear->sizeHint().width() && !clear->icon().isNull()
+        && clear->height()==window->findChild<QPushButton *>("importPushButton")->height(),
+        "clearing credentials is a compact labeled action that fits the profile editor");
     capture(window,"temporary-credentials");
     store->sessionOnly=false;
     auto *username=window->findChild<QLineEdit *>("usernameLineEdit");
