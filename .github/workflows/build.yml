@@ -224,24 +224,27 @@ jobs:
           ln -s /Applications dmg-root/Applications
           # Retry only the transient device errors observed on macOS runners.
           hdiutil_retry() {
-            local output status
-            if output=$(hdiutil "$@" 2>&1); then
-              printf '%s\n' "$output"
-            else
-              status=$?
+            local output status delay
+            for delay in 0 1 2 4 8; do
+              if (( delay )); then sleep "$delay"; fi
+              if output=$(hdiutil "$@" 2>&1); then
+                printf '%s\n' "$output"
+                return 0
+              else
+                status=$?
+              fi
               printf '%s\n' "$output" >&2
               case "$1:$output" in
                 create:*'hdiutil: create failed - Resource busy'*)
                   shift
                   hdiutil create -ov "$@"
+                  return
                   ;;
-                attach:*'hdiutil: attach failed - Resource temporarily unavailable'*)
-                  sleep 1
-                  hdiutil "$@"
-                  ;;
+                attach:*'hdiutil: attach failed - Resource temporarily unavailable'*) continue ;;
                 *) return "$status" ;;
               esac
-            fi
+            done
+            return "$status"
           }
           hdiutil_retry create -volname "$DISPLAY_NAME" -srcfolder dmg-root -format UDZO "$ARCHIVE_NAME.dmg"
           hdiutil_retry attach "$ARCHIVE_NAME.dmg" -readonly -nobrowse -mountpoint "$RUNNER_TEMP/dmg-check"
