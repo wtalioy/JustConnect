@@ -528,7 +528,10 @@ void MainWindow::updateConnectionState(ConnectionState state)
         detail = tr("The core stopped unexpectedly. See Details for the log.");
         break;
     case ConnectionState::Failed:
-        if(phase==ConnectionPhase::NetworkRestoring){
+        if (!connectionSession->dnsConflictSource().isEmpty()) {
+            title=tr("Automatic routing stopped");
+            detail=tr("Signed in, then stopped due to a DNS conflict. Network recovery is complete.");
+        } else if(phase==ConnectionPhase::NetworkRestoring){
             title=tr("Disconnected");
             detail=tr("Network recovery is confirmed. See Details for the earlier error.");
         }else{

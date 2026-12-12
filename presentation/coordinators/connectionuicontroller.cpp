@@ -118,7 +118,8 @@ ConnectionUiController::ConnectionUiController(
             {
                 this->notificationHandler(
                     "VPN",
-                    tr("VPN disconnected unexpectedly"),
+                    this->connectionSession->dnsConflictSource().isEmpty() ? tr("VPN disconnected unexpectedly")
+                        : tr("Automatic routing stopped due to a DNS conflict. Network recovery is complete."),
                     QSystemTrayIcon::MessageIcon::Warning
                 );
             }
@@ -424,6 +425,13 @@ void ConnectionUiController::showConnectionError(ConnectionError error)
         message = tr("The connection settings are invalid or use unsupported legacy options.");
         break;
     case ConnectionError::OTHER:
+        if (const auto source=connectionSession->dnsConflictSource(); !source.isEmpty()) {
+            if (PresentationHelpers::actionPrompt(parentWidget,tr("Automatic routing stopped"),
+                tr("Sign-in succeeded, but a Windows DNS search suffix overlaps campus DNS.\nSource: %1\nNetwork recovery is complete. Choose “Local proxy only” in connection settings to keep your current DNS.").arg(source),
+                tr("Edit connection"),PromptDialog::Tone::Warning))
+                emit configurationRequested();
+            return;
+        }
         message = tr("Unexpected error. Share the diagnostic log with the developer for investigation.");
         break;
     case ConnectionError::NONE:

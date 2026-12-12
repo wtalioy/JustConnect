@@ -168,11 +168,14 @@ QList<QPair<QString,QString>> ConnectionDiagnostics::fields() const
                           : clashActive ? tr("Clash %1 · TUN %2").arg(mode, tun ? tr("On") : tr("Off"))
                                         : tr("System routing");
     result.append({tr("Ordinary exit"),ordinary});
+    const auto conflict=connection->dnsConflictSource();
+    if (!conflict.isEmpty()) result.append({tr("DNS conflict"),conflict});
     const auto recovery = connection->networkRecoveryFailed() ? tr("Retry network recovery")
-                          : proxy->isBusy() || connection->phase() == ConnectionPhase::NetworkRestoring
+                          : proxy->isBusy() || (connection->phase() == ConnectionPhase::NetworkRestoring && connection->isActive())
                               ? tr("In progress")
                           : proxy->needsCleanup() ? tr("Browser proxy ownership retained")
-                                                  : tr("No pending browser restoration");
+                          : connection->phase() == ConnectionPhase::NetworkRestoring ? tr("Network recovery complete")
+                          : tr("No pending browser restoration");
     result.append({tr("Recovery"),recovery});
     if (!code.isEmpty())
         result.append({tr("Diagnostic code"),code});

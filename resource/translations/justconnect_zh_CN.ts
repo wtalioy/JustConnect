@@ -332,6 +332,14 @@ This connection remains usable. You may need to sign in again later.</source>
         <source>SOCKS5 %1</source>
         <translation>SOCKS5 %1</translation>
     </message>
+    <message>
+        <source>DNS conflict</source>
+        <translation>DNS 冲突</translation>
+    </message>
+    <message>
+        <source>Network recovery complete</source>
+        <translation>原网络已恢复</translation>
+    </message>
 </context>
 <context>
     <name>ConnectionUiController</name>
@@ -573,6 +581,26 @@ You may need to sign in again. Passwords, TOTP and other accounts are kept.</sou
     <message>
         <source>Edit ports</source>
         <translation>修改端口</translation>
+    </message>
+    <message>
+        <source>Automatic routing stopped</source>
+        <translation>自动分流已停止</translation>
+    </message>
+    <message>
+        <source>Automatic routing stopped due to a DNS conflict. Network recovery is complete.</source>
+        <translation>DNS 冲突导致自动分流停止，原网络已恢复。</translation>
+    </message>
+    <message>
+        <source>Sign-in succeeded, but a Windows DNS search suffix overlaps campus DNS.
+Source: %1
+Network recovery is complete. Choose “Local proxy only” in connection settings to keep your current DNS.</source>
+        <translation>已登录，但 Windows DNS 搜索后缀与校园 DNS 范围重叠。
+来源：%1
+原网络已恢复。可在连接设置中选择“仅本地代理”，保留现有 DNS。</translation>
+    </message>
+    <message>
+        <source>Edit connection</source>
+        <translation>编辑连接</translation>
     </message>
 </context>
 <context>
@@ -1573,6 +1601,14 @@ Complete the legacy credential migration first, or add a new connection.</source
     <message>
         <source>Connection details</source>
         <translation>连接详情</translation>
+    </message>
+    <message>
+        <source>Automatic routing stopped</source>
+        <translation>自动分流已停止</translation>
+    </message>
+    <message>
+        <source>Signed in, then stopped due to a DNS conflict. Network recovery is complete.</source>
+        <translation>已登录，因 DNS 冲突停止分流。原网络已恢复。</translation>
     </message>
 </context>
 <context>
@@ -2672,6 +2708,21 @@ Some system settings may have changed. Check them before retrying.</source>
     <message>
         <source>Could not confirm that systemd-resolved is running. Check resolvectl status before retrying.</source>
         <translation>无法确认 systemd-resolved 正在运行。请用 resolvectl status 检查服务状态后重试。</translation>
+    </message>
+</context>
+<context>
+    <name>ConnectionSession</name>
+    <message>
+        <source>Windows global DNS search list</source>
+        <translation>Windows 全局 DNS 搜索列表</translation>
+    </message>
+    <message>
+        <source>DNS search suffix on an active adapter</source>
+        <translation>已连接网卡的 DNS 搜索后缀</translation>
+    </message>
+    <message>
+        <source>DNS search suffix on an adapter with unknown status</source>
+        <translation>状态未知网卡的 DNS 搜索后缀</translation>
     </message>
 </context>
 </TS>

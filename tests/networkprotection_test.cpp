@@ -223,8 +223,10 @@ static void captureTargets()
         && legacyNRPT.configuration.isEmpty(),"Unknown Windows DNS transport policy permitted native DNS changes");
     legacyDNS["nrpt"]=legacyDNS["nrpt_sources"]=QJsonArray{};
     legacyDNS["global"]=QJsonObject{{"SuffixSearchList",QJsonArray{"campus.test"}}};
+    using Conflict = PlatformOperationResult::DnsConflict;
     const auto legacySearch=prepareWindowsNetworkHelper(resources,nativePolicy,nativeNetwork,legacyDNS,{},1400);
     check(!legacySearch.result.succeeded() && legacySearch.result.detail.contains("DNS search suffix")
+        && legacySearch.result.dnsConflict==Conflict::GlobalSearch && !legacySearch.result.detail.contains("campus.test")
         && legacySearch.configuration.isEmpty(),"A search suffix conflict was reported as an unreadable transport policy");
     check(prepareWindowsNetworkHelper(resources,policy,nativeNetwork,legacyDNS,{},1400).result.succeeded(),
         "Windows DNS transport policy blocked a connection with no protected scope to redirect");
@@ -240,7 +242,15 @@ static void captureTargets()
         const auto prepared=prepareWindowsNetworkHelper(resources,projected,nativeNetwork,legacyDNS,{},1400);
         check(prepared.result.succeeded()==(status==2 || status==6 || status==7),
               "Windows DNS preparation must reject active or unknown overlaps but ignore disconnected adapters");
+        check(prepared.result.dnsConflict==(status==1 ? Conflict::ActiveAdapter : status==4 ? Conflict::UnknownAdapter : Conflict::None),
+              "A search conflict must report only its confirmed adapter state");
     }
+    legacyDNS["adapters"]=QJsonArray{QJsonObject{{"Ipv6IfIndex",7},{"OperStatus",1}}};
+    check(prepareWindowsNetworkHelper(resources,nativePolicy,nativeNetwork,legacyDNS,{},1400).result.dnsConflict==Conflict::ActiveAdapter,
+          "A client suffix can belong to the adapter IPv6 index");
+    legacyDNS.remove("adapters");
+    check(prepareWindowsNetworkHelper(resources,nativePolicy,nativeNetwork,legacyDNS,{},1400).result.dnsConflict==Conflict::UnknownAdapter,
+          "A missing adapter cannot establish an active or disconnected state");
     const auto native=prepareWindowsNetworkHelper(resources,nativePolicy,nativeNetwork,nativeDNS,{},1400);
     check(native.result.succeeded() && native.originalSources.size()==1 && native.configuration["dns_domains"].toArray().isEmpty(),
         "Native NRPT source was not prepared without a competing campus namespace");

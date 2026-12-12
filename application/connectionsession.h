@@ -59,7 +59,8 @@ public:
     ProxyOptions proxyOptions() const { return currentOptions.proxy; }
     KeepAliveOptions keepAliveOptions() const { return currentOptions.keepAlive; }
     // Detail of the platform failure that produced the primary error, for the error dialog.
-    QString platformFailureDetail() const { return platformFailureDetailText; }
+    QString platformFailureDetail() const { return primaryFailure.detail; }
+    QString dnsConflictSource() const;
 
 signals:
     void stateChanged(ConnectionState state);
@@ -97,7 +98,7 @@ private:
     QMap<QString,SessionObservation> observations;
     QJsonObject pendingAuthentication;
     QString responseAction;
-    QString platformFailureDetailText;
+    PlatformOperationResult primaryFailure;
     bool blocked = false;
 };
 

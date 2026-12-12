@@ -9,6 +9,8 @@ struct PlatformOperationResult
     QString detail;
     bool mayHaveChanged = false;
     bool offerBackgroundSettings = false;
+    enum class DnsConflict { None, GlobalSearch, ActiveAdapter, UnknownAdapter };
+    DnsConflict dnsConflict = DnsConflict::None;
     bool succeeded() const { return status == Status::Success; }
 };
 Q_DECLARE_METATYPE(PlatformOperationResult)

@@ -494,9 +494,11 @@ static void platformFailureDetailAppearsInTheErrorDialog() {
     auto *engine=new QueryEngine;
     class DetailNetwork : public NetworkAccess {
     public:
+        bool conflict=false;
         QUuid attempt;
         void prepare(const QUuid &id) override {
             attempt=id;
+            if(conflict) {emit prepared(id,{});return;}
             emit prepared(id,{PlatformOperationResult::Status::Failed,
                 "helper binary is missing: pkexec sh -c 'install helper'",false});
         }
@@ -540,6 +542,24 @@ static void platformFailureDetailAppearsInTheErrorDialog() {
         emit engine->finished(error);
     }
     check(edits==2,"each port conflict offers to edit settings before retrying");
+    closeError.disconnect();
+    network->conflict=true;
+    check(session.start({},{}),"start the automatic DNS conflict case");
+    emit engine->connectionEstablished();
+    emit network->ready(network->attempt,{PlatformOperationResult::Status::Unsupported,"internal-only",false,false,
+        PlatformOperationResult::DnsConflict::ActiveAdapter});
+    check(edits==2 && session.isActive(),"the suggested action must wait for confirmed recovery");
+    QObject::connect(&closeError,&QTimer::timeout,[&]{
+        for(auto *widget:QApplication::topLevelWidgets()) if(auto *box=qobject_cast<PromptDialog *>(widget);box && box->isVisible()) {
+            check(box->text().contains("active adapter") && box->text().contains("recovery is complete")
+                && box->text().contains("Local proxy only") && !box->text().contains("internal-only")
+                && box->primaryButton()->text()=="Edit connection","DNS conflict identifies its source and an optional way forward");
+            box->primaryButton()->click();
+        }
+    });
+    emit network->stopped(network->attempt,{});
+    emit engine->finished(ConnectionError::NONE);
+    check(edits==3 && !session.usesLocalProxy(),"opening settings leaves the routing decision to the user");
 }
 
 static void failedNetworkRecoveryOffersRetryWhileCoreStops() {

@@ -59,13 +59,14 @@ class Engine final : public CoreEngine
 class Network final : public NetworkAccess
 {
   public:
+    PlatformOperationResult activation;
     void prepare(const QUuid &id) override
     {
         emit prepared(id, {});
     }
     void activate(const QUuid &id, const ConnectionOptions &) override
     {
-        emit ready(id, {});
+        emit ready(id, activation);
     }
     void stop(const QUuid &id) override
     {
@@ -173,7 +174,15 @@ try
     report = diagnostics.report();
     check(report.contains("System capture: Not active") && !report.contains("HTTP 18080"),
           "disconnect clears stale entry and policy evidence");
-    check(connection.start({}, {}) && !diagnostics.report().contains("HTTP 18080"),
+    network->activation={PlatformOperationResult::Status::Unsupported, "internal.campus.test", false, false,
+                         PlatformOperationResult::DnsConflict::GlobalSearch};
+    check(connection.start({}, {}),"start automatic routing with a conflicting DNS scope");
+    emit engine->connectionEstablished();
+    report=diagnostics.report();
+    check(report.contains("DNS conflict: Windows global DNS search list") && report.contains("Recovery: Network recovery complete")
+        && !report.contains("internal.campus.test"),"report the DNS source category and confirmed cleanup without the suffix");
+    network->activation={};
+    check(connection.start({}, {}) && !diagnostics.report().contains("HTTP 18080") && !diagnostics.report().contains("DNS conflict"),
         "a new generation cannot borrow a previous connection's display snapshot");
     connection.stop();
     ConnectionOptions localOptions;

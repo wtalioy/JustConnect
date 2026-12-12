@@ -221,7 +221,7 @@ void ConnectionSession::startCore()
     networkLost = waitingCoreStop = false;
     currentPhase = networkStopped ? ConnectionPhase::Initializing : ConnectionPhase::NetworkRecovering;
     observations.clear();
-    platformFailureDetailText.clear();
+    primaryFailure={};
     clearAuthentication();
     emit progressChanged();
     if (!networkStopped) network->prepare(attempt);
@@ -266,6 +266,18 @@ void ConnectionSession::stopCore()
     coreEngine->stop();
 }
 
+QString ConnectionSession::dnsConflictSource() const
+{
+    using Source=PlatformOperationResult::DnsConflict;
+    switch (primaryFailure.dnsConflict) {
+    case Source::GlobalSearch: return tr("Windows global DNS search list");
+    case Source::ActiveAdapter: return tr("DNS search suffix on an active adapter");
+    case Source::UnknownAdapter: return tr("DNS search suffix on an adapter with unknown status");
+    case Source::None: return {};
+    }
+    return {};
+}
+
 void ConnectionSession::networkFailure(const PlatformOperationResult &result)
 {
     // User-requested teardown failures remain retryable; confirmed recovery resolves that error.
@@ -273,7 +285,7 @@ void ConnectionSession::networkFailure(const PlatformOperationResult &result)
     {
         // Only the failure that becomes the primary error carries its detail into the dialog.
         if (sessionState.error() == ConnectionError::NONE)
-            platformFailureDetailText = result.detail;
+            primaryFailure = result;
         sessionState.recordError(result.offerBackgroundSettings ? ConnectionError::BACKGROUND_HELPER_UNAVAILABLE
             : result.status == PlatformOperationResult::Status::PermissionDenied
             ? ConnectionError::PERMISSION_DENIED : ConnectionError::OTHER);
