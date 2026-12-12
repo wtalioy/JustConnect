@@ -262,20 +262,31 @@ static void accessPath(MainWindow &window,ApplicationLogger &logger,ApplicationL
             "switching language preserves the target and result without adding them to diagnostics");
         if (!report.isEmpty()) check(details.grab().save(QDir(report).filePath(chinese?"access-path-zh.png":"access-path.png")),
             "capture translated rule viewer");
-        const auto *help=results->topLevelItem(5);
-        check(results->fontMetrics().horizontalAdvance(help->text(1))<results->columnWidth(1)
-            || results->visualItemRect(help).height()>results->visualItemRect(results->topLevelItem(0)).height(),
-            "long application guidance wraps instead of losing the last line");
-        const auto originalSize=details.size();
-        const int textWidth=results->fontMetrics().horizontalAdvance(help->text(1));
-        const auto wraps=[&]{return results->visualItemRect(help).height()>results->visualItemRect(results->topLevelItem(0)).height();};
-        details.resize(details.width()+textWidth+64-results->columnWidth(1),700);
-        QCoreApplication::processEvents();
-        UiWait::until(__FILE__,__LINE__,[&]{return !wraps();},1000);
-        // The whole string now fits the column, but not its padded text area.
-        details.resize(details.width()+textWidth+12-results->columnWidth(1),details.height());
-        UiWait::until(__FILE__,__LINE__,wraps,1000);
-        details.resize(originalSize);
+        auto *help=results->topLevelItem(5);
+        // A label in a fallback font can be taller than the other single-line rows.
+        for (int extraPoints:{0,3}) {
+            auto labelFont=results->font();
+            labelFont.setPointSizeF(labelFont.pointSizeF()+extraPoints);
+            help->setFont(0,labelFont);
+            QCoreApplication::processEvents();
+            const auto height=[&]{return results->visualItemRect(help).height();};
+            const auto originalSize=details.size();
+            const int originalWidth=results->columnWidth(1),originalHeight=height();
+            const int textWidth=results->fontMetrics().horizontalAdvance(help->text(1));
+            const auto wide=QSize(details.width()+textWidth+64-originalWidth,700);
+            details.resize(wide);
+            QCoreApplication::processEvents();
+            const int singleLine=height();
+            check(results->columnWidth(1)>textWidth && singleLine>0 && (textWidth<originalWidth || originalHeight>singleLine),
+                "long application guidance wraps instead of losing the last line");
+            // The whole string now fits the column, but not its padded text area.
+            details.resize(details.width()+textWidth+12-results->columnWidth(1),details.height());
+            UiWait::until(__FILE__,__LINE__,[&]{return height()>singleLine;},1000);
+            details.resize(wide);
+            UiWait::until(__FILE__,__LINE__,[&]{return height()==singleLine;},1000);
+            help->setData(0,Qt::FontRole,{});
+            details.resize(originalSize);
+        }
         check(host->text()=="portal.example.edu" && host->cursorPosition()==0,
             "the submitted hostname is trimmed and visible from the start");
     }
