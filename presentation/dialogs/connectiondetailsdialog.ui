@@ -209,7 +209,6 @@
        <item>
         <widget class="QPlainTextEdit" name="logPlainTextEdit">
          <property name="readOnly"><bool>true</bool></property>
-         <property name="maximumBlockCount"><number>1000</number></property>
          <property name="accessibleName"><string>Activity log</string></property>
          <property name="placeholderText"><string>Connection logs appear here</string></property>
         </widget>

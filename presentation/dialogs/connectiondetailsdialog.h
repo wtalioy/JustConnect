@@ -30,6 +30,7 @@ signals:
 protected:
     void changeEvent(QEvent *event) override;
 private:
+    void setupUi();
     void updateDiagnostics();
     void updateRoute();
     void flushLog();
@@ -38,7 +39,8 @@ private:
     std::unique_ptr<Ui::ConnectionDetailsDialog> ui;
     ConnectionDiagnostics *diagnostics;
     NetworkPolicySession *policy;
-    QMenu *copyMenu;
+    QString summary, status;
+    QMenu *copyMenu = nullptr;
     QJsonObject clashDestinations;
     ApplicationLogFile *logFile;
     QTimer logFlushTimer;

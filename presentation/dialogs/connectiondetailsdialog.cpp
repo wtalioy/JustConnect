@@ -19,6 +19,8 @@
 using PresentationHelpers::PromptDialog;
 
 namespace {
+constexpr int LogLimit = 1000;
+
 class ReportValueDelegate final : public QStyledItemDelegate {
 public:
     explicit ReportValueDelegate(QTreeWidget *tree) : QStyledItemDelegate(tree), tree(tree) {}
@@ -38,9 +40,25 @@ private:
 
 ConnectionDetailsDialog::ConnectionDetailsDialog(ConnectionDiagnostics *diagnostics, NetworkPolicySession *policy,
     ApplicationLogger *logger, ApplicationLogFile *logFile, QWidget *parent)
-    : QDialog(parent), ui(std::make_unique<Ui::ConnectionDetailsDialog>()), diagnostics(diagnostics), policy(policy), logFile(logFile)
+    : QDialog(parent), diagnostics(diagnostics), policy(policy), logFile(logFile)
 {
+    connect(logger,&ApplicationLogger::entryAdded,this,[this](const QString &entry) {
+        if (entry.contains(u'\n')) pendingLogEntries.append(entry.split(u'\n'));
+        else pendingLogEntries.append(entry);
+        if (pendingLogEntries.size() > LogLimit)
+            pendingLogEntries.remove(0, pendingLogEntries.size() - LogLimit);
+        if (ui && ui->logPlainTextEdit->isVisible() && !logFlushTimer.isActive())
+            logFlushTimer.start();
+    });
+}
+
+void ConnectionDetailsDialog::setupUi()
+{
+    ui=std::make_unique<Ui::ConnectionDetailsDialog>();
     ui->setupUi(this);
+    ui->profileDetailLabel->setText(summary);
+    ui->statusDetailLabel->setText(status);
+    ui->logPlainTextEdit->setMaximumBlockCount(LogLimit);
     resize(640,568);
     ui->logPlainTextEdit->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     for (auto *report : {ui->diagnosticReport,ui->routeReport}) {
@@ -113,15 +131,6 @@ ConnectionDetailsDialog::ConnectionDetailsDialog(ConnectionDiagnostics *diagnost
     connect(&logFlushTimer,&QTimer::timeout,this,[this] {
         if (ui->logPlainTextEdit->isVisible()) flushLog();
     });
-    connect(logger,&ApplicationLogger::entryAdded,this,[this](const QString &entry) {
-        if (entry.contains(u'\n')) pendingLogEntries.append(entry.split(u'\n'));
-        else pendingLogEntries.append(entry);
-        const auto limit = ui->logPlainTextEdit->maximumBlockCount();
-        if (limit > 0 && pendingLogEntries.size() > limit)
-            pendingLogEntries.remove(0, pendingLogEntries.size() - limit);
-        if (ui->logPlainTextEdit->isVisible() && !logFlushTimer.isActive())
-            logFlushTimer.start();
-    });
     PresentationHelpers::setButtonIcon(ui->openLogPushButton,":/resource/folder.svg");
     PresentationHelpers::setButtonIcon(ui->copyLogPushButton,":/resource/copy.svg");
     PresentationHelpers::setButtonIcon(ui->clearLogPushButton,":/resource/clear.svg");
@@ -137,6 +146,7 @@ ConnectionDetailsDialog::~ConnectionDetailsDialog() = default;
 
 void ConnectionDetailsDialog::openDetails()
 {
+    if (!ui) setupUi();
     if (!isVisible()) {
         ui->detailsTabs->setCurrentIndex(0);
         ui->diagnosticReport->scrollToTop();
@@ -149,7 +159,7 @@ void ConnectionDetailsDialog::openDetails()
 void ConnectionDetailsDialog::changeEvent(QEvent *event)
 {
     QDialog::changeEvent(event);
-    if (event->type()!=QEvent::LanguageChange) return;
+    if (!ui || event->type()!=QEvent::LanguageChange) return;
     ui->retranslateUi(this);
     if (ui->overviewTab->isVisible()) updateDiagnostics();
     if (ui->routeTab->isVisible()) updateRoute();
@@ -171,21 +181,23 @@ void ConnectionDetailsDialog::updateRoute()
     PresentationHelpers::setTreeRows(ui->routeReport,rows);
 }
 
-void ConnectionDetailsDialog::setConnectionSummary(const QString &summary)
+void ConnectionDetailsDialog::setConnectionSummary(const QString &text)
 {
-    ui->profileDetailLabel->setText(summary);
+    summary=text;
+    if (ui) ui->profileDetailLabel->setText(text);
 }
 
-void ConnectionDetailsDialog::setConnectionStatus(const QString &status)
+void ConnectionDetailsDialog::setConnectionStatus(const QString &text)
 {
-    ui->statusDetailLabel->setText(status);
+    status=text;
+    if (ui) ui->statusDetailLabel->setText(text);
 }
 
 void ConnectionDetailsDialog::setClashDestinations(const QJsonObject &destinations)
 {
     if (clashDestinations==destinations) return;
     clashDestinations=destinations;
-    if (ui->overviewTab->isVisible()) updateDiagnostics();
+    if (ui && ui->overviewTab->isVisible()) updateDiagnostics();
 }
 
 void ConnectionDetailsDialog::updateDiagnostics()
@@ -255,11 +267,12 @@ void ConnectionDetailsDialog::clearLog()
 {
     logFlushTimer.stop();
     pendingLogEntries.clear();
-    ui->logPlainTextEdit->clear();
+    if (ui) ui->logPlainTextEdit->clear();
 }
 
 void ConnectionDetailsDialog::resetLog()
 {
     clearLog();
-    ui->logPlainTextEdit->appendPlainText(ConnectionDiagnostics::environment());
+    pendingLogEntries.append(ConnectionDiagnostics::environment());
+    if (ui && ui->logPlainTextEdit->isVisible()) flushLog();
 }

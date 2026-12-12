@@ -1172,8 +1172,11 @@ static void nativeDialogChrome(MainWindow &window)
 #endif
 
 static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
-    auto *details=window.findChild<QDialog *>("detailsDialog");
-    auto *log=window.findChild<QPlainTextEdit *>("logPlainTextEdit");
+    auto *details=window.findChild<ConnectionDetailsDialog *>();
+    check(details && details->isWindow() && !details->isVisible()
+        && !details->findChild<QPlainTextEdit *>() && !details->findChild<QTreeWidget *>(),
+        "home starts without building the log editor and report tables");
+    emit logger.entryAdded("Before details\nSecond startup line");
     auto *session=window.findChild<ConnectionSession *>();
     const auto state=session->state();
     auto *tray=window.findChild<QSystemTrayIcon *>();
@@ -1214,21 +1217,23 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     check(connections->actions().contains(window.findChild<QAction *>("clearAuthenticationCacheAction"))
         && connections->actions().contains(window.findChild<QAction *>("clearClientDataAction")),
         "connection cache actions are accessible directly from home");
-    auto *networkProtection = window.findChild<QAction *>("inspectNetworkAction");
-    check(!appMenu->actions().contains(networkProtection) && networkProtection->icon().isNull()
-        && window.findChild<QMenu *>("fileMenu")->actions().contains(networkProtection)
-        && networkProtection->text() == window.findChild<QPushButton *>("diagnosticRulesButton")->text(),
-        "network protection remains in details and the icon-free File menu");
     const auto connectionActions = connections->actions();
     check(connectionActions.first()->isChecked()
         && connectionActions.first()->text()=="Fudan"
         && std::none_of(connectionActions.cbegin(), connectionActions.cend(), [](QAction *action) { return action->menu(); }),
         "the selected Fudan connection appears first and every management action is directly reachable");
-    check(details && details->isWindow() && !details->isVisible() && !log->isVisible(),"home keeps diagnostics in a separate closed native dialog");
     check(!window.findChild<QLabel *>("applicationNameLabel"),"home does not duplicate the native app identity");
     check(window.findChild<QPushButton *>("connectButton")->isVisible() && qApp->styleHints()->colorScheme()!=Qt::ColorScheme::Dark,
         "redesigned home retains one accessible main action and the light appearance");
     window.findChild<QPushButton *>("detailsButton")->click();QCoreApplication::processEvents();
+    auto *log=details->findChild<QPlainTextEdit *>("logPlainTextEdit");
+    auto *networkProtection = window.findChild<QAction *>("inspectNetworkAction");
+    check(!appMenu->actions().contains(networkProtection) && networkProtection->icon().isNull()
+        && window.findChild<QMenu *>("fileMenu")->actions().contains(networkProtection)
+        && networkProtection->text() == window.findChild<QPushButton *>("diagnosticRulesButton")->text(),
+        "network protection remains in details and the icon-free File menu");
+    check(details->findChild<QLabel *>("profileDetailLabel")->text().contains("vpn.fudan.edu.cn"),
+        "first open displays the existing profile");
     check(details->isVisible() && !log->isVisible() && session->state()==state,"details opens its overview without exposing the live log or changing the session");
     check(!window.testAttribute(Qt::WA_TranslucentBackground)
         && !details->testAttribute(Qt::WA_TranslucentBackground)
@@ -1249,6 +1254,8 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     const auto detailsReport=qEnvironmentVariable("JC_UI_REPORT_DIR");
     if (!detailsReport.isEmpty()) check(details->grab().save(QDir(detailsReport).filePath("diagnostics.png")),"save the native diagnostic layout");
     detailTabs->setCurrentWidget(details->findChild<QWidget *>("logsTab"));check(log->isVisible(),"the bounded log is available in one tab change");
+    check(log->toPlainText().startsWith("JustConnect") && log->toPlainText().contains("Before details\nSecond startup line"),
+        "the first log view includes the environment and entries received before opening details");
     QCoreApplication::processEvents();
     const auto *summaryCopy=window.findChild<QPushButton *>("copyDiagnosticsButton");
     for (const auto *name:{"openLogPushButton","copyLogPushButton","clearLogPushButton"}) {
@@ -1709,11 +1716,13 @@ int main(int argc,char **argv) {
             emit core->observation("traffic","unavailable",observedAt);
             QObject::disconnect(progress);
             check(progressUpdates==0,"maintenance observations do not redraw connection progress");
+            window.findChild<QPushButton *>("detailsButton")->click();
             const auto detail=window.findChild<QLabel *>("statusDetailLabel")->text();
             check(detail.contains("Last Session renewal: Succeeded") && detail.contains("Last Traffic keepalive (campus DNS): Unavailable")
                 && detail.contains("authorized") && detail.contains(observedAt.toLocalTime().toString(Qt::ISODate))
                 && window.findChild<QSystemTrayIcon *>()->toolTip().contains(detail),
                 "window and tray distinguish observed renewal from unavailable traffic probing and show its time");
+            window.findChild<ConnectionDetailsDialog *>()->reject();
         }
         auto *preferencesAction=window.findChild<QAction *>("preferencesAction");
         check(preferencesAction,"application preferences must be discoverable without a preset configuration");
