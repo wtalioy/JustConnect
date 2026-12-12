@@ -358,6 +358,11 @@ MainWindow::MainWindow(
         },
         this
     );
+    connect(connectionUiController,&ConnectionUiController::backgroundFailure,this,[this](const QString &message) {
+        // The detailed error dialog is already the fallback on desktops without notifications.
+        if (QSystemTrayIcon::isSystemTrayAvailable() && QSystemTrayIcon::supportsMessages())
+            showNotification("VPN",message,QSystemTrayIcon::Warning);
+    });
     connect(connectionUiController,&ConnectionUiController::configurationRequested,this,[this] {
         showConnectionSettings();
         if (settingWindow) settingWindow->setConnectAfterSave(true);

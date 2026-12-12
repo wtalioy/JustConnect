@@ -63,6 +63,7 @@ public:
     void clearAuthenticationCache();
     void prepareForQuit();
 signals:
+    void backgroundFailure(const QString &message);
     void configurationRequested();
     void readyToQuit();
     void quitFailed(const QString &code);

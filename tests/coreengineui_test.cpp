@@ -421,6 +421,10 @@ static void onlineExpiryOffersOneReauthentication() {
     ConnectionUiController controller(&parent,&connectButton,&trayAction,&session,&proxy,nullptr,&dialogs,&logger,
         &access,[&]{return &settings;},[&]{return CredentialAccess::source(settings,{});},
         [&](const QString &,const QString &,QSystemTrayIcon::MessageIcon){++notices;},nullptr,noOfficialClient);
+    QObject::connect(&controller,&ConnectionUiController::backgroundFailure,[&](const QString &message){
+        check(message=="Connection failed","a hidden window requests a tray message when the session expires");
+        ++notices;
+    });
     QObject::connect(&session,&ConnectionSession::finished,[&](ConnectionError){++finishes;});
     const auto source=CredentialAccess::source(settings,{});ConnectionCredentialVault vault(*store);
     check(vault.saveAuthenticationCache(source.scope,source.connectionOptions,{"alice","expired-cookie"}).succeeded(),"seed online session authentication");
@@ -531,9 +535,12 @@ static void platformFailureDetailAppearsInTheErrorDialog() {
     ConnectionSession session(engine,nullptr,network);SystemProxySession proxy(std::make_unique<ProxyBackend>());
     AuthDialogCoordinator dialogs(&parent);ApplicationLogger logger;
     CredentialAccess access(std::make_unique<MemoryCredentialStore>());
+    QStringList notices;
     ConnectionUiController controller(&parent,&connectButton,&trayAction,&session,&proxy,nullptr,&dialogs,&logger,
         &access,[&]{return &settings;},[&]{return CredentialAccess::source(settings,{});},
-        [](const QString &,const QString &,QSystemTrayIcon::MessageIcon){},nullptr,noOfficialClient);
+        [&](const QString &,const QString &message,QSystemTrayIcon::MessageIcon){notices.append(message);},nullptr,noOfficialClient);
+    QObject::connect(&controller,&ConnectionUiController::backgroundFailure,[&](const QString &message){notices.append(message);});
+    parent.show();
     bool errorShown=false;QTimer closeError;
     QObject::connect(&closeError,&QTimer::timeout,[&]{
         for(auto *widget:QApplication::topLevelWidgets()) if(auto *box=qobject_cast<PromptDialog *>(widget);box && box->isVisible()) {
@@ -612,6 +619,11 @@ static void platformFailureDetailAppearsInTheErrorDialog() {
     check(session.start(local,{}),"start the invalid configuration fixture");
     emit engine->finished(ConnectionError::INVALID_CONFIGURATION);
     check(edits==4,"open the editor once without retrying an invalid connection");
+    check(notices.isEmpty(),"a detailed failure dialog must not create a second tray or fallback notice");
+    check(session.start(local,{}),"establish a proxy before an unexpected interruption");
+    emit engine->connectionEstablished();
+    emit engine->finished(ConnectionError::NETWORK_FAILED);
+    check(notices==QStringList{"VPN disconnected unexpectedly"},"an interrupted session still notifies once");
 }
 
 static void failedNetworkRecoveryOffersRetryWhileCoreStops() {

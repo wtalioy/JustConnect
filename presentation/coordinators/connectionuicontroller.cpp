@@ -114,22 +114,20 @@ ConnectionUiController::ConnectionUiController(
                 return;
             }
             promptCredentials={};cacheCredentialsRequired=false;
-            if (error != ConnectionError::NONE)
-            {
-                this->notificationHandler(
-                    "VPN",
-                    !this->connectionSession->dnsConflictSource().isEmpty()
-                        ? tr("Automatic routing stopped due to a DNS conflict. Network recovery is complete.")
-                        : this->connectionSession->state()==ConnectionState::Interrupted
-                            ? tr("VPN disconnected unexpectedly") : tr("Connection failed"),
-                    QSystemTrayIcon::MessageIcon::Warning
-                );
-            }
             refreshActions();
-            if (this->connectionSession->state() != ConnectionState::Interrupted)
-            {
-                showConnectionError(error);
+            if (error==ConnectionError::NONE) return;
+            const bool interrupted=this->connectionSession->state()==ConnectionState::Interrupted;
+            if (interrupted || !this->parentWidget->isVisible()) {
+                const auto notice=!this->connectionSession->dnsConflictSource().isEmpty()
+                    ? tr("Automatic routing stopped due to a DNS conflict. Network recovery is complete.")
+                    : interrupted ? tr("VPN disconnected unexpectedly") : tr("Connection failed");
+                if (interrupted) {
+                    this->notificationHandler("VPN",notice,QSystemTrayIcon::Warning);
+                    return;
+                }
+                emit backgroundFailure(notice);
             }
+            showConnectionError(error);
         }
     );
     connect(connectionSession,&ConnectionSession::stateChanged,this,[this] { refreshActions(); });
