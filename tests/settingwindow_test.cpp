@@ -27,7 +27,6 @@
 #include "presentation/i18n/applicationlanguage.h"
 #include <QTemporaryDir>
 #include <QTimer>
-#include <QElapsedTimer>
 #include <QComboBox>
 #include <QSemaphore>
 #include <atomic>
@@ -64,16 +63,9 @@ static int checkFormRows(QWidget *view) {
 }
 static void write(const QString &path,const QByteArray &data) { check(QDir().mkpath(QFileInfo(path).absolutePath()),"create fixture directory"); QFile f(path); check(f.open(QIODevice::WriteOnly) && f.write(data)==data.size(),"write fixture"); }
 static QByteArray read(const QString &path) { QFile f(path); check(f.open(QIODevice::ReadOnly),"read fixture"); return f.readAll(); }
-template<class P> static void until(P done) {
-    QElapsedTimer timer;timer.start();
-    while (!done() && timer.elapsed()<6000) QApplication::processEvents(QEventLoop::AllEvents,10);
-    check(done(),"bounded settings operation");
-}
-int main(int argc,char **argv) {
-    QTemporaryDir directory; check(directory.isValid(),"isolated settings");
-    QStandardPaths::setTestModeEnabled(true);
-    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
-    QApplication app(argc,argv);
+#define waitForSettings(...) UiWait::until(__FILE__, __LINE__, __VA_ARGS__, 6000)
+
+static void exerciseSettings(QApplication &app,const QTemporaryDir &directory) {
     ApplicationAppearance::install();
     app.setApplicationName("JustConnect settings test-"+QUuid::createUuid().toString(QUuid::Id128));
     app.setOrganizationName("JustConnect-test");
@@ -92,7 +84,7 @@ int main(int argc,char **argv) {
     settings.setValue("JustConnect/DNSTTL",61);settings.setValue("JustConnect/KeepAliveMode","target");
     settings.setValue("JustConnect/KeepAliveURL","https://campus.example.invalid/status");settings.sync();
     auto backend=std::make_unique<MemoryCredentialStore>();auto *store=backend.get();CredentialAccess access(std::move(backend));
-    auto ready=[&] {until([&]{return !access.isBusy(settings.fileName());});app.processEvents();};
+    auto ready=[&] {waitForSettings([&]{return !access.isBusy(settings.fileName());});app.processEvents();};
     QTimer unexpectedMessage;
     QObject::connect(&unexpectedMessage,&QTimer::timeout,[&] {
         for (auto *widget:QApplication::topLevelWidgets()) if(auto *box=qobject_cast<PromptDialog *>(widget);box && box->isVisible()) {
@@ -219,7 +211,7 @@ int main(int argc,char **argv) {
     auto open=[&] { auto *window=new SettingWindow(nullptr,&access,CredentialAccess::source(settings,ApplicationPaths::clientDataFile("fixture"))); window->show();ready(); return window; };
     const auto edit=[&](QSettings &profile) {
         auto *editor=new SettingWindow(nullptr,&access,CredentialAccess::source(profile,{}));
-        editor->show();until([&]{return !access.isBusy(profile.fileName());});app.processEvents();
+        editor->show();waitForSettings([&]{return !access.isBusy(profile.fileName());});app.processEvents();
         return editor;
     };
     {
@@ -272,7 +264,7 @@ int main(int argc,char **argv) {
         capture(editor,"account-linked");
         editor->findChild<QCheckBox *>("rememberAuthenticationCheckBox")->setChecked(false);
         editor->findChild<QPushButton *>("saveProfileButton")->click();
-        until([&]{return !access.isBusy(linked.fileName());});
+        waitForSettings([&]{return !access.isBusy(linked.fileName());});
         check(linked.value("Credential/Username")=="example-user","disabling reuse preserves the account binding");
         editor=edit(linked);
         editor->findChild<QLineEdit *>("serverAddressLineEdit")->setText("vpn.second.invalid");
@@ -280,7 +272,7 @@ int main(int argc,char **argv) {
         method->setCurrentIndex(method->findData("cas"));
         check(editor->findChild<QLabel *>("linkedAccountLabel")->isHidden(),"a different gateway cannot display the previous account");
         editor->findChild<QPushButton *>("saveProfileButton")->click();
-        until([&]{return !access.isBusy(linked.fileName());});
+        waitForSettings([&]{return !access.isBusy(linked.fileName());});
         check(linked.value("JustConnect/ServerAddress")=="vpn.second.invalid" && linked.value("Credential/Username").toString().isEmpty(),
             "a hidden web account does not follow a change of gateway");
     }
@@ -483,7 +475,7 @@ int main(int argc,char **argv) {
     check(temporaryNotices==1 && lifetime->isVisibleTo(window) && lifetime->text().contains("until you quit"),
         "memory-only save notifies once and the editor shows the lifetime on re-open");
     auto *clear=window->findChild<QPushButton *>("clearCredentialButton");
-    until([&]{return clear->parentWidget()->rect().contains(clear->geometry());});
+    waitForSettings([&]{return clear->parentWidget()->rect().contains(clear->geometry());});
     capture(window,"temporary-credentials");
     store->sessionOnly=false;
     auto *username=window->findChild<QLineEdit *>("usernameLineEdit");
@@ -493,6 +485,7 @@ int main(int argc,char **argv) {
     username->setText("fixture-user");
     check(clear->isEnabled(),"returning to the saved account restores explicit cleanup");
     window->reject();ready();window=open();
+    std::cerr<<"Settings: clear one account\n";
     expectedText=QCoreApplication::translate("SettingWindow","Clear saved passwords and authenticator keys for %1? Other accounts are unaffected.").arg("fixture-user");confirmAction=true;
     window->findChild<QPushButton *>("clearCredentialButton")->click();ready();expectedText.clear();confirmAction=false;
     check(vault.load(source.scope,secured,loaded).status==CredentialStatus::NotFound
@@ -510,6 +503,7 @@ int main(int argc,char **argv) {
         check(vault.save(snapshot.scope,secured).succeeded(),"seed isolated late-result account");
         return snapshot;
     };
+    std::cerr<<"Settings: discard a stale read and save the other account\n";
     const auto alice=seed("alice","alice-secret"),bob=seed("bob","bob-secret");
     QSemaphore entered,resume;std::atomic_bool gated=false;
     store->beforeRead=[&] {
@@ -527,12 +521,13 @@ int main(int argc,char **argv) {
     save->click();
     check(!save->isEnabled() && !password->isEnabled(),"a queued save freezes the submitted draft");
     resume.release();
-    until([&]{return accepted && !access.isBusy(alice.path) && !access.isBusy(bob.path);});
+    waitForSettings([&]{return accepted && !access.isBusy(alice.path) && !access.isBusy(bob.path);});
     store->beforeRead={};
     check(vault.load(alice.scope,alice.connectionOptions,loaded).succeeded() && loaded.password=="alice-secret"
         && vault.load(bob.scope,bob.connectionOptions,loaded).succeeded() && loaded.password=="manual-draft"
         && loaded.totpSecret=="saved-totp",
         "a queued save applies the password edit to the correct account and preserves its unread TOTP");
+    std::cerr<<"Settings: roll back a failed connection and retry\n";
     QSettings newDraft(directory.filePath("new-draft.ini"),QSettings::IniFormat);
     DefaultSettings::reset(newDraft);
     const auto draftSource=CredentialAccess::source(newDraft,{});
@@ -553,7 +548,7 @@ int main(int argc,char **argv) {
     expectedText=QCoreApplication::translate("SettingWindow","Could not create the connection. Check file permissions and try again.");
     shown=false;
     draftSave->click();
-    until([&]{return shown && publicationAttempts==1 && !draft->isSaving();});
+    waitForSettings([&]{return shown && publicationAttempts==1 && !draft->isSaving();});
     newDraft.sync();
     const auto staged=SavedConnectionService::load(newDraft);
     check(draft->isVisible() && !draftAccepted && staged.credentials.username=="draft-account"
@@ -564,9 +559,10 @@ int main(int argc,char **argv) {
     allowPublish=true;
     expectedText.clear();
     draftSave->click();
-    until([&]{return draftAccepted && !access.isBusy(draftSource.path);});
+    waitForSettings([&]{return draftAccepted && !access.isBusy(draftSource.path);});
     check(publicationAttempts==2 && vault.load(draftSource.scope,staged,loaded).succeeded() && loaded.password=="draft-secret",
         "retry publishes the same draft and preserves its securely stored credential");
+    std::cerr<<"Settings: switch sign-in methods\n";
     // Retain the SMS/SSO contracts of the removed wizard in the shared editor.
     for (const auto &method:QStringList{"smsCheckCode","cas","httpsOauth2"}) {
         QSettings account(directory.filePath(method+".ini"),QSettings::IniFormat);DefaultSettings::reset(account);
@@ -574,16 +570,30 @@ int main(int argc,char **argv) {
         account.setValue("JustConnect/AuthID","selected-method");account.setValue("JustConnect/LoginDomain","campus");
         account.setValue("JustConnect/PhoneCountryCode","86");account.setValue("JustConnect/PhoneNumber","123456");account.sync();
         auto *editor=new SettingWindow(nullptr,&access,CredentialAccess::source(account,{}));editor->show();
-        until([&]{return !access.isBusy(account.fileName());});app.processEvents();
+        waitForSettings([&]{return !access.isBusy(account.fileName());});app.processEvents();
         auto *country=editor->findChild<QLineEdit *>("countryCodeLineEdit");auto *phone=editor->findChild<QLineEdit *>("phoneNumberLineEdit");
         check(!editor->findChild<QLineEdit *>("passwordLineEdit")->isVisibleTo(editor)
             && phone->isVisibleTo(editor)==(method=="smsCheckCode"),"the editor exposes only the selected method's credential fields");
         if (method=="smsCheckCode") {country->setText("852");phone->setText("98765432");}
-        editor->findChild<QPushButton *>("saveProfileButton")->click();until([&]{return !access.isBusy(account.fileName());});app.processEvents();
+        editor->findChild<QPushButton *>("saveProfileButton")->click();waitForSettings([&]{return !access.isBusy(account.fileName());});app.processEvents();
         check(account.value("JustConnect/AuthType")==method && account.value("JustConnect/AuthID")=="selected-method"
             && SavedConnectionService::load(account).endpoint.phone==(method=="smsCheckCode" ? "852-98765432" : "86-123456"),
             "SMS editing and credential-free SSO saves retain their method identity and hidden phone values");
         QApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     }
     std::cout<<"PASS: real settings validation, failures, verified legacy quarantine, import/reset cancellation and export\n";
+}
+
+int main(int argc,char **argv) {
+    QTemporaryDir directory; check(directory.isValid(),"isolated settings");
+    QStandardPaths::setTestModeEnabled(true);
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    QApplication app(argc,argv);
+    app.setQuitOnLastWindowClosed(false);
+    // Asynchronous saves can open a modal confirmation. Run the desktop event loop throughout.
+    QTimer::singleShot(0,&app,[&] {
+        exerciseSettings(app,directory);
+        app.quit();
+    });
+    return app.exec();
 }
