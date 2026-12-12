@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QThread>
+#include <algorithm>
 #include <iostream>
 #include <stdexcept>
 
@@ -148,7 +149,9 @@ try
     };
     settle();check(diagnostics.fields()==confirmedFields,"an unchanged refresh does not change visible text or row count");
     engine->failNetwork=true;check(policy.refresh(),"request failed-read regression");settle();
-    check(!diagnostics.report().contains("HTTP 18080") && !diagnostics.report().contains("campus Configured") && !diagnostics.fields().at(2).value.contains("192.0.2.53"),
+    const auto failedRead=diagnostics.fields();
+    check(!diagnostics.report().contains("HTTP 18080") && !diagnostics.report().contains("campus Configured")
+        && std::none_of(failedRead.begin(),failedRead.end(),[](const auto &row){ return row.value.contains("192.0.2.53"); }),
         "a failed read immediately invalidates previously confirmed display data");
     engine->failNetwork=false;check(policy.refresh(),"retry the failed read");settle();
     check(diagnostics.fields()==confirmedFields,"a successful retry restores confirmed display rows");
@@ -200,6 +203,9 @@ try
     report=diagnostics.report();
     check(report.contains("DNS conflict: Windows global DNS search list") && report.contains("Recovery: Network recovery complete")
         && !report.contains("internal.campus.test"),"report the DNS source category and confirmed cleanup without the suffix");
+    const auto summary=report.section('\n',1,5);
+    check(summary.contains("DNS conflict:") && summary.contains("Recovery:") && summary.contains("Result:"),
+          "the failure and recovery result precede unavailable network information");
     network->activation={};
     check(connection.start({}, {}) && !diagnostics.report().contains("HTTP 18080") && !diagnostics.report().contains("DNS conflict"),
         "a new generation cannot borrow a previous connection's display snapshot");

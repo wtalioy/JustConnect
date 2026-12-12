@@ -801,6 +801,17 @@ static void languagePreferences(MainWindow &window) {
         check(!button->text().isEmpty() && !button->isFlat() && !button->icon().isNull()
             && button->height()==copy->height() && button->iconSize()==copy->iconSize()
             && button->width()>=button->sizeHint().width(),"overview actions share labeled, unclipped buttons");
+    auto *overview=details->findChild<QTreeWidget *>("diagnosticReport");
+    details->resize(details->width(),460);
+    QCoreApplication::processEvents();
+    const auto visible=[overview](const QString &label) {
+        const auto matches=overview->findItems(label,Qt::MatchExactly);
+        if (matches.size()!=1) return false;
+        const auto rect=overview->visualItemRect(matches.first());
+        return rect.isValid() && rect.top()>=0 && rect.bottom()<overview->viewport()->height();
+    };
+    check(visible(QStringLiteral("首次失败")) && visible(QStringLiteral("最近失败")),
+        "both failure reasons fit above the fold on a short screen");
     const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
     if (!report.isEmpty()) check(details->grab().save(QDir(report).filePath("diagnostics-zh.png")),"save the translated overview");
     for (const qreal ratio:{1.0,1.5,2.0}) {
@@ -824,7 +835,7 @@ static void languagePreferences(MainWindow &window) {
         "the same codes acquire translated reasons when changing language");
     check(details->isVisible() && details->windowTitle()==QString::fromUtf8("连接详情")
         && window.findChild<QAction *>("checkUpdateAction")->toolTip().contains(QString::fromUtf8("已禁用"))
-        && window.findChild<QTreeWidget *>("diagnosticReport")->topLevelItem(2)->text(0)==QString::fromUtf8("解析来源"),
+        && overview->findItems(QStringLiteral("解析来源"),Qt::MatchExactly).size()==1,
         "subsequent details and update status use the selected language without a network check");
     changeLanguageFromSettings(window,"en");
     copy->click();
@@ -833,7 +844,13 @@ static void languagePreferences(MainWindow &window) {
         "changing back retains the first failure and the notice");
     check(details->isVisible() && details->windowTitle()=="Connection details" && action->text()=="Connect"
         && window.findChild<QAction *>("checkUpdateAction")->toolTip().contains("Disabled")
-        && window.findChild<QTreeWidget *>("diagnosticReport")->topLevelItem(2)->text(0)=="DNS sources","switching back updates an already open details window");
+        && overview->findItems("DNS sources",Qt::MatchExactly).size()==1,"switching back updates an already open details window");
+    overview->scrollToBottom();
+    check(!visible("First failure"),"the lower network rows can be inspected separately");
+    details->reject();
+    window.findChild<QPushButton *>("detailsButton")->click();
+    QCoreApplication::processEvents();
+    check(visible("First failure") && visible("Latest failure"),"reopening details restores the failure summary");
     details->reject();
 }
 

@@ -140,6 +140,7 @@ void ConnectionDetailsDialog::openDetails()
 {
     if (!isVisible()) {
         ui->detailsTabs->setCurrentIndex(0);
+        ui->diagnosticReport->scrollToTop();
         ui->detailsTabs->tabBar()->setFocus();
     }
     if (ui->overviewTab->isVisibleTo(this)) updateDiagnostics();

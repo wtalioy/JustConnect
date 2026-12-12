@@ -300,10 +300,6 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields(bool forSharin
         const bool disconnected=connection->state()==ConnectionState::Disconnected;
         if (disconnected && (!progress.isEmpty() || !firstFailure.isEmpty() || !warning.isEmpty()))
             rows.append({tr("Current status"),tr("Disconnected")});
-        append(disconnected ? tr("Last session step") : tr("Last step"),progress);
-        append(tr("First failure"),firstFailure);
-        if (firstFailure != latestFailure) append(tr("Latest failure"),latestFailure);
-        append(tr("Latest notice"),warning);
         if (connection->state()==ConnectionState::Failed || connection->state()==ConnectionState::Interrupted) {
             static const QHash<ConnectionError,const char *> reasons{
                 {ConnectionError::TIMED_OUT,QT_TR_NOOP("Timed out")},
@@ -325,6 +321,10 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields(bool forSharin
             rows.append({tr("Result"),connection->signInRejected() ? tr("Gateway did not accept sign-in")
                 : tr(reasons.value(connection->error(),QT_TR_NOOP("Connection stopped")))});
         }
+        append(tr("First failure"),firstFailure);
+        if (firstFailure != latestFailure) append(tr("Latest failure"),latestFailure);
+        append(disconnected ? tr("Last session step") : tr("Last step"),progress);
+        append(tr("Latest notice"),warning);
     };
     const auto inactiveExit=connection->isActive() ? unknown : tr("Not active");
     if (usesLocalProxy()) {
@@ -334,12 +334,10 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields(bool forSharin
                                         ? tr("SOCKS5 %1").arg(proxyOptions.socksBind)
                                         : tr("HTTP %1 · SOCKS %2").arg(proxyOptions.httpBind, proxyOptions.socksBind))
                                  : tr("Not active");
-        QList<Field> result{
-            {tr("Routing mode"),tr("Local proxy only")},
-            {tr("Local entry"),entry},
-            {tr("System capture"),tr("Off")},
-            {tr("Campus exit"),ready ? tr("Campus tunnel") : inactiveExit}};
+        QList<Field> result{{tr("Routing mode"),tr("Local proxy only")},{tr("Local entry"),entry}};
         appendEvents(result);
+        result.append({tr("System capture"),tr("Off")});
+        result.append({tr("Campus exit"),ready ? tr("Campus tunnel") : inactiveExit});
         return result;
     }
     const auto model = confirmedModel;
@@ -366,8 +364,22 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields(bool forSharin
                          : ready                             ? tr("Ready")
                          : connection->isActive()            ? tr("In progress")
                                                              : tr("Not active");
-    QList<Field> result{{tr("System capture"),capture},
-        {tr("Local entry"),connection->isActive() ? tr("HTTP %1 · SOCKS %2").arg(endpoint("http"),endpoint("socks")) : tr("Not active")}};
+    QList<Field> result{{tr("Routing mode"),tr("Automatic routing")}};
+    const auto conflict=connection->dnsConflictSource();
+    if (!conflict.isEmpty()) result.append({tr("DNS conflict"),conflict});
+    const bool restoring=proxy->isBusy() || (connection->phase()==ConnectionPhase::NetworkRestoring && connection->isActive());
+    const auto recovery = connection->networkRecoveryFailed() ? tr("Retry network recovery")
+                          : restoring ? tr("In progress")
+                          : proxy->needsCleanup() ? tr("Browser proxy ownership retained")
+                          : connection->phase() == ConnectionPhase::NetworkRestoring ? tr("Network recovery complete")
+                          : tr("No pending browser restoration");
+    const bool showRecoveryFirst=!conflict.isEmpty() || connection->networkRecoveryFailed() || restoring
+        || (proxy->needsCleanup() && !ready);
+    const auto afterConflict=result.size();
+    appendEvents(result);
+    result.append({tr("System capture"),capture});
+    result.append({tr("Local entry"),connection->isActive()
+        ? tr("HTTP %1 · SOCKS %2").arg(endpoint("http"),endpoint("socks")) : tr("Not active")});
     QString dns = unknown;
     if (confirmed)
     {
@@ -381,7 +393,6 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields(bool forSharin
                   .arg(resources["domain_dns_names"].toArray().size());
     }
     result.append({tr("DNS sources"),dns});
-    result.append({tr("Routing mode"),tr("Automatic routing")});
     const auto rules = confirmed ? tr("%1 IP rules · %2 domain patterns · %3 protected scopes · %4 overlaps")
                                        .arg(resources["ip_resources"].toArray().size())
                                        .arg(resources["domain_resources"].toObject().size())
@@ -397,16 +408,7 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields(bool forSharin
                           : clashActive ? tr("Clash %1 · TUN %2").arg(mode, tun ? tr("On") : tr("Off"))
                                         : tr("System routing");
     result.append({tr("Ordinary exit"),ordinary});
-    const auto conflict=connection->dnsConflictSource();
-    if (!conflict.isEmpty()) result.append({tr("DNS conflict"),conflict});
-    const auto recovery = connection->networkRecoveryFailed() ? tr("Retry network recovery")
-                          : proxy->isBusy() || (connection->phase() == ConnectionPhase::NetworkRestoring && connection->isActive())
-                              ? tr("In progress")
-                          : proxy->needsCleanup() ? tr("Browser proxy ownership retained")
-                          : connection->phase() == ConnectionPhase::NetworkRestoring ? tr("Network recovery complete")
-                          : tr("No pending browser restoration");
-    result.append({tr("Recovery"),recovery});
-    appendEvents(result);
+    result.insert(showRecoveryFirst ? afterConflict : result.size(),{tr("Recovery"),recovery});
     return result;
 }
 
