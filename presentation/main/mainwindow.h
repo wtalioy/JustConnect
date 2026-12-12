@@ -99,7 +99,7 @@ private:
     void changeClashScript(const QString &path, const std::optional<ClashExtension::Export> &prepared);
     void showClashFeedback(const char *message);
 
-    bool switchConnection(const QString &connectionId);
+    void switchConnection(const QString &connectionId);
 
     void createConnection();
 
@@ -115,7 +115,6 @@ private:
     QAction *trayCloseAction;
     QAction *connectionActionsSeparator;
     QActionGroup *switchGroup;
-    QActionGroup *traySwitchGroup;
     QAction *addConnectionAction;
     QAction *copyClashScriptAction;
     QAction *importClashScriptAction;

@@ -764,9 +764,9 @@ void MainWindow::setupConnectionMenu()
     auto *popup = new QMenu(ui->profileMenuButton);
     ui->profileMenuButton->setMenu(popup);
     switchGroup = new QActionGroup(ui->profileMenu);
-    traySwitchGroup = new QActionGroup(trayConnectionMenu);
-    switchGroup->setExclusive(true);
-    traySwitchGroup->setExclusive(true);
+    connect(switchGroup,&QActionGroup::triggered,this,[this](QAction *action) {
+        switchConnection(action->data().toString());
+    });
     connectionActionsSeparator = ui->profileMenu->addSeparator();
     ui->profileMenu->addAction(ui->settingAction);
     addConnectionAction = ui->profileMenu->addAction(tr("Add connection…"));
@@ -820,27 +820,23 @@ void MainWindow::refreshConnectionMenu()
     const auto defaultName = currentConnectionId.isEmpty() && !overrideConfiguration
         ? connectionName()
         : defaultConnectionLabel(QSettings(SavedConnectionStore().connectionPath({}), QSettings::IniFormat));
-    const auto updateMenu = [&](QMenu *menu, QActionGroup *group, QAction *before = nullptr) {
-        if (rebuild) {
-            qDeleteAll(group->actions());
-            for (const auto &id : connectionIds) {
-                auto *action = new QAction(id, menu);
-                menu->insertAction(before, action);
-                action->setData(id);
-                action->setCheckable(true);
-                group->addAction(action);
-                connect(action, &QAction::triggered, this, [this, id] { switchConnection(id); });
-            }
+    if (rebuild) {
+        qDeleteAll(actions);
+        for (const auto &id : connectionIds) {
+            auto *action=switchGroup->addAction(id);
+            action->setData(id);
+            action->setCheckable(true);
         }
-        for (auto *action : group->actions()) {
-            const auto id = action->data().toString();
-            if (id.isEmpty()) action->setText(defaultName);
-            action->setChecked(id == currentConnectionId && (id.isEmpty() || !overrideConfiguration));
-        }
-    };
-    updateMenu(ui->profileMenu, switchGroup, connectionActionsSeparator);
-    updateMenu(trayConnectionMenu, traySwitchGroup);
-    if (rebuild) ui->profileMenuButton->menu()->insertActions(connectionActionsSeparator, switchGroup->actions());
+        const auto choices=switchGroup->actions();
+        ui->profileMenu->insertActions(connectionActionsSeparator,choices);
+        ui->profileMenuButton->menu()->insertActions(connectionActionsSeparator,choices);
+        trayConnectionMenu->addActions(choices);
+    }
+    for (auto *action : switchGroup->actions()) {
+        const auto id=action->data().toString();
+        if (id.isEmpty()) action->setText(defaultName);
+        action->setChecked(!overrideConfiguration && id==currentConnectionId);
+    }
 
     updateClashExport();
     const bool currentProfileIsManaged = !currentConnectionId.isEmpty() && !overrideConfiguration;
@@ -956,23 +952,23 @@ void MainWindow::changeClashScript(const QString &path, const std::optional<Clas
     });
 }
 
-bool MainWindow::switchConnection(const QString &connectionId)
+void MainWindow::switchConnection(const QString &connectionId)
 {
     if (!savedConnections->usesOverrideConfiguration()
         && connectionId == currentConnectionId)
     {
-        return true;
+        return;
     }
 
     if (connectionSession != nullptr && connectionSession->isActive())
     {
         PresentationHelpers::showMessage(this, tr("Could not switch connection"), tr("Disconnect before switching connections."),PromptDialog::Tone::Warning);
         refreshConnectionMenu();
-        return false;
+        return;
     }
 
     if (connectionUiController->isConfigurationSaving() || (settingWindow && settingWindow->isSaving())) {
-        PresentationHelpers::showMessage(this,tr("Saving connection"),tr("Wait for the save before switching connections."));refreshConnectionMenu();return false;
+        PresentationHelpers::showMessage(this,tr("Saving connection"),tr("Wait for the save before switching connections."));refreshConnectionMenu();return;
     }
     if (settingWindow != nullptr)
     {
@@ -983,7 +979,7 @@ bool MainWindow::switchConnection(const QString &connectionId)
     {
         PresentationHelpers::showMessage(this,tr("Could not switch connection"),tr("Could not save the current connection or read the selected connection. Check the file permissions and contents."),PromptDialog::Tone::Warning);
         refreshConnectionMenu();
-        return false;
+        return;
     }
     settings = savedConnections->settings();
     currentConnectionId = savedConnections->currentConnectionId();
@@ -993,7 +989,6 @@ bool MainWindow::switchConnection(const QString &connectionId)
     refreshConnectionMenu();
 
     qInfo().noquote() << tr("Switched connection");
-    return true;
 }
 
 void MainWindow::createConnection()

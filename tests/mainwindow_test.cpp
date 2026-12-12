@@ -590,6 +590,9 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
     const auto homeActions = menu->actions();
     const auto trayActions = trayMenu->actions();
     const auto menuBarActions = menuBarProfiles->actions();
+    for (auto *action:trayActions)
+        check(action->isCheckable() && homeActions.contains(action) && menuBarActions.contains(action),
+            "all three menus share profile selection and the tray contains no editing commands");
     auto *diagnostics=window.findChild<ConnectionDiagnostics *>();
     auto *session=window.findChild<ConnectionSession *>();
     for (int i=0;i<10;++i) for (const auto &name:QStringList{profile,initial}) {
