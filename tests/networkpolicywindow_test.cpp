@@ -85,10 +85,14 @@ int main(int argc, char **argv) try
     NetworkPolicySession session(&engine, readDns);
     NetworkPolicyWindow window(&session);
     window.show();
+    auto *tabs = window.findChild<QTabWidget *>();
     const auto capture=[&](const QString &name) {
         const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
         if (!report.isEmpty()) {
             QCoreApplication::processEvents();
+            const auto label=tabs->tabText(tabs->currentIndex());
+            check(!label.isEmpty() && tabs->fontMetrics().inFont(label.front()),
+                "network protection previews need a font for the active tab language");
             check(window.grab().save(QDir(report).filePath("policy-"+name+".png")),"save network protection preview");
         }
     };
@@ -96,7 +100,6 @@ int main(int argc, char **argv) try
     auto *retry = window.findChild<QPushButton *>("retryNetworkPolicy");
     auto *status = window.findChild<QLabel *>("networkPolicyStatus");
     auto *dns = window.findChild<QTreeWidget *>("networkPolicyDnsNamespaces");
-    auto *tabs = window.findChild<QTabWidget *>();
     check(tree && retry && status && tree->topLevelItemCount() == 0 && retry->isHidden(), "Inactive model became actionable");
     emit engine.sessionStarted("1");
     check(tree->topLevelItemCount() == 0, "Pending model retained rows");
