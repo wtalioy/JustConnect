@@ -3,11 +3,12 @@
 #include <QElapsedTimer>
 #include <QSettings>
 #include <functional>
+#include "core/connectionerror.h"
 #include "infrastructure/settings/credentialaccess.h"
+#include "presentation/widgets/serversettingswidget.h"
 class QLabel;
 class QCheckBox;
 class QPushButton;
-class ServerSettingsWidget;
 class CoreEngine;
 class AuthMethodsQuery;
 class ControllerSelectionCoordinator;
@@ -20,7 +21,7 @@ public:
     SettingWindow(QWidget *parent,CredentialAccess *credentials,const CredentialSource &source,
         CoreEngine *queryEngine=nullptr,DraftPublisher publishDraft={});
     void setProfileEditable(bool editable);
-    void setConnectAfterSave(bool connect);
+    void prepareToConnect(ConnectionError reason=ConnectionError::NONE);
     ~SettingWindow() override;
     bool isSaving() const {return saving || savePending;}
 signals:
@@ -41,6 +42,8 @@ private:
     void updateBusy();
     void clearDraftCredentials();
     void saveSettings();
+    using Field=ServerSettingsWidget::Field;
+    int focusError(Field field,int line=0);
     void explainInvalidSettings(const ConnectionOptions &options);
     void saveDraft(const QVariantMap &changes,const ConnectionOptions &options,bool edited);
     void queryMethods();

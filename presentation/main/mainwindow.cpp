@@ -363,9 +363,9 @@ MainWindow::MainWindow(
         if (QSystemTrayIcon::isSystemTrayAvailable() && QSystemTrayIcon::supportsMessages())
             showNotification("VPN",message,QSystemTrayIcon::Warning);
     });
-    connect(connectionUiController,&ConnectionUiController::configurationRequested,this,[this] {
+    connect(connectionUiController,&ConnectionUiController::configurationRequested,this,[this](ConnectionError reason) {
         showConnectionSettings();
-        if (settingWindow) settingWindow->setConnectAfterSave(true);
+        if (settingWindow) settingWindow->prepareToConnect(reason);
     });
     qApp->installEventFilter(this);
     QApplication::setQuitOnLastWindowClosed(false);

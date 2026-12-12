@@ -148,7 +148,7 @@ static void exerciseSettings(QApplication &app,const QTemporaryDir &directory) {
       check(keyLabel->geometry().right()<authenticator->x()
           && std::abs(keyLabel->geometry().center().y()-authenticator->geometry().center().y())<=1,
           "a taller font keeps the authenticator label aligned with the input on short screens");
-      initial->setConnectAfterSave(true);int intents=0;
+      initial->prepareToConnect();int intents=0;
       QObject::connect(initial,&SettingWindow::connectRequested,[&]{++intents;});
       initial->findChild<QPushButton *>("saveProfileButton")->click(); ready();
       check(intents==1,"implicit setup resumes the requested connection once after a successful save");
@@ -294,6 +294,19 @@ static void exerciseSettings(QApplication &app,const QTemporaryDir &directory) {
         && rules->toPlainText().contains("other.test 192.0.2.53"),"a duplicate names the actual editor line after leading whitespace");
     rules->clear();
     window->findChild<QComboBox *>("routingModeComboBox")->setCurrentIndex(1);
+    window->findChild<QSpinBox *>("localSocksPortSpinBox")->setValue(19442);
+    window->resize(600,480);
+    app.processEvents();
+    auto *scroll=window->findChild<QScrollArea *>("loginTab");
+    for (auto reason : {ConnectionError::LOCAL_PROXY_LISTEN,ConnectionError::LOCAL_HTTP_LISTEN}) {
+        scroll->verticalScrollBar()->setValue(0);
+        window->prepareToConnect(reason);
+        app.processEvents();
+        auto *field=window->findChild<QSpinBox *>(reason==ConnectionError::LOCAL_HTTP_LISTEN ? "localHttpPortSpinBox" : "localSocksPortSpinBox");
+        check(window->focusWidget()==field && field->findChild<QLineEdit *>()->hasSelectedText()
+            && scroll->viewport()->rect().contains(QRect(field->mapTo(scroll->viewport(),QPoint()),field->size())),
+            "Edit ports reveals and selects the failed listener on a short screen");
+    }
     window->findChild<QSpinBox *>("localSocksPortSpinBox")->setValue(19443);
     expectedText="Choose different ports for SOCKS5 and HTTP, or turn off HTTP.";shown=false;
     window->findChild<QPushButton *>("saveProfileButton")->click();ready();
@@ -389,7 +402,7 @@ static void exerciseSettings(QApplication &app,const QTemporaryDir &directory) {
     window=open(); window->findChild<QPlainTextEdit *>("domainDnsRulesEdit")->setPlainText("service.example.invalid");
     window->findChild<QPushButton *>("saveProfileButton")->click(); ready();
     check(!settings.contains("JustConnect/ExtraArguments") && settings.value("JustConnect/DNSTTL")==61 && settings.value(DefaultSettings::DomainDnsRules)=="service.example.invalid" && read(cache)=="preserved authentication","obsolete-field cleanup, network edits and refreshed URL previews retain valid authentication");
-    window=open();window->setConnectAfterSave(true);int cancelledIntents=0;QObject::connect(window,&SettingWindow::connectRequested,[&]{++cancelledIntents;}); expectedText=QCoreApplication::translate("SettingWindow","Reset this draft to its defaults? Changes take effect after saving.");
+    window=open();window->prepareToConnect();int cancelledIntents=0;QObject::connect(window,&SettingWindow::connectRequested,[&]{++cancelledIntents;}); expectedText=QCoreApplication::translate("SettingWindow","Reset this draft to its defaults? Changes take effect after saving.");
     confirmAction=false;
     window->findChild<QPushButton *>("resetDefaultPushButton")->click();
     check(window->findChild<QLineEdit *>("serverAddressLineEdit")->text()=="changed.example.invalid",

@@ -557,7 +557,11 @@ static void platformFailureDetailAppearsInTheErrorDialog() {
     local.proxy.socksBind="127.0.0.1:32100";
     local.proxy.httpBind="127.0.0.1:32101";
     int edits=0;
-    QObject::connect(&controller,&ConnectionUiController::configurationRequested,[&]{++edits;});
+    QObject::connect(&controller,&ConnectionUiController::configurationRequested,[&](ConnectionError reason) {
+        if (edits<2) check(reason==(edits ? ConnectionError::LOCAL_HTTP_LISTEN : ConnectionError::LOCAL_PROXY_LISTEN),
+            "the editor receives the listener that failed");
+        ++edits;
+    });
     QObject::connect(&closeError,&QTimer::timeout,[&]{
         for(auto *widget:QApplication::topLevelWidgets()) if(auto *box=qobject_cast<PromptDialog *>(widget);box && box->isVisible()) {
             check(box->text().contains(edits ? "HTTP port 32101" : "SOCKS5 port 32100")

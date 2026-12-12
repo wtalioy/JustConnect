@@ -28,7 +28,6 @@
 #include "application/authmethodsquery.h"
 #include "presentation/coordinators/controllerselectioncoordinator.h"
 #include "presentation/presentationhelpers.h"
-#include "presentation/widgets/serversettingswidget.h"
 
 using PresentationHelpers::PromptDialog;
 
@@ -431,8 +430,16 @@ void SettingWindow::updateAuthFields() {
         ? tr("The first saved web sign-in links this connection to that account.")
         : tr("Linked account · %1. Add a connection to use another account.").arg(PresentationHelpers::maskedAccount(account)));
 }
-void SettingWindow::setConnectAfterSave(bool connect) {
-    connectAfterSave=connect;updateBusy();
+int SettingWindow::focusError(Field field,int line) {
+    const int selected=serverEditor->focusError(field,line);
+    if (auto *widget=focusWidget()) ui->loginTab->ensureWidgetVisible(widget);
+    return selected;
+}
+void SettingWindow::prepareToConnect(ConnectionError reason) {
+    connectAfterSave=true;
+    updateBusy();
+    if (reason==ConnectionError::LOCAL_PROXY_LISTEN) focusError(Field::SocksPort);
+    if (reason==ConnectionError::LOCAL_HTTP_LISTEN) focusError(Field::HttpPort);
 }
 void SettingWindow::setProfileEditable(bool editable) {
     if (profileEditable == editable) return;
@@ -468,7 +475,7 @@ void SettingWindow::cancelQuery() {
 void SettingWindow::queryMethods() {
     if (!profileEditable || isSaving() || querying) return;
     if (serverEditor->serverAddress().isEmpty()) {
-        serverEditor->focusError(ServerSettingsWidget::Field::Address);
+        focusError(Field::Address);
         queryStatusText=QT_TR_NOOP("Enter the server address first.");
         queryStatus->setText(tr(queryStatusText));
         queryStatus->show();
@@ -578,7 +585,6 @@ void SettingWindow::clearCredentials() {
 }
 void SettingWindow::explainInvalidSettings(const ConnectionOptions &options)
 {
-    using Field=ServerSettingsWidget::Field;
     const auto warn=[this](const QString &message) {
         PresentationHelpers::showMessage(this,tr("Invalid connection"),message,PromptDialog::Tone::Warning);
     };
@@ -588,7 +594,7 @@ void SettingWindow::explainInvalidSettings(const ConnectionOptions &options)
     probe.endpoint.port=options.endpoint.port;
     const auto invalid=[&] { return EmbeddedCoreEngine::validateConfiguration(probe)==ConnectionError::INVALID_CONFIGURATION; };
     if (invalid()) {
-        serverEditor->focusError(Field::Address);
+        focusError(Field::Address);
         return warn(tr("Enter a server name or IP address without a URL scheme, path or port."));
     }
     const auto reset=[this](const QString &message,const QVariantMap &defaults) {
@@ -614,7 +620,7 @@ void SettingWindow::explainInvalidSettings(const ConnectionOptions &options)
     probe.dns={};
     probe.tls=options.tls;
     if (invalid()) {
-        serverEditor->focusError(Field::ServerCA);
+        focusError(Field::ServerCA);
         return warn(tr("Enter the server CA in PEM format or leave it empty to use system trust."));
     }
     probe.tls={};
@@ -630,7 +636,7 @@ void SettingWindow::explainInvalidSettings(const ConnectionOptions &options)
             if (invalid()) last=mid;
             else first=mid+1;
         }
-        warn(message.arg(serverEditor->focusError(field,first)));
+        warn(message.arg(focusError(field,first)));
         return true;
     };
     if (checkLines(Field::DomainDNS,probe.dns.domainDnsRules,options.dns.domainDnsRules,
@@ -641,7 +647,7 @@ void SettingWindow::explainInvalidSettings(const ConnectionOptions &options)
         probe.proxy.httpBind=options.proxy.httpBind;
         if (invalid()) {
             const bool missing=probe.proxy.socksBind.isEmpty();
-            serverEditor->focusError(missing ? Field::SocksPort : Field::HttpPort);
+            focusError(missing ? Field::SocksPort : Field::HttpPort);
             return warn(missing ? tr("Choose a local SOCKS5 port to use Local proxy only.")
                                 : tr("Choose different ports for SOCKS5 and HTTP, or turn off HTTP."));
         }

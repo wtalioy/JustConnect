@@ -413,7 +413,7 @@ void ConnectionUiController::showConnectionError(ConnectionError error)
         if (PresentationHelpers::actionPrompt(parentWidget,tr("Local proxy unavailable"),
             tr("Could not open %1 port %2. Close the app using it or choose another port.").arg(http ? "HTTP" : "SOCKS5",port),
             tr("Edit ports"),PromptDialog::Tone::Warning))
-            emit configurationRequested();
+            emit configurationRequested(error);
         return;
     }
     case ConnectionError::TIMED_OUT:
