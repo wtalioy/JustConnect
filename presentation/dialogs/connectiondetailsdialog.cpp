@@ -124,8 +124,16 @@ void ConnectionDetailsDialog::setConnectionStatus(const QString &status)
 void ConnectionDetailsDialog::updateDiagnostics()
 {
     QList<QStringList> rows;
-    for (const auto &[label,value]:diagnostics->fields()) rows.append(QStringList{label,value});
-    PresentationHelpers::setTreeRows(ui->diagnosticReport,rows);
+    const auto fields = diagnostics->fields();
+    for (const auto &field:fields) rows.append(QStringList{field.label,field.value});
+    if (PresentationHelpers::setTreeRows(ui->diagnosticReport,rows)) {
+        for (int i = 0; i < fields.size(); ++i) {
+            const auto &field = fields.at(i);
+            auto *item = ui->diagnosticReport->topLevelItem(i);
+            item->setData(1,Qt::AccessibleDescriptionRole,field.code);
+            if (!field.code.isEmpty()) item->setToolTip(1,field.value+" · "+field.code);
+        }
+    }
     const auto local=diagnostics->localProxyActive();
     const auto endpoints=diagnostics->localEndpoints();
     ui->diagnosticRulesButton->setVisible(!local);

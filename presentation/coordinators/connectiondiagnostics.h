@@ -3,7 +3,6 @@
 #include <QObject>
 #include <QPointer>
 #include <QList>
-#include <QPair>
 class ConnectionSession;
 class NetworkPolicySession;
 class SystemProxySession;
@@ -17,7 +16,13 @@ class ConnectionDiagnostics final : public QObject
     QString report() const;
     bool localProxyActive() const;
     ProxyOptions localEndpoints() const;
-    QList<QPair<QString,QString>> fields() const;
+    struct Field {
+        QString label, value, code;
+        bool operator==(const Field &other) const {
+            return label == other.label && value == other.value && code == other.code;
+        }
+    };
+    QList<Field> fields() const;
   signals:
     void changed();
 
@@ -25,7 +30,8 @@ class ConnectionDiagnostics final : public QObject
     QPointer<ConnectionSession> connection;
     QPointer<NetworkPolicySession> policy;
     QPointer<SystemProxySession> proxy;
-    QString generation, mode, code;
+    QString generation, mode;
+    QString progress, warning, firstFailure, latestFailure;
     QJsonObject confirmedModel;
     bool exitKnown = false, clashActive = false, tun = false;
 };

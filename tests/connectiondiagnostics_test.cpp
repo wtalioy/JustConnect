@@ -118,7 +118,7 @@ try
               !report.contains("do-not-export"),
           "diagnostics must show confirmed ports, DNS and policy while excluding credentials and unrecognized fields");
     QStringList visible;
-    for (const auto &[label,value]:diagnostics.fields()) visible.append(label+": "+value);
+    for (const auto &field:diagnostics.fields()) visible.append(field.label+": "+field.value);
     check(visible.join('\n')==report,"the visible fields and copied report use the same redacted evidence");
     const auto confirmedFields=diagnostics.fields();
     check(policy.refresh() && policy.status()==CoreEngine::RequestStatus::Pending && policy.model().isEmpty()
@@ -198,18 +198,28 @@ try
         && !report.contains("Clash"),
         "local proxy diagnostics name both entry points beside Local entry while the session runs");
     emit connection.diagnostic("tcp_tunnel_domain_denied_default_node");
-    check(diagnostics.report().contains("Diagnostic code: tcp_tunnel_domain_denied_default_node"),
+    check(diagnostics.report().contains("First failure: Default tunnel node denied a domain request · tcp_tunnel_domain_denied_default_node"),
           "copied diagnostics identify a node refusal after a domain grant used the default node");
     emit connection.diagnostic("setup_restore_failed");
-    check(diagnostics.report().contains("Diagnostic code: setup_restore_failed"),
+    check(diagnostics.report().contains("Latest failure: Could not restore sign-in · setup_restore_failed"),
           "copied diagnostics identify a failed setup stage");
+    emit connection.diagnostic("tls_hostname_mismatch");
+    emit connection.diagnostic("transport_connected");
+    emit connection.diagnostic("persistence_failed");
+    emit connection.diagnostic("user:do-not-export");
     connection.stop();
+    report=diagnostics.report();
+    check(report.contains("First failure: Default tunnel node") && report.contains("Latest failure: Certificate name mismatch")
+        && report.contains("Last step: Tunnel established") && report.contains("Latest notice: Could not save sign-in data")
+        && !report.contains("do-not-export") && !report.contains("setup_restore_failed"),
+        "unknown data, progress, notices and teardown preserve both the first failure and the most recent one");
     check(diagnostics.report().contains("Local entry: Not active"),
         "stopping the session hides the local entry points again");
     localOptions.proxy.httpBind.clear();
     check(connection.start(localOptions,{}),"start SOCKS only");
     emit engine->connectionEstablished();
     check(diagnostics.localEndpoints().httpBind.isEmpty() && !diagnostics.report().contains("HTTP")
+        && !diagnostics.report().contains("failure:") && !diagnostics.report().contains("persistence_failed")
         && diagnostics.report().contains("SOCKS5 127.0.0.1:11080"),"disabled HTTP has no URL or usage example");
     emit engine->observation("renewal","failed",QDateTime::currentDateTimeUtc());
     emit engine->diagnostic("setup_resources_failed");

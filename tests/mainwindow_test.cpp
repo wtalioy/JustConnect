@@ -486,6 +486,10 @@ static void changeLanguageFromSettings(MainWindow &window,const QString &languag
 }
 static void languagePreferences(MainWindow &window) {
     auto *action=window.findChild<QPushButton *>("connectButton");
+    auto *session=window.findChild<ConnectionSession *>();
+    emit session->diagnostic("tcp_tunnel_domain_denied_default_node");
+    emit session->diagnostic("socks_destination_denied");
+    emit session->diagnostic("persistence_failed");
     check(SavedConnectionStore().language()=="en" && ApplicationLanguage::instance().current()=="en" && action->text()=="Connect","a fresh application defaults to English");
     changeLanguageFromSettings(window,"zh_CN");
     check(ApplicationLanguage::instance().current()=="zh_CN" && SavedConnectionStore().language()=="zh_CN" && action->text()==QString::fromUtf8("连接")
@@ -517,11 +521,20 @@ static void languagePreferences(MainWindow &window) {
     check(copy->text()==QCoreApplication::translate("ConnectionDetailsDialog","Copy diagnostics")
         && QAccessible::queryAccessibleInterface(copy)->text(QAccessible::Name)==copy->text() && !copy->icon().pixmap(18,18).isNull(),
         "a single copy action retains a visible translated label, accessible name and rendered glyph");
+    copy->click();
+    check(QApplication::clipboard()->text().contains(QString::fromUtf8("首次失败: 默认隧道节点拒绝了域名请求"))
+        && QApplication::clipboard()->text().contains("socks_destination_denied")
+        && QApplication::clipboard()->text().contains(QString::fromUtf8("未能保存登录信息")),
+        "the same codes acquire translated reasons when changing language");
     check(details->isVisible() && details->windowTitle()==QString::fromUtf8("连接详情")
         && window.findChild<QAction *>("checkUpdateAction")->toolTip().contains(QString::fromUtf8("已禁用"))
         && window.findChild<QTreeWidget *>("diagnosticReport")->topLevelItem(2)->text(0)==QString::fromUtf8("解析来源"),
         "subsequent details and update status use the selected language without a network check");
     changeLanguageFromSettings(window,"en");
+    copy->click();
+    check(QApplication::clipboard()->text().contains("First failure: Default tunnel node")
+        && QApplication::clipboard()->text().contains("Latest notice: Could not save sign-in data"),
+        "changing back retains the first failure and the notice");
     check(details->isVisible() && details->windowTitle()=="Connection details" && action->text()=="Connect"
         && window.findChild<QAction *>("checkUpdateAction")->toolTip().contains("Disabled")
         && window.findChild<QTreeWidget *>("diagnosticReport")->topLevelItem(2)->text(0)=="DNS sources","switching back updates an already open details window");
@@ -844,10 +857,12 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
         captureMenu(window.findChild<QToolButton *>("profileMenuButton")->menu(),"profile-menu.png");
     }
     emit session->diagnostic("authentication_started");
-    check(reportView->findItems("authentication_started", Qt::MatchExactly, 1).isEmpty(),
+    check(reportView->findItems("Sign-in started", Qt::MatchExactly, 1).isEmpty(),
         "the hidden overview does not render incoming diagnostics");
     detailTabs->setCurrentIndex(0);
-    check(reportView->findItems("authentication_started", Qt::MatchExactly, 1).size()==1,
+    const auto steps=reportView->findItems("Sign-in started", Qt::MatchExactly, 1);
+    check(steps.size()==1 && steps.first()->toolTip(1).contains("authentication_started")
+        && steps.first()->data(1,Qt::AccessibleDescriptionRole)=="authentication_started",
         "opening the overview immediately renders the latest diagnostics");
     detailTabs->setCurrentIndex(1);
     check(!log->toPlainText().contains("QFont::setPointSize: Point size <= 0"),

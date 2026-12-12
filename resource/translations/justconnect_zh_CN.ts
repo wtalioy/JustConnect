@@ -266,11 +266,6 @@ This connection remains usable. You may need to sign in again later.</source>
         <translation>恢复状态</translation>
     </message>
     <message>
-        <location filename="../../presentation/coordinators/connectiondiagnostics.cpp" line="129"/>
-        <source>Diagnostic code</source>
-        <translation>诊断码</translation>
-    </message>
-    <message>
         <location filename="../../presentation/coordinators/connectiondiagnostics.cpp" line="101"/>
         <source>campus %1 · %2 original scopes · %3 domain DNS rules</source>
         <translation>校园 %1 · %2 个原网络范围 · %3 条域名 DNS 规则</translation>
@@ -339,6 +334,218 @@ This connection remains usable. You may need to sign in again later.</source>
     <message>
         <source>Network recovery complete</source>
         <translation>原网络已恢复</translation>
+    </message>
+    <message>
+        <source>Sign-in started</source>
+        <translation>开始登录</translation>
+    </message>
+    <message>
+        <source>Tunnel established</source>
+        <translation>隧道已建立</translation>
+    </message>
+    <message>
+        <source>Using cached gateway information</source>
+        <translation>正在使用缓存的网关信息</translation>
+    </message>
+    <message>
+        <source>Clash controller detected</source>
+        <translation>检测到 Clash 控制器</translation>
+    </message>
+    <message>
+        <source>Multiple local controllers found</source>
+        <translation>检测到多个本地控制器</translation>
+    </message>
+    <message>
+        <source>Local controller unavailable</source>
+        <translation>本地控制器不可用</translation>
+    </message>
+    <message>
+        <source>Could not refresh the ordinary exit</source>
+        <translation>未能刷新普通网络出口</translation>
+    </message>
+    <message>
+        <source>Another app changed the system proxy</source>
+        <translation>其他应用已修改系统代理</translation>
+    </message>
+    <message>
+        <source>System proxy state unavailable</source>
+        <translation>无法确认系统代理状态</translation>
+    </message>
+    <message>
+        <source>Unsupported system proxy settings</source>
+        <translation>系统代理设置不受支持</translation>
+    </message>
+    <message>
+        <source>System proxy listener unconfirmed</source>
+        <translation>未能确认系统代理监听程序</translation>
+    </message>
+    <message>
+        <source>System proxy does not match the listener</source>
+        <translation>系统代理与监听地址不符</translation>
+    </message>
+    <message>
+        <source>System proxy is off</source>
+        <translation>系统代理未开启</translation>
+    </message>
+    <message>
+        <source>Tunnel certificate checks disabled</source>
+        <translation>未启用隧道证书校验</translation>
+    </message>
+    <message>
+        <source>Retrying keepalive</source>
+        <translation>正在重试保活</translation>
+    </message>
+    <message>
+        <source>Could not save sign-in data</source>
+        <translation>未能保存登录信息</translation>
+    </message>
+    <message>
+        <source>No further sign-in details from the gateway</source>
+        <translation>网关未提供更多登录信息</translation>
+    </message>
+    <message>
+        <source>Server sent only the leaf certificate</source>
+        <translation>服务器仅提供了终端证书</translation>
+    </message>
+    <message>
+        <source>Server sent a self-signed certificate</source>
+        <translation>服务器提供了自签名证书</translation>
+    </message>
+    <message>
+        <source>SOCKS5 name lookup failed</source>
+        <translation>SOCKS5 域名解析失败</translation>
+    </message>
+    <message>
+        <source>SOCKS5 destination denied</source>
+        <translation>SOCKS5 目标访问被拒绝</translation>
+    </message>
+    <message>
+        <source>SOCKS5 tunnel node unreachable</source>
+        <translation>SOCKS5 隧道节点不可达</translation>
+    </message>
+    <message>
+        <source>SOCKS5 campus connection failed</source>
+        <translation>SOCKS5 校园连接失败</translation>
+    </message>
+    <message>
+        <source>HTTP proxy name lookup failed</source>
+        <translation>HTTP 代理域名解析失败</translation>
+    </message>
+    <message>
+        <source>HTTP proxy destination denied</source>
+        <translation>HTTP 代理目标访问被拒绝</translation>
+    </message>
+    <message>
+        <source>HTTP proxy tunnel node unreachable</source>
+        <translation>HTTP 代理隧道节点不可达</translation>
+    </message>
+    <message>
+        <source>HTTP proxy connection failed</source>
+        <translation>HTTP 代理连接失败</translation>
+    </message>
+    <message>
+        <source>Tunnel node denied a domain request</source>
+        <translation>隧道节点拒绝了域名请求</translation>
+    </message>
+    <message>
+        <source>Tunnel node denied an IP request</source>
+        <translation>隧道节点拒绝了 IP 请求</translation>
+    </message>
+    <message>
+        <source>Default tunnel node denied a domain request</source>
+        <translation>默认隧道节点拒绝了域名请求</translation>
+    </message>
+    <message>
+        <source>Default tunnel node denied an IP request</source>
+        <translation>默认隧道节点拒绝了 IP 请求</translation>
+    </message>
+    <message>
+        <source>Campus DNS unreachable</source>
+        <translation>校园 DNS 不可达</translation>
+    </message>
+    <message>
+        <source>Campus DNS not configured</source>
+        <translation>未配置校园 DNS</translation>
+    </message>
+    <message>
+        <source>No gateway grant for the DNS destination</source>
+        <translation>网关未授权 DNS 目标</translation>
+    </message>
+    <message>
+        <source>Gateway information unavailable</source>
+        <translation>未能获取网关信息</translation>
+    </message>
+    <message>
+        <source>Could not restore sign-in</source>
+        <translation>未能恢复登录</translation>
+    </message>
+    <message>
+        <source>Sign-in did not complete</source>
+        <translation>登录未完成</translation>
+    </message>
+    <message>
+        <source>Could not load campus resources</source>
+        <translation>未能加载校园资源</translation>
+    </message>
+    <message>
+        <source>Could not select a tunnel node</source>
+        <translation>未能选择隧道节点</translation>
+    </message>
+    <message>
+        <source>Could not establish the IP tunnel</source>
+        <translation>未能建立 IP 隧道</translation>
+    </message>
+    <message>
+        <source>Gateway identity check failed</source>
+        <translation>网关身份校验失败</translation>
+    </message>
+    <message>
+        <source>Sign-in certificate check failed</source>
+        <translation>登录证书校验失败</translation>
+    </message>
+    <message>
+        <source>Resource certificate check failed</source>
+        <translation>获取资源时证书校验失败</translation>
+    </message>
+    <message>
+        <source>Node certificate check failed</source>
+        <translation>节点证书校验失败</translation>
+    </message>
+    <message>
+        <source>Tunnel certificate check failed</source>
+        <translation>隧道证书校验失败</translation>
+    </message>
+    <message>
+        <source>Unknown certificate authority</source>
+        <translation>未知的证书颁发机构</translation>
+    </message>
+    <message>
+        <source>Certificate name mismatch</source>
+        <translation>证书与服务器名称不匹配</translation>
+    </message>
+    <message>
+        <source>Certificate outside its validity period</source>
+        <translation>证书不在有效期内</translation>
+    </message>
+    <message>
+        <source>Invalid certificate</source>
+        <translation>证书无效</translation>
+    </message>
+    <message>
+        <source>First failure</source>
+        <translation>首次失败</translation>
+    </message>
+    <message>
+        <source>Latest failure</source>
+        <translation>最近失败</translation>
+    </message>
+    <message>
+        <source>Latest notice</source>
+        <translation>最近提示</translation>
+    </message>
+    <message>
+        <source>Last step</source>
+        <translation>最近进度</translation>
     </message>
 </context>
 <context>

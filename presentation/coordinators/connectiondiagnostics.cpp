@@ -3,14 +3,77 @@
 #include "application/networkpolicysession.h"
 #include "application/systemproxysession.h"
 #include <QHostAddress>
-#include <QSet>
+#include <QHash>
 #include <QUrl>
+
+namespace {
+enum EventKind { Progress, Notice, Failure };
+struct Event { EventKind kind; const char *label; };
+
+// Only these stable codes can enter the report. Raw platform or server messages stay out.
+const QHash<QString,Event> events{
+    {"authentication_started", {Progress, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Sign-in started")}},
+    {"transport_connected", {Progress, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Tunnel established")}},
+    {"manifest_cached", {Progress, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Using cached gateway information")}},
+    {"local_controller_real_dns", {Progress, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Clash controller detected")}},
+    {"local_controller_ambiguous", {Notice, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Multiple local controllers found")}},
+    {"local_controller_unavailable", {Notice, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Local controller unavailable")}},
+    {"coexistence_refresh_failed", {Notice, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Could not refresh the ordinary exit")}},
+    {"browser_proxy_changed_externally", {Notice, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Another app changed the system proxy")}},
+    {"browser_proxy_observation_unavailable", {Notice, QT_TRANSLATE_NOOP("ConnectionDiagnostics","System proxy state unavailable")}},
+    {"browser_proxy_settings_unsupported", {Notice, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Unsupported system proxy settings")}},
+    {"browser_proxy_listener_unverified", {Notice, QT_TRANSLATE_NOOP("ConnectionDiagnostics","System proxy listener unconfirmed")}},
+    {"browser_proxy_endpoint_mismatch", {Notice, QT_TRANSLATE_NOOP("ConnectionDiagnostics","System proxy does not match the listener")}},
+    {"browser_proxy_inactive", {Notice, QT_TRANSLATE_NOOP("ConnectionDiagnostics","System proxy is off")}},
+    {"tls_node_verification_disabled", {Notice, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Tunnel certificate checks disabled")}},
+    {"keepalive_retry", {Notice, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Retrying keepalive")}},
+    {"persistence_failed", {Notice, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Could not save sign-in data")}},
+    {"auth_detail_unavailable", {Notice, QT_TRANSLATE_NOOP("ConnectionDiagnostics","No further sign-in details from the gateway")}},
+    {"tls_peer_chain_leaf_only", {Notice, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Server sent only the leaf certificate")}},
+    {"tls_peer_self_signed", {Notice, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Server sent a self-signed certificate")}},
+    {"socks_dns_failed", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","SOCKS5 name lookup failed")}},
+    {"socks_destination_denied", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","SOCKS5 destination denied")}},
+    {"socks_tunnel_node_unreachable", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","SOCKS5 tunnel node unreachable")}},
+    {"socks_campus_dial_failed", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","SOCKS5 campus connection failed")}},
+    {"http_dns_failed", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","HTTP proxy name lookup failed")}},
+    {"http_destination_denied", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","HTTP proxy destination denied")}},
+    {"http_tunnel_node_unreachable", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","HTTP proxy tunnel node unreachable")}},
+    {"http_dial_failed", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","HTTP proxy connection failed")}},
+    {"tcp_tunnel_domain_denied", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Tunnel node denied a domain request")}},
+    {"tcp_tunnel_ip_denied", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Tunnel node denied an IP request")}},
+    {"tcp_tunnel_domain_denied_default_node", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Default tunnel node denied a domain request")}},
+    {"tcp_tunnel_ip_denied_default_node", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Default tunnel node denied an IP request")}},
+    {"campus_dns_unreachable", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Campus DNS unreachable")}},
+    {"campus_dns_unconfigured", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Campus DNS not configured")}},
+    {"l3_dns_destination_unauthorized", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","No gateway grant for the DNS destination")}},
+    {"setup_manifest_failed", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Gateway information unavailable")}},
+    {"setup_restore_failed", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Could not restore sign-in")}},
+    {"setup_authentication_failed", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Sign-in did not complete")}},
+    {"setup_resources_failed", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Could not load campus resources")}},
+    {"setup_node_probe_failed", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Could not select a tunnel node")}},
+    {"setup_ip_tunnel_failed", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Could not establish the IP tunnel")}},
+    {"anti_mitm_failed", {Notice, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Gateway identity check failed")}},
+    {"tls_authentication_failed", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Sign-in certificate check failed")}},
+    {"tls_resources_failed", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Resource certificate check failed")}},
+    {"tls_node_probe_failed", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Node certificate check failed")}},
+    {"tls_ip_tunnel_failed", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Tunnel certificate check failed")}},
+    {"tls_unknown_authority", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Unknown certificate authority")}},
+    {"tls_hostname_mismatch", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Certificate name mismatch")}},
+    {"tls_certificate_time_invalid", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Certificate outside its validity period")}},
+    {"tls_certificate_invalid", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Invalid certificate")}},
+};
+}
 
 ConnectionDiagnostics::ConnectionDiagnostics(CoreEngine *core, ConnectionSession *connection,
                                              NetworkPolicySession *policy, SystemProxySession *proxy, QObject *parent)
     : QObject(parent), connection(connection), policy(policy), proxy(proxy)
 {
-    connect(connection, &ConnectionSession::historyCleared, this, [this] { code.clear(); });
+    connect(connection, &ConnectionSession::historyCleared, this, [this] {
+        progress.clear();
+        warning.clear();
+        firstFailure.clear();
+        latestFailure.clear();
+    });
     connect(core, &CoreEngine::sessionStarted, this, [this](const QString &id) {
         generation = id;
         confirmedModel = {};
@@ -49,24 +112,18 @@ ConnectionDiagnostics::ConnectionDiagnostics(CoreEngine *core, ConnectionSession
                 emit changed();
             });
     connect(connection, &ConnectionSession::diagnostic, this, [this](const QString &value) {
-        static const QSet<QString> known{"authentication_started",         "transport_connected",
-                                         "local_controller_real_dns",      "local_controller_ambiguous",
-                                         "local_controller_unavailable",   "coexistence_refresh_failed",
-                                         "socks_dns_failed", "socks_destination_denied", "socks_tunnel_node_unreachable", "socks_campus_dial_failed",
-                                         "http_dns_failed", "http_destination_denied", "http_tunnel_node_unreachable", "http_dial_failed",
-                                         "tcp_tunnel_domain_denied", "tcp_tunnel_ip_denied",
-                                         "tcp_tunnel_domain_denied_default_node", "tcp_tunnel_ip_denied_default_node",
-                                         "campus_dns_unreachable", "campus_dns_unconfigured", "l3_dns_destination_unauthorized",
-                                         "setup_manifest_failed", "setup_restore_failed", "setup_authentication_failed",
-                                         "setup_resources_failed", "setup_node_probe_failed", "setup_ip_tunnel_failed",
-                                         "tls_node_verification_disabled", "tls_verification_disabled",
-                                         "tls_authentication_failed",      "persistence_failed",
-                                         "browser_proxy_changed_externally", "browser_proxy_observation_unavailable",
-                                         "browser_proxy_settings_unsupported", "browser_proxy_listener_unverified",
-                                         "browser_proxy_endpoint_mismatch", "browser_proxy_inactive"};
-        code = known.contains(value) ? value : QString();
-        if (value == "coexistence_refresh_failed")
-            exitKnown = false;
+        const auto event = events.constFind(value);
+        if (event == events.cend()) return;
+        QString *target = &progress;
+        if (event->kind == Notice) target = &warning;
+        if (event->kind == Failure) {
+            if (firstFailure.isEmpty()) firstFailure = value;
+            target = &latestFailure;
+        }
+        const bool invalidateExit = value == "coexistence_refresh_failed" && exitKnown;
+        if (*target == value && !invalidateExit) return;
+        *target = value;
+        if (invalidateExit) exitKnown = false;
         emit changed();
     });
     connect(connection, &ConnectionSession::stateChanged, this, &ConnectionDiagnostics::changed);
@@ -93,11 +150,20 @@ ProxyOptions ConnectionDiagnostics::localEndpoints() const
     return connection && connection->localProxyReady() ? connection->proxyOptions() : ProxyOptions{};
 }
 
-QList<QPair<QString,QString>> ConnectionDiagnostics::fields() const
+QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields() const
 {
     const auto unknown = tr("Unknown");
     if (!connection || !policy || !proxy)
         return {};
+    const auto appendEvents = [this](QList<Field> &rows) {
+        const auto append = [&](const QString &name,const QString &code) {
+            if (!code.isEmpty()) rows.append({name,tr(events.value(code).label),code});
+        };
+        append(tr("Last step"),progress);
+        append(tr("First failure"),firstFailure);
+        if (firstFailure != latestFailure) append(tr("Latest failure"),latestFailure);
+        append(tr("Latest notice"),warning);
+    };
     if (connection->usesLocalProxy()) {
         const bool ready = connection->localProxyReady();
         const auto proxyOptions = localEndpoints();
@@ -105,13 +171,12 @@ QList<QPair<QString,QString>> ConnectionDiagnostics::fields() const
                                         ? tr("SOCKS5 %1").arg(proxyOptions.socksBind)
                                         : tr("HTTP %1 · SOCKS %2").arg(proxyOptions.httpBind, proxyOptions.socksBind))
                                  : tr("Not active");
-        QList<QPair<QString,QString>> result{
+        QList<Field> result{
             {tr("Routing mode"),tr("Local proxy only")},
             {tr("Local entry"),entry},
             {tr("System capture"),tr("Off")},
             {tr("Campus exit"),ready ? tr("Campus tunnel") : unknown}};
-        if (!code.isEmpty())
-            result.append({tr("Diagnostic code"),code});
+        appendEvents(result);
         return result;
     }
     const auto model = confirmedModel;
@@ -138,7 +203,7 @@ QList<QPair<QString,QString>> ConnectionDiagnostics::fields() const
                          : ready                             ? tr("Ready")
                          : connection->isActive()            ? tr("In progress")
                                                              : tr("Not active");
-    QList<QPair<QString,QString>> result{{tr("System capture"),capture},
+    QList<Field> result{{tr("System capture"),capture},
         {tr("Local entry"),tr("HTTP %1 · SOCKS %2").arg(endpoint("http"),endpoint("socks"))}};
     QString dns = unknown;
     if (confirmed)
@@ -177,14 +242,14 @@ QList<QPair<QString,QString>> ConnectionDiagnostics::fields() const
                           : connection->phase() == ConnectionPhase::NetworkRestoring ? tr("Network recovery complete")
                           : tr("No pending browser restoration");
     result.append({tr("Recovery"),recovery});
-    if (!code.isEmpty())
-        result.append({tr("Diagnostic code"),code});
+    appendEvents(result);
     return result;
 }
 
 QString ConnectionDiagnostics::report() const
 {
     QStringList lines;
-    for (const auto &[label,value]:fields()) lines.append(label+": "+value);
+    for (const auto &[label,value,code]:fields())
+        lines.append(label+": "+value+(code.isEmpty() ? QString() : " · "+code));
     return lines.isEmpty() ? tr("Unknown") : lines.join('\n');
 }
