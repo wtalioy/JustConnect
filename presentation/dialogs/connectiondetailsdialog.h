@@ -9,6 +9,7 @@ class ApplicationLogFile;
 class ApplicationLogger;
 class ConnectionDiagnostics;
 class NetworkPolicySession;
+class QMenu;
 namespace Ui { class ConnectionDetailsDialog; }
 
 class ConnectionDetailsDialog final : public QDialog {
@@ -34,6 +35,7 @@ private:
     std::unique_ptr<Ui::ConnectionDetailsDialog> ui;
     ConnectionDiagnostics *diagnostics;
     NetworkPolicySession *policy;
+    QMenu *copyMenu;
     ApplicationLogFile *logFile;
     QTimer logFlushTimer;
     QStringList pendingLogEntries;

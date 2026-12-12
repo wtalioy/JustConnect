@@ -12,6 +12,7 @@
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QHeaderView>
+#include <QMenu>
 #include <QSysInfo>
 #include <QTabBar>
 
@@ -36,20 +37,33 @@ ConnectionDetailsDialog::ConnectionDetailsDialog(ConnectionDiagnostics *diagnost
         if (ui->logPlainTextEdit->isVisible()) flushLog();
     });
     connect(ui->refreshDiagnosticsButton,&QPushButton::clicked,policy,&NetworkPolicySession::refresh);
-    for (auto *button : {ui->copySocksButton,ui->copyHttpButton})
-        PresentationHelpers::setButtonIcon(button,":/resource/copy.svg");
-    PresentationHelpers::connectCopyButton(ui->copySocksButton,[this] {
-        const auto bind=this->diagnostics->localEndpoints().socksBind;
-        return bind.isEmpty() ? QString() : "socks5h://"+bind;
-    });
-    PresentationHelpers::connectCopyButton(ui->copyHttpButton,[this] {
-        const auto bind=this->diagnostics->localEndpoints().httpBind;
-        return bind.isEmpty() ? QString() : "http://"+bind;
-    });
     PresentationHelpers::setButtonIcon(ui->diagnosticRulesButton,":/resource/rules.svg");
     connect(ui->diagnosticRulesButton,&QPushButton::clicked,this,&ConnectionDetailsDialog::networkProtectionRequested);
-    PresentationHelpers::connectCopyButton(ui->copyDiagnosticsButton,[this] {
-        return QApplication::applicationVersion() + "\n" + this->diagnostics->report();
+    PresentationHelpers::setButtonIcon(ui->copyDiagnosticsButton,":/resource/copy.svg");
+    const auto copy=PresentationHelpers::copyWithFeedback(ui->copyDiagnosticsButton);
+    const auto copyReport=[this,copy] {
+        copy(QApplication::applicationVersion() + "\n" + this->diagnostics->report());
+    };
+    copyMenu=new QMenu(ui->copyDiagnosticsButton);
+    connect(copyMenu,&QMenu::aboutToShow,this,[this,copy,copyReport] {
+        copyMenu->clear();
+        const auto endpoints=this->diagnostics->localEndpoints();
+        if (!endpoints.socksBind.isEmpty()) {
+            copyMenu->addAction(tr("SOCKS5 URL · %1").arg(endpoints.socksBind),this,[this,copy] {
+                const auto address=this->diagnostics->localEndpoints().socksBind;
+                if (!address.isEmpty()) copy("socks5h://"+address);
+            });
+            if (!endpoints.httpBind.isEmpty())
+                copyMenu->addAction(tr("HTTP URL · %1").arg(endpoints.httpBind),this,[this,copy] {
+                    const auto address=this->diagnostics->localEndpoints().httpBind;
+                    if (!address.isEmpty()) copy("http://"+address);
+                });
+            copyMenu->addSeparator();
+        }
+        copyMenu->addAction(tr("Diagnostic summary"),this,copyReport);
+    });
+    connect(ui->copyDiagnosticsButton,&QPushButton::clicked,this,[this,copyReport] {
+        if (!ui->copyDiagnosticsButton->menu()) copyReport();
     });
 
     logFlushTimer.setSingleShot(true);
@@ -67,9 +81,9 @@ ConnectionDetailsDialog::ConnectionDetailsDialog(ConnectionDiagnostics *diagnost
     });
     connect(ui->openLogPushButton,&QPushButton::clicked,this,&ConnectionDetailsDialog::openLogFile);
     connect(ui->clearLogPushButton,&QPushButton::clicked,this,&ConnectionDetailsDialog::clearLog);
-    PresentationHelpers::connectCopyButton(ui->copyLogPushButton,[this] {
+    connect(ui->copyLogPushButton,&QPushButton::clicked,this,[this,copyLog=PresentationHelpers::copyWithFeedback(ui->copyLogPushButton)] {
         flushLog();
-        return ui->logPlainTextEdit->toPlainText();
+        copyLog(ui->logPlainTextEdit->toPlainText());
     });
 }
 
@@ -112,9 +126,12 @@ void ConnectionDetailsDialog::updateDiagnostics()
     const auto endpoints=diagnostics->localEndpoints();
     ui->diagnosticRulesButton->setVisible(!local);
     ui->refreshDiagnosticsButton->setVisible(!local);
-    ui->proxySetupHelp->setVisible(!endpoints.socksBind.isEmpty());
-    ui->copySocksButton->setVisible(!endpoints.socksBind.isEmpty());
-    ui->copyHttpButton->setVisible(!endpoints.httpBind.isEmpty());
+    const bool ready=!endpoints.socksBind.isEmpty();
+    ui->proxySetupHelp->setVisible(ready);
+    if (!ready) copyMenu->close();
+    if (bool(ui->copyDiagnosticsButton->menu())!=ready)
+        ui->copyDiagnosticsButton->setMenu(ready ? copyMenu : nullptr);
+    ui->copyDiagnosticsButton->setText(ready ? tr("Copy") : tr("Copy diagnostics"));
     ui->refreshDiagnosticsButton->setEnabled(!policy->currentGeneration().isEmpty() && !policy->isBusy());
 }
 

@@ -270,7 +270,7 @@ void PresentationHelpers::setButtonIcon(QAbstractButton *button,const QString &p
     button->setIcon(QIcon(new ButtonIcon(path)));button->setIconSize(QSize(22,18));
 }
 
-void PresentationHelpers::connectCopyButton(QAbstractButton *button, std::function<QString()> text)
+std::function<void(const QString &)> PresentationHelpers::copyWithFeedback(QAbstractButton *button)
 {
     constexpr int fadeMs = 140;
     constexpr int durationMs = 2 * fadeMs + 1000;
@@ -312,11 +312,11 @@ void PresentationHelpers::connectCopyButton(QAbstractButton *button, std::functi
         painter.end();
         button->setIcon(QIcon(frame));
     });
-    QObject::connect(button, &QAbstractButton::clicked, button, [=, text = std::move(text)] {
+    return [=](const QString &value) {
+        if (value.isEmpty()) return;
         auto *clipboard = QApplication::clipboard();
-        const auto value = text();
         clipboard->setText(value);
-        if (value.isEmpty() || clipboard->text() != value) {
+        if (clipboard->text() != value) {
             animation->stop();
             animation->setCurrentTime(0);
             return;
@@ -330,7 +330,7 @@ void PresentationHelpers::connectCopyButton(QAbstractButton *button, std::functi
 
         QAccessibleAnnouncementEvent announcement(button, QCoreApplication::translate("PresentationHelpers", "Copied to clipboard"));
         QAccessible::updateAccessibility(&announcement);
-    });
+    };
 }
 
 QAction *PresentationHelpers::passwordVisibilityAction(QLineEdit *field)

@@ -174,7 +174,7 @@ static void recoveryStatus(ApplicationLogger &logger,ApplicationLogFile &log) {
         && title->text()=="Disconnected","confirmed recovery distinguishes released capture from its retained earlier error");
     check(accessible->text(QAccessible::Name)==title->text(),"the accessible state follows confirmed recovery");
 }
-static void localProxyDetails(MainWindow &window) {
+static void localProxyDetails(MainWindow &window,bool enableHttp) {
     auto *session=window.findChild<ConnectionSession *>();
     auto *core=session->findChild<CoreEngine *>();
     QTcpServer gateway,socks,http;
@@ -184,7 +184,7 @@ static void localProxyDetails(MainWindow &window) {
     profile.endpoint.server="127.0.0.1";profile.endpoint.port=gateway.serverPort();
     profile.routingMode=RoutingMode::LocalProxy;
     profile.proxy.socksBind="127.0.0.1:"+QString::number(socks.serverPort());
-    profile.proxy.httpBind="127.0.0.1:"+QString::number(http.serverPort());
+    if (enableHttp) profile.proxy.httpBind="127.0.0.1:"+QString::number(http.serverPort());
     socks.close();http.close();
     check(session->start(profile,{}),"start a local session on loopback");
     UiWait::until(__FILE__,__LINE__,[&]{return gateway.hasPendingConnections();});
@@ -196,22 +196,34 @@ static void localProxyDetails(MainWindow &window) {
         "the window and tray identify the proxy without assuming a client");
     window.findChild<QPushButton *>("detailsButton")->click();
     auto *details=window.findChild<QDialog *>("detailsDialog");
-    auto *copySocks=details->findChild<QPushButton *>("copySocksButton");
-    auto *copyHttp=details->findChild<QPushButton *>("copyHttpButton");
+    auto *copy=details->findChild<QPushButton *>("copyDiagnosticsButton");
     auto *help=details->findChild<QLabel *>("proxySetupHelp");
-    check(copySocks->isVisible() && copyHttp->isVisible() && help->isVisible() && help->text().contains("socks5h://")
+    auto *menu=copy->menu();
+    check(menu && copy->text()=="Copy" && help->isVisible() && help->text().contains("socks5h://")
         && !details->findChild<QPushButton *>("diagnosticRulesButton")->isVisible()
-        && !window.findChild<QAction *>("inspectNetworkAction")->isEnabled(),"local mode offers proxy setup instead of stale system policy");
-    copySocks->click();
-    check(QApplication::clipboard()->text()=="socks5h://"+profile.proxy.socksBind,"copied SOCKS URL delegates hostname lookup");
-    copyHttp->click();
-    check(QApplication::clipboard()->text()=="http://"+profile.proxy.httpBind,"copy the enabled HTTP listener");
+        && !window.findChild<QAction *>("inspectNetworkAction")->isEnabled(),"a single copy menu replaces system controls for a local session");
     const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
-    if (!report.isEmpty()) check(window.grab().save(QDir(report).filePath("proxy-ready.png"))
+    if (enableHttp && !report.isEmpty()) check(window.grab().save(QDir(report).filePath("proxy-ready.png"))
         && details->grab().save(QDir(report).filePath("proxy-details.png")),"save proxy UI evidence");
+    menu->popup(copy->mapToGlobal(QPoint(0,copy->height())));
+    QCoreApplication::processEvents();
+    const auto actions=menu->actions();
+    check(actions.size()==(enableHttp ? 4 : 3) && actions[0]->text().contains(profile.proxy.socksBind)
+        && (!enableHttp || actions[1]->text().contains(profile.proxy.httpBind))
+        && actions[actions.size()-2]->isSeparator() && actions.last()->text()=="Diagnostic summary","menu identifies each live address and separates the diagnostic summary");
+    if (enableHttp && !report.isEmpty()) check(menu->grab().save(QDir(report).filePath("proxy-copy-menu.png")),"save copy menu");
+    menu->close();
+    actions[0]->trigger();
+    check(QApplication::clipboard()->text()=="socks5h://"+profile.proxy.socksBind,"copied SOCKS URL delegates hostname lookup");
+    if (enableHttp) {
+        actions[1]->trigger();
+        check(QApplication::clipboard()->text()=="http://"+profile.proxy.httpBind,"copy the enabled HTTP listener");
+    }
+    actions.last()->trigger();
+    check(QApplication::clipboard()->text().contains("Routing mode: Local proxy only"),"the same menu copies diagnostics");
     session->stop();
     UiWait::until(__FILE__,__LINE__,[&]{return !session->isActive();});
-    check(!copySocks->isVisible() && !copyHttp->isVisible() && !help->isVisible() && !tray->toolTip().contains("Local proxy ready"),
+    check(!copy->menu() && copy->text()=="Copy diagnostics" && !help->isVisible() && !tray->toolTip().contains("Local proxy ready"),
         "disconnect removes both stale URLs and the ready state");
     details->reject();
 }
@@ -477,7 +489,7 @@ static void languagePreferences(MainWindow &window) {
     auto *refresh=window.findChild<QPushButton *>("refreshDiagnosticsButton");
     auto *rules=window.findChild<QPushButton *>("diagnosticRulesButton");
     check(copy->x()>refresh->x() && copy->x()-refresh->geometry().right()<=9 && rules->x()>copy->x(),
-        "refresh and copy form one compact icon group before the rules action");
+        "refresh and copy form one compact group before the rules action");
     for (const qreal ratio:{1.0,1.5,2.0}) {
         const auto glyph=rules->icon().pixmap(rules->iconSize(),ratio).toImage();
         check(!glyph.isNull(),"the spaced button icon renders at every supported test scale");
@@ -489,9 +501,9 @@ static void languagePreferences(MainWindow &window) {
             for (int y=0;y<glyph.height();++y)
                 check(glyph.pixelColor(x,y).alpha()==0,"text buttons reserve a consistent gap after the vector icon");
     }
-    check(copy->text().isEmpty() && copy->toolTip()==QCoreApplication::translate("ConnectionDetailsDialog","Copy diagnostics")
-        && copy->accessibleName()==copy->toolTip() && !copy->icon().pixmap(18,18).isNull(),
-        "icon actions retain translated hover text, accessibility and a rendered glyph");
+    check(copy->text()==QCoreApplication::translate("ConnectionDetailsDialog","Copy diagnostics")
+        && QAccessible::queryAccessibleInterface(copy)->text(QAccessible::Name)==copy->text() && !copy->icon().pixmap(18,18).isNull(),
+        "a single copy action retains a visible translated label, accessible name and rendered glyph");
     check(details->isVisible() && details->windowTitle()==QString::fromUtf8("连接详情")
         && window.findChild<QAction *>("checkUpdateAction")->toolTip().contains(QString::fromUtf8("已禁用"))
         && window.findChild<QTreeWidget *>("diagnosticReport")->topLevelItem(2)->text(0)==QString::fromUtf8("解析来源"),
@@ -1055,7 +1067,7 @@ int main(int argc,char **argv) {
         check(options.tls.verify && options.tls.allowUnverifiedNodes && options.behavior.rememberAuthentication != native,
             "Fudan starts with tunnel verification skipped and preserves any saved authentication opt-out");
         check(window.focusWidget()==window.centralWidget(),"startup leaves focus on the home surface");
-        if (app.arguments().size()==1) localProxyDetails(window);
+        if (app.arguments().size()==1) { localProxyDetails(window,true);localProxyDetails(window,false); }
         if (app.arguments().contains("--auth-language")) authenticationLanguageChangesPreserveData(window);
         if (app.arguments().contains("--profile-language")) profileSetupLanguageChangesPreserveData(window);
         if (app.arguments().contains("--chinese-startup")) {

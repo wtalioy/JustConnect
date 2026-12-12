@@ -76,7 +76,7 @@ void showMessage(QWidget *parent,const QString &title,const QString &body,
     PromptDialog::Tone tone=PromptDialog::Tone::Information);
 QAction *passwordVisibilityAction(QLineEdit *field);
 void setButtonIcon(QAbstractButton *button,const QString &path);
-void connectCopyButton(QAbstractButton *button, std::function<QString()> text);
+std::function<void(const QString &)> copyWithFeedback(QAbstractButton *button);
 bool setTreeRows(QTreeWidget *tree,const QList<QStringList> &rows);
 }
 

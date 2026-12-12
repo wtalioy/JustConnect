@@ -821,16 +821,24 @@ Configuration: %4
 </translation>
     </message>
     <message>
-        <source>Copy SOCKS5 URL</source>
-        <translation>复制 SOCKS5 地址</translation>
-    </message>
-    <message>
-        <source>Copy HTTP URL</source>
-        <translation>复制 HTTP 地址</translation>
-    </message>
-    <message>
         <source>Send campus hostnames to the proxy. In Firefox, enable “Proxy DNS when using SOCKS v5”. For curl, use the SOCKS5 URL with socks5h://.</source>
         <translation>请将校园域名交给代理解析。Firefox 请勾选“使用 SOCKS v5 时代理 DNS 查询”。使用 curl 时请复制以 socks5h:// 开头的 SOCKS5 地址。</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>复制</translation>
+    </message>
+    <message>
+        <source>SOCKS5 URL · %1</source>
+        <translation>SOCKS5 地址 · %1</translation>
+    </message>
+    <message>
+        <source>HTTP URL · %1</source>
+        <translation>HTTP 地址 · %1</translation>
+    </message>
+    <message>
+        <source>Diagnostic summary</source>
+        <translation>诊断摘要</translation>
     </message>
 </context>
 <context>

@@ -100,35 +100,8 @@
          </item>
          <item>
           <widget class="QPushButton" name="copyDiagnosticsButton">
-           <property name="autoDefault">
-            <bool>false</bool>
-           </property>
-           <property name="text">
-            <string />
-           </property>
-           <property name="toolTip">
-            <string>Copy diagnostics</string>
-           </property>
-           <property name="accessibleName">
-            <string>Copy diagnostics</string>
-           </property>
-           <property name="icon">
-            <iconset>
-             <normaloff>:/resource/copy.svg</normaloff>
-            </iconset>
-           </property>
-           <property name="iconSize">
-            <size>
-             <width>18</width>
-             <height>18</height>
-            </size>
-           </property>
-           <property name="iconOnly" stdset="0">
-            <bool>true</bool>
-           </property>
-           <property name="flat">
-            <bool>true</bool>
-           </property>
+           <property name="autoDefault"><bool>false</bool></property>
+           <property name="text"><string>Copy diagnostics</string></property>
           </widget>
          </item>
          <item>
@@ -137,18 +110,6 @@
             <enum>Qt::Horizontal</enum>
            </property>
           </spacer>
-         </item>
-         <item>
-          <widget class="QPushButton" name="copySocksButton">
-           <property name="autoDefault"><bool>false</bool></property>
-           <property name="text"><string>Copy SOCKS5 URL</string></property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QPushButton" name="copyHttpButton">
-           <property name="autoDefault"><bool>false</bool></property>
-           <property name="text"><string>Copy HTTP URL</string></property>
-          </widget>
          </item>
          <item>
           <widget class="QPushButton" name="diagnosticRulesButton">
