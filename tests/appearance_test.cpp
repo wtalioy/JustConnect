@@ -306,6 +306,29 @@ static void textContextMenus()
     QIcon::setFallbackSearchPaths(oldIconPaths);
 }
 
+static void checkMenuSpacing(QAbstractButton &button,int minimumGap) {
+    const auto frame=button.grab().toImage();const auto ratio=frame.devicePixelRatio();
+    const auto inkColumn=[&](int x) {
+        for(int y=4*ratio;y<frame.height()-4*ratio;++y) {
+            const auto color=frame.pixelColor(x,y);
+            if(color.alpha()>100 && qMax(color.red(),qMax(color.green(),color.blue()))<180) return true;
+        }
+        return false;
+    };
+    int x=frame.width()-1;
+    while(x>=0 && !inkColumn(x)) --x;
+    check(x>=0,"the button paints its chevron");
+    const int right=frame.width()-1-x;
+    while(x>=0 && inkColumn(x)) --x;
+    const int arrowStart=x+1;
+    while(x>=0 && !inkColumn(x)) --x;
+    const auto gap=(arrowStart-x-1)/ratio;
+    check(x>=0 && gap>=minimumGap && gap<=16,"the caption and chevron stay separated at every scale");
+    int left=0;
+    while(left<x && !inkColumn(left)) ++left;
+    check(qAbs(left-right)<=3*ratio,"outer margins balance the leading content and trailing chevron");
+}
+
 int main(int argc,char **argv) {
     const bool checkboxOnly = std::find(argv, argv + argc, std::string_view("--checkbox-only")) != argv + argc;
     if (checkboxOnly)
@@ -534,22 +557,17 @@ int main(int argc,char **argv) {
     layout.addWidget(&preset);preset.show();QCoreApplication::processEvents();
     check(preset.font().pointSize()>0,"menu tools supply the native style with a valid point size");
     const auto shortWidth=preset.width();
-    const auto frame=preset.grab().toImage();const auto ratio=frame.devicePixelRatio();
-    const auto inkColumn=[&](int x) {
-        for(int y=4*ratio;y<frame.height()-4*ratio;++y) {
-            const auto color=frame.pixelColor(x,y);
-            if(color.alpha()>100 && qMax(color.red(),qMax(color.green(),color.blue()))<180) return true;
-        }
-        return false;
-    };
-    int x=frame.width()-1;
-    while(x>=0 && !inkColumn(x)) --x;
-    check(x>=0,"the preset selector paints its chevron");
-    while(x>=0 && inkColumn(x)) --x;
-    const int arrowStart=x+1;
-    while(x>=0 && !inkColumn(x)) --x;
-    const auto gap=(arrowStart-x-1)/ratio;
-    check(x>=0 && gap>=8 && gap<=16,"the preset caption and chevron have a visible, balanced gap at every scale");
+    checkMenuSpacing(preset,8);
+    QWidget group;
+    group.setObjectName("profileGroup");
+    QPushButton exportButton("Export saved",&group);
+    QPushButton copyButton("Copy");
+    for (auto *button:{&exportButton,&copyButton}) {
+        button->setMenu(new QMenu(button));
+        PresentationHelpers::setButtonIcon(button,button==&exportButton?":/resource/export.svg":":/resource/copy.svg");
+        button->resize(button->sizeHint());
+        checkMenuSpacing(*button,7);
+    }
     preset.setText("A longer preset");QCoreApplication::processEvents();
     check(preset.width()>shortWidth,"the selector grows naturally with its caption");
     const auto windowWidth=inputs.width();const QString longName(100,'W');
@@ -560,10 +578,12 @@ int main(int argc,char **argv) {
     auto fractionalFont=preset.font();fractionalFont.setLetterSpacing(QFont::AbsoluteSpacing,0.2);preset.setFont(fractionalFont);
     preset.resize(preset.sizeHint());const auto caption=preset.grab().toImage();
     const int captionWidth=qCeil(QFontMetricsF(preset.font()).horizontalAdvance(preset.text()));
-    preset.resize(preset.width()+20,preset.height());
+    // Compare glyphs at the same pixel phase even at 125% and 175% scale.
+    constexpr int extraInset=12;
+    preset.resize(preset.width()+2*extraInset,preset.height());
     const auto roomy=preset.grab().toImage();const auto scale=caption.devicePixelRatio();
     check(caption.copy(10*scale,4*scale,captionWidth*scale,(preset.height()-8)*scale)
-        ==roomy.copy(20*scale,4*scale,captionWidth*scale,(preset.height()-8)*scale),
+        ==roomy.copy((10+extraInset)*scale,4*scale,captionWidth*scale,(preset.height()-8)*scale),
         "natural-width captions render fully, matching a roomier button even with fractional glyph advances");
     QPushButton details("Details");details.setObjectName("detailsButton");details.setFlat(true);layout.addWidget(&details);details.show();
     QToolButton tool;tool.setAutoRaise(true);tool.setFocusPolicy(Qt::StrongFocus);layout.addWidget(&tool);tool.show();

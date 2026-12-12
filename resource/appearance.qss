@@ -12,7 +12,8 @@ QPushButton:pressed, QToolButton:pressed { background: #dce0e6; }
 QPushButton:focus { outline: none; border-color: #4659bb; }
 QPushButton::menu-indicator {
     image: url(:/resource/chevron.svg); width: 16px; height: 16px;
-    subcontrol-origin: padding; subcontrol-position: center right; right: 8px;
+    /* Align the visible chevron with the content inset on both compact and regular buttons. */
+    subcontrol-origin: content; subcontrol-position: center right; right: -6px;
 }
 QToolButton:focus, QComboBox:focus, QLineEdit:focus, QSpinBox:focus, QPlainTextEdit:focus, QTreeWidget:focus { border: 1px solid #9aa3af; }
 QToolButton#applicationMenuButton { min-width: 38px; max-width: 38px; padding: 0; }
