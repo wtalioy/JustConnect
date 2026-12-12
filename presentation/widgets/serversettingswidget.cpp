@@ -22,7 +22,7 @@
 #endif
 
 ServerSettingsWidget::ServerSettingsWidget(QFormLayout *endpointForm, QWidget *parent)
-    : QWidget(parent), endpointForm(endpointForm) {
+    : QWidget(parent) {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0,0,0,0);
     layout->setSpacing(12);
@@ -54,12 +54,29 @@ ServerSettingsWidget::ServerSettingsWidget(QFormLayout *endpointForm, QWidget *p
     form->setHorizontalSpacing(12);
     form->setVerticalSpacing(8);
     form->setLabelAlignment(Qt::AlignLeft|Qt::AlignVCenter);
+    const auto labelFor=[](QWidget *field) {
+        auto *label=new QLabel(field->parentWidget());label->setBuddy(field);
+        label->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Expanding);
+        field->ensurePolished();
+        label->setMinimumHeight(qBound(field->minimumHeight(), field->sizeHint().height(), field->maximumHeight()));
+        return label;
+    };
     address = new QLineEdit(endpointForm->parentWidget());
     address->setObjectName("serverAddressLineEdit");
     address->setPlaceholderText("vpn.example.edu.cn");
     port = new QSpinBox(endpointForm->parentWidget());
     port->setObjectName("serverPortSpinBox");
     port->setRange(1,65535); port->setValue(443);
+    addressLabel=labelFor(address);
+    portLabel=labelFor(port);
+    auto *endpoint=new QHBoxLayout;
+    endpoint->setSpacing(8);
+    endpoint->addWidget(address,1);
+    endpoint->addSpacing(8);
+    endpoint->addWidget(portLabel);
+    endpoint->addWidget(port);
+    endpointForm->insertRow(0,addressLabel,endpoint);
+
     routingMode=new QComboBox(this);
     routingMode->setObjectName("routingModeComboBox");
     routingMode->addItem(QString{},QString::fromLatin1(DefaultSettings::AutomaticMode));
@@ -78,13 +95,8 @@ ServerSettingsWidget::ServerSettingsWidget(QFormLayout *endpointForm, QWidget *p
     routingHelp->setWordWrap(true);
     routingHelp->setProperty("secondary",true);
     connect(routingMode,&QComboBox::currentIndexChanged,this,&ServerSettingsWidget::updateRoutingFields);
-    for(auto *field:QList<QWidget *>{address,port,routingMode,socksPort,httpPort}) {
-        auto *label=new QLabel(field->parentWidget());label->setBuddy(field);
-        label->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Expanding);
-        field->ensurePolished();
-        label->setMinimumHeight(qBound(field->minimumHeight(), field->sizeHint().height(), field->maximumHeight()));
-        if (field==address || field==port) endpointForm->insertRow(field==address ? 0 : 1,label,field);
-        else form->addRow(label,field);
+    for(auto *field:QList<QWidget *>{routingMode,socksPort,httpPort}) {
+        form->addRow(labelFor(field),field);
         if (field==routingMode) form->addRow(routingHelp);
     }
     layout->addLayout(form);
@@ -195,8 +207,8 @@ void ServerSettingsWidget::changeEvent(QEvent *event) {
     if(event->type()==QEvent::LanguageChange) retranslate();
 }
 void ServerSettingsWidget::retranslate() {
-    qobject_cast<QLabel *>(endpointForm->labelForField(address))->setText(tr("Address"));
-    qobject_cast<QLabel *>(endpointForm->labelForField(port))->setText(tr("Port"));
+    addressLabel->setText(tr("Address"));
+    portLabel->setText(tr("Port"));
     qobject_cast<QLabel *>(form->labelForField(routingMode))->setText(tr("Routing mode"));
     routingMode->setItemText(0,tr("Automatic routing"));
     routingMode->setItemText(1,tr("Local proxy only"));
@@ -254,6 +266,10 @@ void ServerSettingsWidget::load(const QSettings &settings) {
 QString ServerSettingsWidget::serverAddress() const { return address->text().trimmed(); }
 int ServerSettingsWidget::serverPort() const { return port->value(); }
 bool ServerSettingsWidget::isBuiltIn() const { return builtIn; }
+
+void ServerSettingsWidget::setEndpointTabOrder(QWidget *before,QWidget *after) {
+    setTabOrder({before,address,port,after});
+}
 
 void ServerSettingsWidget::setQueryActive(bool active) {
     address->setEnabled(!active);

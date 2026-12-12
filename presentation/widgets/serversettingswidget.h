@@ -15,6 +15,7 @@ class ServerSettingsWidget : public QWidget {
     Q_OBJECT
 public:
     explicit ServerSettingsWidget(QFormLayout *endpointForm, QWidget *parent = nullptr);
+    void setEndpointTabOrder(QWidget *before,QWidget *after);
     void setQueryActive(bool active);
     void load(const QSettings &settings);
     QVariantMap endpointValues() const;
@@ -31,7 +32,8 @@ protected:
 private:
     void retranslate();
     void updateRoutingFields();
-    QFormLayout *endpointForm, *form;
+    QFormLayout *form;
+    QLabel *addressLabel, *portLabel;
     QLabel *warning, *nodeWarning, *rulesHelp, *domainDnsLabel, *caLabel, *clashHelp, *clashTargetsLabel, *routingWarning, *routingHelp;
     QLineEdit *address;
     QSpinBox *port, *socksPort, *httpPort;

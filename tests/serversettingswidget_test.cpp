@@ -49,18 +49,22 @@ int main(int argc,char **argv) {
     check(editor.networkValues().value("JustConnect/TLSVerify").toBool() && warning->isHidden(),"legacy server settings enable certificate verification");
     check(!allowNodes->isChecked() && nodeWarning->isHidden(),"node verification remains enabled by default");
     server.resize(540,680);server.show();app.processEvents();
-    auto *form=editor.findChild<QFormLayout *>();
     auto *mode=editor.findChild<QComboBox *>("routingModeComboBox");
     auto *localPort=editor.findChild<QSpinBox *>("localSocksPortSpinBox");
     auto *httpPort=editor.findChild<QSpinBox *>("localHttpPortSpinBox");
     auto *extraRoutes=editor.findChild<QPlainTextEdit *>("clashTargetsEdit");
     for(auto *field:QList<QWidget *>{address,port,mode}) {
-        auto *label=qobject_cast<QLabel *>((field==mode ? form : endpointForm)->labelForField(field));
+        QLabel *label=nullptr;
+        for (auto *candidate:server.findChildren<QLabel *>())
+            if (candidate->buddy()==field) label=candidate;
         if (label && std::abs(label->geometry().center().y()-field->geometry().center().y())>1)
             qWarning() << field->objectName() << label->geometry() << field->geometry();
         check(label && label->buddy()==field && std::abs(label->geometry().center().y()-field->geometry().center().y())<=1,
             "server address and port labels are centered beside their styled fields");
     }
+    check(address->geometry().center().y()==port->geometry().center().y()
+        && address->width()>port->width() && address->geometry().right()<port->x(),
+        "the server address and compact port share one row");
     check(mode->currentIndex()==0 && mode->mapTo(&server,QPoint()).y()>port->geometry().bottom() && mode->y()<verify->y()
         && localPort->isHidden() && httpPort->isHidden() && extraRoutes->isHidden(),"mode is near the top and only local mode shows proxy fields");
     auto *routingWarning=editor.findChild<QLabel *>("routingModeWarningLabel");

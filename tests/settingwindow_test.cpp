@@ -20,6 +20,7 @@
 #include <QUuid>
 #include <QScopeGuard>
 #include <QSpinBox>
+#include <QStyleOptionComboBox>
 #include <QScrollArea>
 #include <QScrollBar>
 #include "presentation/widgets/applicationpreferenceswidget.h"
@@ -49,7 +50,7 @@ static int checkFormRows(QWidget *view) {
         for(int row=0;row<form->rowCount();++row) {
             auto *labelItem=form->itemAt(row,QFormLayout::LabelRole),*fieldItem=form->itemAt(row,QFormLayout::FieldRole);
             auto *label=labelItem?labelItem->widget():nullptr,*field=fieldItem?fieldItem->widget():nullptr;
-            if (fieldItem && fieldItem->layout() && fieldItem->layout()->count()==1)
+            if (fieldItem && fieldItem->layout() && fieldItem->layout()->count()>0)
                 field=fieldItem->layout()->itemAt(0)->widget();
             if(!label || !field || !label->isVisible() || !field->isVisible() || label->geometry().right()>=field->x()) continue;
             const auto offset=label->geometry().center().y()-field->geometry().center().y();
@@ -85,6 +86,10 @@ static void exerciseSettings(QApplication &app,const QTemporaryDir &directory) {
     settings.setValue("JustConnect/KeepAliveURL","https://campus.example.invalid/status");settings.sync();
     auto backend=std::make_unique<MemoryCredentialStore>();auto *store=backend.get();CredentialAccess access(std::move(backend));
     auto ready=[&] {waitForSettings([&]{return !access.isBusy(settings.fileName());});app.processEvents();};
+    const auto capture=[](QWidget *view,const QString &name) {
+        const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
+        if (!report.isEmpty()) check(view->grab().save(QDir(report).filePath(name+".png")),"capture the settings action");
+    };
     QTimer unexpectedMessage;
     QObject::connect(&unexpectedMessage,&QTimer::timeout,[&] {
         for (auto *widget:QApplication::topLevelWidgets()) if(auto *box=qobject_cast<PromptDialog *>(widget);box && box->isVisible()) {
@@ -109,7 +114,11 @@ static void exerciseSettings(QApplication &app,const QTemporaryDir &directory) {
       check(method->mapTo(scroll->viewport(),QPoint()).y()>port->mapTo(scroll->viewport(),QPoint(0,port->height())).y()
           && scroll->viewport()->rect().contains(load->mapTo(scroll->viewport(),load->rect().bottomRight())),
           "method discovery is visible immediately below the server endpoint even on a short screen");
-      port->setFocus();QKeyEvent next(QEvent::KeyPress,Qt::Key_Tab,Qt::NoModifier);
+      auto *address=initial->findChild<QLineEdit *>("serverAddressLineEdit");
+      address->setFocus();
+      QKeyEvent next(QEvent::KeyPress,Qt::Key_Tab,Qt::NoModifier);
+      QApplication::sendEvent(address,&next);app.processEvents();
+      check(QApplication::focusWidget()==port,"Tab follows the endpoint from address to port");
       QApplication::sendEvent(port,&next);app.processEvents();
       check(QApplication::focusWidget()==method,"Tab from the server port goes to the sign-in method");
       QApplication::sendEvent(method,&next);app.processEvents();
@@ -142,6 +151,15 @@ static void exerciseSettings(QApplication &app,const QTemporaryDir &directory) {
           && reset->mapTo(initial,reset->rect().topRight()).x()+12<footer->x(),
           "a wide footer keeps file operations and the separated save group on one row");
       initial->resize(460,480);app.processEvents();
+      check(scroll->horizontalScrollBar()->maximum()==0 && address->width()>=address->sizeHint().width()
+          && address->y()==port->y() && port->findChild<QLineEdit *>()->width()>=port->fontMetrics().horizontalAdvance("65535"),
+          "a narrow editor keeps the address and all five port digits usable without horizontal scrolling");
+      QStyleOptionComboBox option;option.initFrom(method);
+      const auto content=method->style()->subControlRect(QStyle::CC_ComboBox,&option,QStyle::SC_ComboBoxEditField,method);
+      check(content.width()>=method->fontMetrics().horizontalAdvance(method->currentText())
+          && method->toolTip()==method->currentText(),"the narrow picker fits the saved method and exposes its full name");
+      scroll->verticalScrollBar()->setValue(0);
+      capture(initial,"endpoint-compact");
       check(reset->mapTo(initial,reset->rect().bottomRight()).y()<footer->y()
           && initial->rect().contains(footer->geometry()) && scroll->viewport()->height()<wideViewport,
           "a short narrow window wraps the complete save group without covering file actions");
@@ -186,10 +204,6 @@ static void exerciseSettings(QApplication &app,const QTemporaryDir &directory) {
     check(!QFileInfo::exists(cache) && !QFileInfo::exists(otherCache),"locating legacy cache creates no plaintext files");
     write(cache,"current authentication"); write(otherCache,"other authentication");
     QString expectedText,fileSelection; bool shown=false;
-    const auto capture=[](QWidget *view,const QString &name) {
-        const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
-        if (!report.isEmpty()) check(view->grab().save(QDir(report).filePath(name+".png")),"capture the settings action");
-    };
     bool reviewingImport=false;
     bool confirmAction=false;
     QTimer dismiss;

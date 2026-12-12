@@ -51,6 +51,7 @@
                 <property name="spacing"><number>8</number></property>
                 <item>
                  <widget class="QComboBox" name="authTypeComboBox">
+                  <property name="minimumContentsLength"><number>16</number></property>
                   <property name="sizeAdjustPolicy">
                    <enum>QComboBox::AdjustToMinimumContentsLengthWithIcon</enum>
                   </property>

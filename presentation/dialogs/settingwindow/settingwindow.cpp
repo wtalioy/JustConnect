@@ -18,6 +18,7 @@
 #include <QScrollBar>
 #include <QShowEvent>
 #include <QTemporaryDir>
+#include <QTextDocument>
 #include <QTimer>
 #include <QJsonArray>
 #include <QVBoxLayout>
@@ -71,8 +72,8 @@ SettingWindow::SettingWindow(QWidget *parent,CredentialAccess *credentials,const
     setWindowModality(Qt::WindowModal); setAttribute(Qt::WA_DeleteOnClose);
     serverEditor = new ServerSettingsWidget(ui->authForm,ui->networkGroup);
     ui->networkLayout->addWidget(serverEditor);
-    setTabOrder({ui->loginTab,ui->authForm->itemAt(0,QFormLayout::FieldRole)->widget(),
-        ui->authForm->itemAt(1,QFormLayout::FieldRole)->widget(),ui->authTypeComboBox,ui->loadAuthQueryButton});
+    serverEditor->setEndpointTabOrder(ui->loginTab,ui->authTypeComboBox);
+    setTabOrder(ui->authTypeComboBox,ui->loadAuthQueryButton);
     authQuery=new AuthMethodsQuery(queryEngine ? queryEngine : new EmbeddedCoreEngine,this);
     controllerSelection=new ControllerSelectionCoordinator(this,this);
     queryStatus=new QLabel(this);queryStatus->setObjectName("authQueryStatus");queryStatus->setWordWrap(true);queryStatus->hide();
@@ -161,6 +162,7 @@ SettingWindow::SettingWindow(QWidget *parent,CredentialAccess *credentials,const
         connect(field,&QLineEdit::textChanged,this,[this]{ clearDraftCredentials();updateAuthFields(); });
     connect(rememberAuthentication,&QCheckBox::toggled,this,&SettingWindow::updateAuthFields);
     connect(ui->authTypeComboBox,&QComboBox::currentIndexChanged,this,[this](int index) {
+        ui->authTypeComboBox->setToolTip(ui->authTypeComboBox->itemData(index,Qt::ToolTipRole).toString());
         const auto type=ui->authTypeComboBox->itemData(index).toString();
         const auto method=ui->authTypeComboBox->itemData(index,Qt::UserRole+1).toJsonObject();
         const auto id=method["auth_id"].toString(),subtype=method["sub_type"].toString(),domain=method["domain"].toString();
@@ -401,6 +403,7 @@ void SettingWindow::resetAuthChoices(const QString &namedType) {
         ui->authTypeComboBox->addItem(selectedAuthName,namedType);
     }
     ui->authTypeComboBox->setCurrentIndex(-1);
+    ui->authTypeComboBox->setToolTip({});
 }
 void SettingWindow::updateMethodLabels() {
     auto *choices=ui->authTypeComboBox;
@@ -419,7 +422,9 @@ void SettingWindow::updateMethodLabels() {
                 QString::number(i+1));
         }
         choices->setItemText(i,name);
+        choices->setItemData(i,Qt::mightBeRichText(name) ? Qt::convertFromPlainText(name) : name,Qt::ToolTipRole);
     }
+    choices->setToolTip(choices->currentData(Qt::ToolTipRole).toString());
 }
 void SettingWindow::updateAuthFields() {
     const bool sms=ui->authTypeComboBox->currentData()=="smsCheckCode";

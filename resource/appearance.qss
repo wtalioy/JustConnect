@@ -71,7 +71,8 @@ QLineEdit { padding-left: 10px; padding-right: 10px; lineedit-clear-button-icon:
 QLineEdit QAbstractButton { min-height: 0; min-width: 0; padding: 0; border: none; background: transparent; border-radius: 10px; }
 QLineEdit QAbstractButton:hover { background: #e4e7ec; }
 QSpinBox { padding-left: 10px; padding-right: 36px; }
-QSpinBox#routePort { min-width: 3.5em; max-width: 3.5em; }
+QLineEdit#serverAddressLineEdit { min-width: 10em; }
+QSpinBox#routePort, QSpinBox#serverPortSpinBox { min-width: 3.5em; max-width: 3.5em; }
 QSpinBox::up-button { subcontrol-origin: border; subcontrol-position: top right; width: 32px; height: 17px; border: none; background: transparent; }
 QSpinBox::down-button { subcontrol-origin: border; subcontrol-position: bottom right; width: 32px; height: 17px; border: none; background: transparent; }
 QSpinBox::up-arrow { image: url(:/resource/chevron-up.svg); width: 12px; height: 12px; }
