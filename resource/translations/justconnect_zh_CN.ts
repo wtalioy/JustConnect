@@ -100,14 +100,16 @@
 <context>
     <name>AuthDialogCoordinator</name>
     <message>
-        <location filename="../../presentation/coordinators/authdialogcoordinator.cpp" line="122"/>
-        <source>Warning</source>
-        <translation>警告</translation>
+        <source>Continue</source>
+        <translation>继续</translation>
     </message>
     <message>
-        <location filename="../../presentation/coordinators/authdialogcoordinator.cpp" line="123"/>
-        <source>Country code and phone number are required.</source>
-        <translation>国家码或手机号码不能为空。</translation>
+        <source>Verify</source>
+        <translation>验证</translation>
+    </message>
+    <message>
+        <source>Country code</source>
+        <translation>国家码</translation>
     </message>
     <message>
         <location filename="../../presentation/coordinators/authdialogcoordinator.cpp" line="99"/>
@@ -1264,6 +1266,10 @@ The account stays linked. To use another account, add a connection.</source>
 </context>
 <context>
     <name>GraphCaptchaWindow</name>
+    <message>
+        <source>Verify</source>
+        <translation>验证</translation>
+    </message>
     <message>
         <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.ui" line="14"/>
         <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp" line="76"/>

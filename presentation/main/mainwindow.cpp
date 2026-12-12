@@ -669,14 +669,7 @@ void MainWindow::updateConnectionState(ConnectionState state)
 
     const bool primary = state == ConnectionState::Disconnected || state == ConnectionState::Failed
         || state == ConnectionState::Interrupted || (state == ConnectionState::Stopping && recoveryFailed);
-    auto *button = ui->connectButton;
-    const auto oldPrimary = button->property("primaryAction");
-    if (!oldPrimary.isValid() || oldPrimary.toBool() != primary) {
-        button->setProperty("primaryAction",primary);
-        button->style()->unpolish(button);
-        button->style()->polish(button);
-        button->update();
-    }
+    PresentationHelpers::setButtonStyleFlag(ui->connectButton,"primaryAction",primary);
 }
 
 void MainWindow::updateMaintenanceDetails()

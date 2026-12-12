@@ -42,7 +42,7 @@
     </widget>
    </item>
    <item>
-    <widget class="QDialogButtonBox" name="buttonBox">
+    <widget class="LocalizedButtonBox" name="buttonBox">
      <property name="orientation">
       <enum>Qt::Orientation::Horizontal</enum>
      </property>
@@ -69,6 +69,11 @@
   </layout>
  </widget>
  <customwidgets>
+  <customwidget>
+   <class>LocalizedButtonBox</class>
+   <extends>QDialogButtonBox</extends>
+   <header>presentation/widgets/localizedwidget.h</header>
+  </customwidget>
   <customwidget>
    <class>CaptchaCanvas</class>
    <extends>QWidget</extends>

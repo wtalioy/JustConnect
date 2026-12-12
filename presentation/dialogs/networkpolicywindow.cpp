@@ -1,6 +1,6 @@
 #include "networkpolicywindow.h"
 #include "presentation/presentationhelpers.h"
-#include "presentation/widgets/localizeddialog.h"
+#include "presentation/widgets/localizedwidget.h"
 #include "presentation/widgets/wrappeditemdelegate.h"
 #include "application/networkpolicysession.h"
 #include <QDialogButtonBox>
@@ -256,7 +256,7 @@ void NetworkPolicyWindow::retranslate()
 }
 QInputDialog *NetworkPolicyWindow::createEditor(std::function<void(QInputDialog *)> translate)
 {
-    auto *input=new LocalizedDialog<QInputDialog>(this);editor=input;
+    auto *input=new LocalizedWidget<QInputDialog>(this);editor=input;
     input->setTranslation([input,translate=std::move(translate)]{translate(input);});
     input->setAttribute(Qt::WA_DeleteOnClose);input->setWindowModality(Qt::WindowModal);
     input->setMinimumWidth(320);input->resize(440,input->sizeHint().height());

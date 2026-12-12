@@ -942,6 +942,8 @@ static void authenticationLanguageChangesPreserveData(MainWindow &window) {
     language("zh_CN");
     check(login->windowTitle()==QString::fromUtf8("登录") && login->findChild<QLineEdit *>("usernameLineEdit")->text()=="alice"
         && login->findChild<QLineEdit *>("passwordLineEdit")->text()=="typed-password" && remember->isChecked(),"language switching preserves login input and consent");
+    auto *signIn=login->findChild<QDialogButtonBox *>("buttonBox")->button(QDialogButtonBox::Ok);
+    check(signIn->text()==QString::fromUtf8("登录"),"the translated sign-in action keeps its purpose after Qt relabels standard buttons");
     screenshot(login,"sign-in.png");
     auto *passwordField=login->findChild<QLineEdit *>("passwordLineEdit");
     auto *visibility=passwordField->findChild<QAction *>("visibilityAction");
@@ -959,7 +961,6 @@ static void authenticationLanguageChangesPreserveData(MainWindow &window) {
     };
     toggleFromKeyboard();check(passwordField->echoMode()==QLineEdit::Normal,"the eye action remains available from the focused field's keyboard shortcut");
     toggleFromKeyboard();check(passwordField->echoMode()==QLineEdit::Password,"the same shortcut conceals the password");
-    auto *signIn=login->findChild<QDialogButtonBox *>("buttonBox")->button(QDialogButtonBox::Ok);
     int submissions=0;QString submittedAccount,submittedPassword;
     QObject::connect(login,&LoginWindow::login,login,[&](const QString &account,const QString &password,bool) {
         ++submissions;submittedAccount=account;submittedPassword=password;
@@ -973,10 +974,32 @@ static void authenticationLanguageChangesPreserveData(MainWindow &window) {
     check(submissions==1 && submittedAccount==unicodeAccount && submittedPassword==unicodePassword,
         "Unicode credentials submit once without a character-set warning or input rewriting");
     dialogs->closeCredentialPrompts();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+    dialogs->requestPhoneNumber("86",{});
+    auto *phone=window.findChild<QLineEdit *>("phoneNumberLineEdit");
+    auto *country=phone->window()->findChild<QLineEdit *>("countryCodeLineEdit");
+    auto *send=phone->window()->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+    check(!send->isEnabled() && !country->accessibleName().isEmpty(),"SMS waits for both fields and names the country code");
+    phone->setText(" 1234567 ");country->setText(" ");
+    check(!send->isEnabled(),"blank country code cannot start SMS verification");
+    country->setText("86");
+    language("en");
+    check(send->isEnabled() && send->text()=="Continue" && phone->text()==" 1234567 ","phone draft and submission survive translation");
+    screenshot(phone->window(),"phone.png");
+    int phoneSubmissions=0;
+    QObject::connect(dialogs,&AuthDialogCoordinator::phoneNumberSubmitted,phone,[&](const QString &prefix,const QString &number,bool save) {
+        if(prefix=="86" && number=="1234567" && !save) ++phoneSubmissions;
+    });
+    QKeyEvent enterPhone(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+    QApplication::sendEvent(phone,&enterPhone);
+    check(phoneSubmissions==1 && !phone->window()->isVisible(),"Return submits the trimmed number once without opting into storage");
+    QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+    language("zh_CN");
     dialogs->requestAuthentication({{"generation","1"},{"request_id","1"},{"challenge",QJsonObject{{"kind","sms"},{"can_skip_secondary_auth",true}}}},{});
     auto *code=window.findChild<QLineEdit *>("authCodeEdit");auto *skip=window.findChild<QCheckBox *>("skipSecondaryAuthCheckBox");code->setText("654321");skip->setChecked(true);
     language("en");
     check(code->text()=="654321" && skip->isChecked() && code->window()->windowTitle()=="SMS code","active MFA translation preserves the code, choices and challenge window");
+    check(code->window()->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->text()=="Verify",
+        "the translated verification action remains descriptive");
     for (auto *button:code->window()->findChildren<QPushButton *>()) {
         QStyleOptionButton option;option.initFrom(button);
         const auto contents=button->style()->subElementRect(QStyle::SE_PushButtonContents,&option,button);
@@ -1002,6 +1025,9 @@ static void authenticationLanguageChangesPreserveData(MainWindow &window) {
             if (frame.pixelColor(x,y).lightness()<130) ++cursorPixels;
     check(cursorPixels>=8,"keyboard position stays visible on a white image");
     auto *captchaActions=captcha->findChild<QDialogButtonBox *>();
+    check(captchaActions->button(QDialogButtonBox::Reset)->text()==QString::fromUtf8("清空选点")
+        && captchaActions->button(QDialogButtonBox::Ok)->text()==QString::fromUtf8("验证"),
+        "image verification keeps distinct localized clear and submit actions");
     for (auto action : {QDialogButtonBox::Reset,QDialogButtonBox::Ok,QDialogButtonBox::Cancel}) {
         auto *button=captchaActions->button(action);
         check(!button->text().isEmpty() && button->icon().isNull() && !button->isFlat()

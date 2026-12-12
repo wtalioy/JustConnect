@@ -8,18 +8,20 @@
 LoginWindow::LoginWindow(QWidget *parent) : QDialog(parent),ui(new Ui::LoginWindow)
 {
     ui->setupUi(this);
-    ui->buttonBox->button(QDialogButtonBox::Ok)->setText(tr("Sign in"));
+    ui->buttonBox->setTranslation([this]{PresentationHelpers::setSubmitText(ui->buttonBox,tr("Sign in"));});
     PresentationHelpers::passwordVisibilityAction(ui->passwordLineEdit);
-    const auto updateLogin=[this] {
-        ui->buttonBox->button(QDialogButtonBox::Ok)->setEnabled(
-            !ui->usernameLineEdit->text().isEmpty() && !ui->passwordLineEdit->text().isEmpty());
+    auto *signIn=ui->buttonBox->button(QDialogButtonBox::Ok);
+    const auto updateLogin=[this,signIn] {
+        signIn->setEnabled(!ui->usernameLineEdit->text().trimmed().isEmpty() && !ui->passwordLineEdit->text().isEmpty());
     };
     connect(ui->usernameLineEdit,&QLineEdit::textChanged,this,updateLogin);
     connect(ui->passwordLineEdit,&QLineEdit::textChanged,this,updateLogin);
     updateLogin();
     setWindowModality(Qt::WindowModal);
     setAttribute(Qt::WA_DeleteOnClose);
-    connect(ui->buttonBox->button(QDialogButtonBox::Ok),&QPushButton::clicked,this,[this] {
+    setMinimumWidth(320);
+    resize(400,sizeHint().height());
+    connect(signIn,&QPushButton::clicked,this,[this] {
         emit login(ui->usernameLineEdit->text(),ui->passwordLineEdit->text(),ui->saveLoginDetailCheckBox->isChecked());
         accept();
     });
@@ -48,7 +50,6 @@ void LoginWindow::changeEvent(QEvent *event)
     QDialog::changeEvent(event);
     if (event->type()==QEvent::LanguageChange) {
         ui->retranslateUi(this);
-        ui->buttonBox->button(QDialogButtonBox::Ok)->setText(tr("Sign in"));
         PresentationHelpers::passwordVisibilityAction(ui->passwordLineEdit);
     }
 }

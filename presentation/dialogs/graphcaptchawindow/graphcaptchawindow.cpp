@@ -23,6 +23,10 @@ GraphCaptchaWindow::GraphCaptchaWindow(QWidget *parent) : QDialog(parent), ui(ne
     setAttribute(Qt::WA_DeleteOnClose);
     auto *reset=ui->buttonBox->button(QDialogButtonBox::Reset);
     reset->setAutoDefault(false);
+    ui->buttonBox->setTranslation([this,reset] {
+        PresentationHelpers::setSubmitText(ui->buttonBox,tr("Verify"));
+        reset->setText(tr("Clear points"));
+    });
     updatePrompt();
 
     connect(reset, &QAbstractButton::clicked, ui->canvas, &CaptchaCanvas::clearAll);
@@ -113,8 +117,6 @@ void GraphCaptchaWindow::changeEvent(QEvent *event)
 
 void GraphCaptchaWindow::updatePrompt()
 {
-    auto *reset=ui->buttonBox->button(QDialogButtonBox::Reset);
-    reset->setText(tr("Clear points"));
     ui->codeLabel->setVisible(true);
     ui->codeLabel->setText(textInputMode?tr("Enter the characters in the image."):tr("Select the requested points. Arrow keys move; Space selects."));
 }
