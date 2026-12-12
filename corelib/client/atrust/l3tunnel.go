@@ -31,7 +31,7 @@ type L3Tunnel struct {
 
 	vipMu sync.Mutex
 
-	dataChan      chan []byte
+	dataChan      chan *inboundFrame
 	closeCh       chan struct{}
 	closeOnce     sync.Once
 	workers       sync.WaitGroup
@@ -86,7 +86,7 @@ func NewL3Tunnel(aTrustClient *Client) (*L3Tunnel, error) {
 		connecting:        make(map[string]*l3TunnelConnectCall),
 		conntrackMgrs:     make(map[string]*conntrackMgr),
 		reconnectInterval: defaultReconnectInterval,
-		dataChan:          make(chan []byte, 4096),
+		dataChan:          make(chan *inboundFrame, 4096),
 		closeCh:           make(chan struct{}),
 	}
 	t.connect = func(ctx context.Context, addr string, conntrackMgr *conntrackMgr) (*l3TunnelConn, error) {
@@ -292,8 +292,10 @@ func (t *L3Tunnel) evictStaleConns(bestNodes map[string]string, majorNodeGroup s
 
 func (t *L3Tunnel) forwardFromConn(nodeGroupID string, conn *l3TunnelConn) {
 	for {
-		pkt, err := conn.ReadPacket()
-		if err != nil {
+		var pkt *inboundFrame
+		select {
+		case pkt = <-conn.incoming:
+		case <-conn.closeCh:
 			t.evictConn(nodeGroupID, conn)
 			t.startReconnect(nodeGroupID)
 			return
@@ -301,8 +303,10 @@ func (t *L3Tunnel) forwardFromConn(nodeGroupID string, conn *l3TunnelConn) {
 		select {
 		case t.dataChan <- pkt:
 		case <-t.closeCh:
+			pkt.release()
 			return
 		case <-conn.closeCh:
+			pkt.release()
 			return
 		}
 	}

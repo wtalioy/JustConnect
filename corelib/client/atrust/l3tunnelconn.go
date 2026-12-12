@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/netip"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -77,7 +78,7 @@ type l3TunnelConn struct {
 	tlsConn            *tls.Conn
 	reader             *bufio.Reader
 	writeMu            sync.Mutex
-	incoming           chan []byte
+	incoming           chan *inboundFrame
 	workers            sync.WaitGroup
 	closeOnce          sync.Once
 	closeCh            chan struct{}
@@ -90,7 +91,7 @@ type l3TunnelConn struct {
 	heartbeatHasWrite  uint32
 	writeFrameHook     func([]byte) error
 	readHeader         [3]byte
-	dataStream         []byte
+	partial            *inboundFrame
 }
 
 type authIP struct {
@@ -156,10 +157,20 @@ type packetMeta struct {
 	key     conntrackKey
 }
 
-type frame struct {
+type inboundFrame struct {
 	cmd     byte
 	status  byte
 	payload []byte
+}
+
+var inboundFrames = sync.Pool{New: func() any { return new(inboundFrame) }}
+
+// A queued packet has one owner until it is copied out or dropped.
+func (f *inboundFrame) release() {
+	if cap(f.payload) <= maxPooledDataPayload {
+		f.payload = f.payload[:0]
+		inboundFrames.Put(f)
+	}
 }
 
 func newL3TunnelConn(ctx context.Context, dialTLS func(context.Context, string, string) (*tls.Conn, error), addr string, info clientInfo, signKeyHex string, conntrackMgr *conntrackMgr, onVIP func([]net.IP)) (*l3TunnelConn, error) {
@@ -178,7 +189,7 @@ func newL3TunnelConn(ctx context.Context, dialTLS func(context.Context, string, 
 		addr:               addr,
 		tlsConn:            tlsConn,
 		reader:             bufio.NewReader(tlsConn),
-		incoming:           make(chan []byte, 128),
+		incoming:           make(chan *inboundFrame, 128),
 		closeCh:            make(chan struct{}),
 		conntrackMgr:       conntrackMgr,
 		signKey:            signKey,
@@ -238,44 +249,29 @@ func (c *l3TunnelConn) readLoop() {
 	for {
 		fr, err := c.readFrame()
 		if err != nil {
-
 			_ = c.Close()
 			return
 		}
-
 		switch fr.cmd {
 		case cmdDataResp:
-			if len(c.dataStream) == 0 {
-				c.dataStream = fr.payload
-			} else {
-				c.dataStream = append(c.dataStream, fr.payload...)
-			}
-			var onePacket [1][]byte
-			packets, remaining, err := splitIncomingIPPackets(c.dataStream, onePacket[:0])
+			var onePacket [1]*inboundFrame
+			packets, err := c.splitIncomingIPPackets(fr, onePacket[:0])
 			if err != nil {
-
 				_ = c.Close()
 				return
 			}
-			c.dataStream = remaining
-
 			for _, pkt := range packets {
-				c.refreshIncomingConntrack(pkt)
+				c.refreshIncomingConntrack(pkt.payload)
 				if !c.deliverIncoming(pkt) {
 					return
 				}
 			}
 		case cmdAuthResp:
-
 			c.handleAuthResp(fr.status, fr.payload)
 		case cmdSecondVipResp:
-
 			c.handleSecondVipResp(fr.status, fr.payload)
 		case cmdHeartbeatResp:
-
 			atomic.StoreUint32(&c.heartbeatHasWrite, 0)
-		default:
-
 		}
 	}
 }
@@ -290,9 +286,10 @@ func (c *l3TunnelConn) refreshIncomingConntrack(packet []byte) {
 	c.conntrackMgr.observePacket(makeConntrackKey(meta), packet, true)
 }
 
-func (c *l3TunnelConn) deliverIncoming(packet []byte) bool {
+func (c *l3TunnelConn) deliverIncoming(packet *inboundFrame) bool {
 	select {
 	case <-c.closeCh:
+		packet.release()
 		return false
 	default:
 	}
@@ -300,9 +297,10 @@ func (c *l3TunnelConn) deliverIncoming(packet []byte) bool {
 	case c.incoming <- packet:
 		return true
 	case <-c.closeCh:
+		packet.release()
 		return false
 	default:
-
+		packet.release()
 		return true
 	}
 }
@@ -346,13 +344,13 @@ func (c *l3TunnelConn) sendHeartbeat(timeout time.Duration) bool {
 	return true
 }
 
-func (c *l3TunnelConn) readFrame() (frame, error) {
+func (c *l3TunnelConn) readFrame() (*inboundFrame, error) {
 	header := c.readHeader[:2]
 	if _, err := io.ReadFull(c.reader, header); err != nil {
-		return frame{}, err
+		return nil, err
 	}
 	if header[0] != l3Version {
-		return frame{}, fmt.Errorf("unexpected L3 tunnel version 0x%02x", header[0])
+		return nil, fmt.Errorf("unexpected L3 tunnel version 0x%02x", header[0])
 	}
 
 	cmd := header[1]
@@ -362,29 +360,32 @@ func (c *l3TunnelConn) readFrame() (frame, error) {
 		size = 3
 	case cmdDataResp, cmdHeartbeatResp:
 	default:
-		return frame{}, fmt.Errorf("unexpected L3 tunnel command 0x%02x", cmd)
+		return nil, fmt.Errorf("unexpected L3 tunnel command 0x%02x", cmd)
 	}
 	if _, err := io.ReadFull(c.reader, c.readHeader[:size]); err != nil {
-		return frame{}, err
+		return nil, err
 	}
 	var status byte
 	if size == 3 {
 		status = c.readHeader[0]
 	}
-	payload := make([]byte, binary.BigEndian.Uint16(c.readHeader[size-2:size]))
-	if _, err := io.ReadFull(c.reader, payload); err != nil {
-		return frame{}, err
+	length := int(binary.BigEndian.Uint16(c.readHeader[size-2 : size]))
+	var f *inboundFrame
+	if cmd == cmdDataResp {
+		f, c.partial = c.partial, nil
+		if f == nil {
+			f = inboundFrames.Get().(*inboundFrame)
+		}
+	} else {
+		f = new(inboundFrame)
 	}
-	return frame{cmd: cmd, status: status, payload: payload}, nil
-}
-
-func (c *l3TunnelConn) ReadPacket() ([]byte, error) {
-	select {
-	case pkt := <-c.incoming:
-		return pkt, nil
-	case <-c.closeCh:
-		return nil, io.EOF
+	f.cmd, f.status = cmd, status
+	offset := len(f.payload)
+	f.payload = slices.Grow(f.payload, length)[:offset+length]
+	if _, err := io.ReadFull(c.reader, f.payload[offset:]); err != nil {
+		return nil, err
 	}
+	return f, nil
 }
 
 func (c *l3TunnelConn) WritePacket(meta packetMeta, appID, nodeGroupID string, pkt []byte) error {
@@ -681,39 +682,49 @@ func putDataPayload(frame *dataFrame) {
 
 const maxPooledDataPayload = 4096
 
-func splitIncomingIPPackets(stream []byte, packets [][]byte) ([][]byte, []byte, error) {
+func (c *l3TunnelConn) splitIncomingIPPackets(fr *inboundFrame, packets []*inboundFrame) ([]*inboundFrame, error) {
+	stream := fr.payload
+scan:
 	for len(stream) > 0 {
 		var packetLen int
 		switch stream[0] >> 4 {
 		case zctcpip.IPv4Version:
 			if len(stream) < 4 {
-				return packets, stream, nil
+				break scan
 			}
 			headerLen := int(stream[0]&0x0f) * 4
 			packetLen = int(binary.BigEndian.Uint16(stream[2:4]))
 			if headerLen < 20 || packetLen < headerLen {
-				return nil, nil, fmt.Errorf("invalid IPv4 packet length %d with header length %d", packetLen, headerLen)
+				return nil, fmt.Errorf("invalid IPv4 packet length %d with header length %d", packetLen, headerLen)
 			}
 		case 6:
 			if len(stream) < 6 {
-				return packets, stream, nil
+				break scan
 			}
 			packetLen = 40 + int(binary.BigEndian.Uint16(stream[4:6]))
 		default:
-			return nil, nil, fmt.Errorf("unexpected IP version %d", stream[0]>>4)
+			return nil, fmt.Errorf("unexpected IP version %d", stream[0]>>4)
 		}
 		if len(stream) < packetLen {
-			return packets, stream, nil
+			break scan
 		}
-		packet := stream[:packetLen:packetLen]
-		// A lone packet can own the frame. Copy coalesced packets to bound queue retention.
-		if len(packets) != 0 || len(stream) != packetLen {
-			packet = append([]byte(nil), packet...)
+		// Only a lone packet can own this frame without copying.
+		if packetLen == len(fr.payload) {
+			return append(packets, fr), nil
 		}
+		packet := inboundFrames.Get().(*inboundFrame)
+		packet.payload = append(packet.payload, stream[:packetLen]...)
 		packets = append(packets, packet)
 		stream = stream[packetLen:]
 	}
-	return packets, nil, nil
+	if len(stream) == 0 {
+		fr.release()
+	} else {
+		// Keep the unfinished packet in the same buffer across control frames.
+		fr.payload = fr.payload[:copy(fr.payload, stream)]
+		c.partial = fr
+	}
+	return packets, nil
 }
 
 func (c *l3TunnelConn) authTunnel() error {
