@@ -85,14 +85,18 @@ func encodeResources(snapshot resourcesEnvelope) ([]byte, Status) {
 	return data, OK
 }
 
-func copyPermissions(destination map[string][]resourcePermission, source client.DomainResources) {
+func snapshotPermissions(source client.DomainResources) map[string][]resourcePermission {
+	destination := make(map[string][]resourcePermission, len(source))
+	storage := make([]resourcePermission, source.RuleCount())
 	for domain, rows := range source {
-		permissions := make([]resourcePermission, len(rows))
+		permissions := storage[:len(rows):len(rows)]
+		storage = storage[len(rows):]
 		for i, row := range rows {
 			permissions[i] = resourcePermission{row.Protocol, row.PortMin, row.PortMax}
 		}
 		destination[domain] = permissions
 	}
+	return destination
 }
 
 func (s *Session) setResources(resources corelib.Resources) Status {
@@ -106,7 +110,7 @@ func (s *Session) setResources(resources corelib.Resources) Status {
 	snapshot := resourceSnapshot{
 		IPs:               make([]ipResource, len(resources.IPs)),
 		PrivateIPRanges:   slices.Clone(resources.PrivateIPRanges),
-		Domains:           make(map[string][]resourcePermission, len(resources.Domains)),
+		Domains:           snapshotPermissions(resources.Domains),
 		DNSRecords:        make(map[string][]string, len(resources.DNSRecords)),
 		CampusDNS:         resources.CampusDNS,
 		CampusDNSEnabled:  resources.CampusDNSEnabled,
@@ -120,7 +124,6 @@ func (s *Session) setResources(resources corelib.Resources) Status {
 	for i, row := range resources.IPs {
 		snapshot.IPs[i] = ipResource{row.IPMin.String(), row.IPMax.String(), resourcePermission{row.Protocol, row.PortMin, row.PortMax}}
 	}
-	copyPermissions(snapshot.Domains, resources.Domains)
 	for domain, addresses := range resources.DNSRecords {
 		values := make([]string, len(addresses))
 		for i, address := range addresses {
@@ -243,8 +246,7 @@ func (e *Engine) CopyResources(handle, generation uint64, dst []byte) (int, Stat
 		}
 		view := published.base
 		view.Resources.ProxyExportStatus = results
-		view.Resources.DomainDNSPermissions = make(map[string][]resourcePermission, len(permissions))
-		copyPermissions(view.Resources.DomainDNSPermissions, permissions)
+		view.Resources.DomainDNSPermissions = snapshotPermissions(permissions)
 		data, status := encodeResources(view)
 		if status != OK {
 			return 0, status

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -300,6 +301,25 @@ func BenchmarkDomainGrantCheck(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		domainResourceMatchSink = index.Contains(host)
+	}
+}
+
+func TestDomainIndexMergesAliasesWithoutSharingGrants(t *testing.T) {
+	input := client.DomainResources{
+		"*.CAMPUS.test.": {{AppID: "one"}},
+		".campus.test":   {{AppID: "two"}},
+		"separate.test":  {{AppID: "other"}},
+	}
+	index := newDomainResourceIndex(input)
+	input[".campus.test"][0].AppID = "edited"
+	_, grants, ok := index.Match("host.campus.test")
+	if !ok || len(grants) != 2 || !slices.Contains(grants, client.DomainResource{AppID: "one"}) ||
+		!slices.Contains(grants, client.DomainResource{AppID: "two"}) {
+		t.Fatalf("normalized aliases lost a grant: %v", grants)
+	}
+	_, other, ok := index.Match("separate.test")
+	if !ok || len(other) != 1 || other[0].AppID != "other" {
+		t.Fatalf("unrelated grant was changed: %v", other)
 	}
 }
 

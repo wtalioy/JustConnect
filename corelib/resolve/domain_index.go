@@ -20,6 +20,8 @@ func (r *Resolver) HasDomainGrant(host string) bool {
 
 func newDomainResourceIndex(resources client.DomainResources) domainResourceIndex {
 	index := make(domainResourceIndex, len(resources))
+	entries := make([]domainResourceEntry, len(resources))
+	rules := make([]client.DomainResource, resources.RuleCount())
 	for domain, domainResources := range resources {
 		normalized := normalizeHostname(domain)
 		if strings.HasPrefix(normalized, "*.") {
@@ -28,12 +30,18 @@ func newDomainResourceIndex(resources client.DomainResources) domainResourceInde
 		if normalized == "" {
 			continue
 		}
-		entry := index[normalized]
-		if entry == nil {
-			entry = &domainResourceEntry{domain: domain}
-			index[normalized] = entry
+		if entry := index[normalized]; entry != nil {
+			entry.resources = append(entry.resources, domainResources...)
+			continue
 		}
-		entry.resources = append(entry.resources, domainResources...)
+		entry := &entries[len(index)]
+		entry.domain = domain
+		// Limit capacity so merging equivalent domains cannot overwrite a neighboring grant.
+		if n := copy(rules, domainResources); n != 0 {
+			entry.resources = rules[:n:n]
+			rules = rules[n:]
+		}
+		index[normalized] = entry
 	}
 	return index
 }
