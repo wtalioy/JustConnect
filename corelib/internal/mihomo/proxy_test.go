@@ -218,7 +218,7 @@ func TestOfficialProxyUsesActualListenersAndSelectedMode(t *testing.T) {
 							}
 							if mode == "global" {
 								if readErr == nil && writeErr == nil {
-									t.Error("GLOBAL's REJECT selection was bypassed")
+									t.Errorf("%s/%s from %s: GLOBAL REJECT unexpectedly returned %d bytes", network, address, conn.LocalAddr(), received)
 								}
 								break
 							}
@@ -227,7 +227,12 @@ func TestOfficialProxyUsesActualListenersAndSelectedMode(t *testing.T) {
 								t.Fatalf("%s/%s/%s payload lost: wrote=%d read=%d write=%v read=%v", mode, network, address, n, received, writeErr, readErr)
 							}
 						}
-						conn.Close()
+						if network == "udp" {
+							// Keep source ports distinct while Mihomo can retain earlier UDP flows.
+							defer conn.Close()
+						} else {
+							conn.Close()
+						}
 					}
 				}
 			}
