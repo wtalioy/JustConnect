@@ -16,6 +16,7 @@
 #include "presentation/dialogs/loginwindow/loginwindow.h"
 #include "presentation/dialogs/ssologinwebview/ssologinwebview.h"
 #include "application/coreengine.h"
+#include "corelib/abi/constants.h"
 #include <QSignalBlocker>
 
 using PresentationHelpers::PromptDialog;
@@ -210,24 +211,34 @@ void AuthDialogCoordinator::requestAuthentication(const QJsonObject &request, co
         layout->addWidget(code);
         auto *skip = new AlignedCheckBox(dialog);
         prompt->setBuddy(code);
-        input->setTranslation([input,prompt,skip,kind] {
-            input->setWindowTitle(kind=="sms"?tr("SMS code"):kind=="totp"?tr("Authenticator code"):tr("RADIUS passcode"));
-            prompt->setText(tr("Verification code"));skip->setText(tr("Skip future verification"));
-        });
         skip->setObjectName("skipSecondaryAuthCheckBox");
-        skip->setVisible(challenge["can_skip_secondary_auth"].toBool());
+        const bool canSkip = challenge["can_skip_secondary_auth"].toBool();
+        skip->setVisible(canSkip);
         layout->addWidget(skip);
         auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dialog);
+        auto *ok = buttons->button(QDialogButtonBox::Ok);
         layout->addWidget(buttons);
-        connect(buttons, &QDialogButtonBox::accepted, dialog, [dialog, code, skip, challenge] {
-            if (code->text().trimmed().isEmpty()
-                && !(challenge["can_skip_secondary_auth"].toBool() && skip->isChecked())) return;
-            dialog->accept();
+        const auto validate = [prompt,code,skip,ok,canSkip] {
+            const auto value = code->text();
+            const bool tooLong = value.toUtf8().size() > JC_MAX_AUTH_CODE;
+            const bool required = !canSkip || !skip->isChecked();
+            ok->setEnabled(!tooLong && (!required || !value.trimmed().isEmpty()));
+            prompt->setText(tooLong ? tr("Verification code is too long") : tr("Verification code"));
+            code->setPlaceholderText(required ? tr("Enter the code to continue") : tr("Optional"));
+            code->setAccessibleDescription(tooLong ? prompt->text() : code->placeholderText());
+        };
+        connect(code,&QLineEdit::textChanged,dialog,validate);
+        connect(skip,&QCheckBox::toggled,dialog,validate);
+        input->setTranslation([input,skip,kind,validate] {
+            input->setWindowTitle(kind=="sms"?tr("SMS code"):kind=="totp"?tr("Authenticator code"):tr("RADIUS passcode"));
+            skip->setText(tr("Skip future verification"));
+            validate();
         });
+        connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
         connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-        connect(dialog, &QDialog::accepted, this, [submit, code, skip, challenge] {
-            submit({{"action", "submit"}, {"code", code->text()},
-                {"skip_secondary_auth", challenge["can_skip_secondary_auth"].toBool() && skip->isChecked()}});
+        connect(dialog, &QDialog::accepted, this, [submit, code, skip, canSkip, ok] {
+            if (ok->isEnabled()) submit({{"action", "submit"}, {"code", code->text()},
+                {"skip_secondary_auth", canSkip && skip->isChecked()}});
         });
         input->resize(400,input->sizeHint().height());
     } else {

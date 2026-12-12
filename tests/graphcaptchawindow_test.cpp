@@ -155,8 +155,9 @@ bool limitsCapturedPoints()
     window.setGraph(createCaptchaImage(),false);
     auto *canvas=window.findChild<CaptchaCanvas *>();
     auto *reset=window.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Reset);
-    if(!reset->text().isEmpty() || reset->toolTip()!="Clear points" || reset->accessibleName()!=reset->toolTip()
-        || reset->icon().pixmap(18,18).isNull())return false;
+    const auto *ok=window.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+    if (reset->text()!="Clear points" || reset->isFlat()!=ok->isFlat() || reset->icon().isNull()!=ok->icon().isNull()
+        || reset->autoDefault() || reset->sizeHint().height()!=ok->sizeHint().height()) return false;
     canvas->resize(240,160);
     const QPointF position(120,80);
     for(int i=0;i<JC_MAX_AUTH_POINTS+5;++i) {

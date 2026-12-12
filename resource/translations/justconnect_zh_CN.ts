@@ -163,6 +163,18 @@
         <source>Trust device</source>
         <translation>信任设备</translation>
     </message>
+    <message>
+        <source>Verification code is too long</source>
+        <translation>验证码过长</translation>
+    </message>
+    <message>
+        <source>Enter the code to continue</source>
+        <translation>请输入验证码以继续</translation>
+    </message>
+    <message>
+        <source>Optional</source>
+        <translation>可选</translation>
+    </message>
 </context>
 <context>
     <name>AuthenticationCacheCoordinator</name>

@@ -1,5 +1,6 @@
 QWidget { font-size: 10.5pt; font-weight: 400; }
 QMainWindow, QDialog { background: #fafbfc; color: #182132; }
+QDialogButtonBox { dialogbuttonbox-buttons-have-icons: 0; }
 QWidget#centralWidget { background: transparent; }
 QLabel { color: #182132; background: transparent; }
 QPushButton, QToolButton, QComboBox, QFrame#authQueryPage {

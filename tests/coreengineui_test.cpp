@@ -19,6 +19,8 @@
 #include "presentation/dialogs/settingwindow/settingwindow.h"
 #include "presentation/dialogs/ssologinwebview/ssologinwebview.h"
 #include "coreabi/proxycheck.h"
+#include "corelib/abi/constants.h"
+#include <QKeyEvent>
 
 #include <QApplication>
 #include <QAction>
@@ -963,8 +965,22 @@ static void uiContracts() {
         QJsonObject request{{"schema_version", 1}, {"generation", "9007199254740993"}, {"request_id", "17"},
             {"challenge", QJsonObject{{"kind", kind}, {"can_skip_secondary_auth", kind != "totp"}}}};
         dialogs.requestAuthentication(request, QUrl("https://vpn.example.invalid"));
-        auto *skip = challenge(parent)->findChild<QCheckBox *>("skipSecondaryAuthCheckBox");
+        auto *dialog=challenge(parent);
+        auto *skip=dialog->findChild<QCheckBox *>("skipSecondaryAuthCheckBox");
+        auto *code=dialog->findChild<QLineEdit *>("authCodeEdit");
+        auto *ok=dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+        const auto initial=responses;
+        check(!ok->isEnabled() && !code->accessibleDescription().isEmpty(),"an empty challenge explains what is needed");
+        code->setText("  ");
+        QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+        QApplication::sendEvent(code,&enter);
+        check(!ok->isEnabled() && responses==initial && dialog->isVisible(),"pressing enter cannot dismiss or submit blank input");
         skip->setChecked(true);
+        check(ok->isEnabled()==(kind!="totp") && skip->isVisible()==(kind!="totp"),
+            "only the server-offered option makes a code optional");
+        code->setText(QString(JC_MAX_AUTH_CODE/2, QChar(0x7801)));
+        check(!ok->isEnabled() && code->accessibleDescription().contains("too long"),"the ABI limit applies to UTF-8 bytes");
+
         enterCode(parent, "验证码-$123");
         check(submitted["generation"] == request["generation"] && submitted["request_id"] == "17"
             && submitted["code"] == "验证码-$123" && submitted["skip_secondary_auth"].toBool() == (kind != "totp"),

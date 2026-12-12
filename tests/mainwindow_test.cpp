@@ -609,7 +609,8 @@ static void authenticationLanguageChangesPreserveData(MainWindow &window) {
         QStyleOptionButton option;option.initFrom(button);
         const auto contents=button->style()->subElementRect(QStyle::SE_PushButtonContents,&option,button);
         auto text=button->text();text.remove('&');
-        check(contents.width()>=button->fontMetrics().horizontalAdvance(text),"translated verification buttons keep their labels inside the padded content area");
+        check(button->icon().isNull() && contents.width()>=button->fontMetrics().horizontalAdvance(text),
+            "standard verification buttons use unclipped text without platform artwork");
     }
     screenshot(code->window(),"verification.png");
     dialogs->closeAuthentication();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
@@ -618,6 +619,15 @@ static void authenticationLanguageChangesPreserveData(MainWindow &window) {
     language("zh_CN");
     check(captcha->windowTitle()==QString::fromUtf8("图形验证码") && captcha->findChild<QLineEdit *>("codeEdit")->text()=="typed-code","captcha translation never reloads the image or clears entered text");
     screenshot(captcha,"captcha.png");
+    captcha->setGraph(png,false);
+    auto *captchaActions=captcha->findChild<QDialogButtonBox *>();
+    for (auto action : {QDialogButtonBox::Reset,QDialogButtonBox::Ok,QDialogButtonBox::Cancel}) {
+        auto *button=captchaActions->button(action);
+        check(!button->text().isEmpty() && button->icon().isNull() && !button->isFlat()
+            && button->height()==captchaActions->button(QDialogButtonBox::Ok)->height(),
+            "clear, submit and cancel share the same text button style");
+    }
+    screenshot(captcha,"captcha-points.png");
     captcha->reject();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);language("en");
     QTcpServer page;check(page.listen(QHostAddress::LocalHost),"listen on a temporary local sign-in fixture");
     QObject::connect(&page,&QTcpServer::newConnection,&page,[&] {
