@@ -470,7 +470,10 @@ void MainWindow::updateConnectionState(ConnectionState state)
     if (settingWindow) settingWindow->setProfileEditable(!connectionSession->isActive());
     const auto phase = connectionSession->phase();
     const bool recoveryFailed = connectionSession->networkRecoveryFailed();
-    const bool localProxyReady = connectionSession->usesLocalProxy() && phase == ConnectionPhase::TransportReady;
+    const bool localProxyReady = connectionSession->localProxyReady();
+    const bool localSession = connectionSession->usesLocalProxy() && connectionSession->isActive();
+    ui->inspectNetworkAction->setEnabled(!localSession);
+    if (localSession && networkPolicyWindow) networkPolicyWindow->close();
     QString title;
     QString detail;
 
@@ -498,8 +501,8 @@ void MainWindow::updateConnectionState(ConnectionState state)
         break;
     case ConnectionState::Running:
         if (localProxyReady) {
-            title = tr("Connected");
-            detail = tr("Local proxy is ready. Clash routes the selected campus traffic.");
+            title = tr("Local proxy ready");
+            detail = tr("Only apps configured to use the proxy send traffic through it. System routing and DNS are unchanged.");
             break;
         }
         title = phase == ConnectionPhase::CampusReady ? tr("Connected")
@@ -538,8 +541,8 @@ void MainWindow::updateConnectionState(ConnectionState state)
     statusTitle = title;
     statusDetail = detail;
     const bool needsAttention=state==ConnectionState::Failed || state==ConnectionState::Interrupted || recoveryFailed;
-    ui->statusHintLabel->setText(needsAttention ? detail : QString());
-    ui->statusHintLabel->setVisible(needsAttention);
+    ui->statusHintLabel->setText(localProxyReady ? tr("Copy proxy URLs from Details.") : needsAttention ? detail : QString());
+    ui->statusHintLabel->setVisible(needsAttention || localProxyReady);
     ui->statusTitleLabel->setText(title);
     static const QIcon idleArtwork(":/resource/connection.svg");
     static const QIcon connectedArtwork(":/resource/connection-ready.svg");
@@ -590,6 +593,7 @@ void MainWindow::updateMaintenanceDetails()
     bool trafficUnavailable = false;
     for (const auto &[stage,label]:maintenance) {
         const auto observed=connectionSession->observation(stage);
+        if (observed.result.isEmpty()) continue;
         detail += tr("\nLast %1: %2").arg(label, tr(results.value(observed.result, QT_TR_NOOP("Unknown"))));
         if (observed.observedAt.isValid()) detail += " · "+observed.observedAt.toLocalTime().toString(Qt::ISODate);
         if (stage=="traffic") trafficUnavailable = observed.result=="unavailable";

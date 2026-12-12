@@ -174,6 +174,47 @@ static void recoveryStatus(ApplicationLogger &logger,ApplicationLogFile &log) {
         && title->text()=="Disconnected","confirmed recovery distinguishes released capture from its retained earlier error");
     check(accessible->text(QAccessible::Name)==title->text(),"the accessible state follows confirmed recovery");
 }
+static void localProxyDetails(MainWindow &window) {
+    auto *session=window.findChild<ConnectionSession *>();
+    auto *core=session->findChild<CoreEngine *>();
+    QTcpServer gateway,socks,http;
+    check(gateway.listen(QHostAddress::LocalHost) && socks.listen(QHostAddress::LocalHost)
+        && http.listen(QHostAddress::LocalHost),"isolated proxy and gateway ports");
+    ConnectionOptions profile;
+    profile.endpoint.server="127.0.0.1";profile.endpoint.port=gateway.serverPort();
+    profile.routingMode=RoutingMode::LocalProxy;
+    profile.proxy.socksBind="127.0.0.1:"+QString::number(socks.serverPort());
+    profile.proxy.httpBind="127.0.0.1:"+QString::number(http.serverPort());
+    socks.close();http.close();
+    check(session->start(profile,{}),"start a local session on loopback");
+    UiWait::until(__FILE__,__LINE__,[&]{return gateway.hasPendingConnections();});
+    // Supply just the ready event while the isolated gateway holds the handshake.
+    emit core->connectionEstablished();
+    auto *tray=window.findChild<QSystemTrayIcon *>();
+    check(window.findChild<QLabel *>("statusTitleLabel")->text()=="Local proxy ready"
+        && tray->toolTip().contains("Local proxy ready") && !tray->toolTip().contains("Clash"),
+        "the window and tray identify the proxy without assuming a client");
+    window.findChild<QPushButton *>("detailsButton")->click();
+    auto *details=window.findChild<QDialog *>("detailsDialog");
+    auto *copySocks=details->findChild<QPushButton *>("copySocksButton");
+    auto *copyHttp=details->findChild<QPushButton *>("copyHttpButton");
+    auto *help=details->findChild<QLabel *>("proxySetupHelp");
+    check(copySocks->isVisible() && copyHttp->isVisible() && help->isVisible() && help->text().contains("socks5h://")
+        && !details->findChild<QPushButton *>("diagnosticRulesButton")->isVisible()
+        && !window.findChild<QAction *>("inspectNetworkAction")->isEnabled(),"local mode offers proxy setup instead of stale system policy");
+    copySocks->click();
+    check(QApplication::clipboard()->text()=="socks5h://"+profile.proxy.socksBind,"copied SOCKS URL delegates hostname lookup");
+    copyHttp->click();
+    check(QApplication::clipboard()->text()=="http://"+profile.proxy.httpBind,"copy the enabled HTTP listener");
+    const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
+    if (!report.isEmpty()) check(window.grab().save(QDir(report).filePath("proxy-ready.png"))
+        && details->grab().save(QDir(report).filePath("proxy-details.png")),"save proxy UI evidence");
+    session->stop();
+    UiWait::until(__FILE__,__LINE__,[&]{return !session->isActive();});
+    check(!copySocks->isVisible() && !copyHttp->isVisible() && !help->isVisible() && !tray->toolTip().contains("Local proxy ready"),
+        "disconnect removes both stale URLs and the ready state");
+    details->reject();
+}
 static void profileMenusKeepTheirActions(MainWindow &window,const QString &profile) {
     auto *menuButton=window.findChild<QToolButton *>("profileMenuButton");
     auto *menu=menuButton->menu();
@@ -1014,6 +1055,7 @@ int main(int argc,char **argv) {
         check(options.tls.verify && options.tls.allowUnverifiedNodes && options.behavior.rememberAuthentication != native,
             "Fudan starts with tunnel verification skipped and preserves any saved authentication opt-out");
         check(window.focusWidget()==window.centralWidget(),"startup leaves focus on the home surface");
+        if (app.arguments().size()==1) localProxyDetails(window);
         if (app.arguments().contains("--auth-language")) authenticationLanguageChangesPreserveData(window);
         if (app.arguments().contains("--profile-language")) profileSetupLanguageChangesPreserveData(window);
         if (app.arguments().contains("--chinese-startup")) {

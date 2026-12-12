@@ -115,7 +115,7 @@ QMenu#textContextMenu::separator { margin: 3px 6px; }
 QLabel#statusTitleLabel { font-size: 18pt; font-weight: 600; }
 QLabel#aboutAppName { font-size: 18pt; font-weight: 600; }
 QLabel#aboutCredit, QLabel#aboutVersion, QLabel#aboutReleaseDate { color: #616b7c; }
-QLabel#statusHintLabel { color: #8c601b; font-size: 9.75pt; }
+QLabel#statusHintLabel { color: #535f73; font-size: 9.75pt; }
 QLabel#statusIndicator { background: transparent; border: none; }
 QLabel#statusDetailLabel { font-size: 9pt; color: #737c8b; }
 QLabel#profileDetailLabel { font-size: 10.5pt; color: #616b7c; }

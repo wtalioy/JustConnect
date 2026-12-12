@@ -43,6 +43,12 @@
         </widget>
        </item>
        <item>
+        <widget class="QLabel" name="proxySetupHelp">
+         <property name="wordWrap"><bool>true</bool></property>
+         <property name="text"><string>Send campus hostnames to the proxy. In Firefox, enable “Proxy DNS when using SOCKS v5”. For curl, use the SOCKS5 URL with socks5h://.</string></property>
+        </widget>
+       </item>
+       <item>
         <layout class="QHBoxLayout" name="diagnosticActions">
          <property name="leftMargin">
           <number>0</number>
@@ -131,6 +137,18 @@
             <enum>Qt::Horizontal</enum>
            </property>
           </spacer>
+         </item>
+         <item>
+          <widget class="QPushButton" name="copySocksButton">
+           <property name="autoDefault"><bool>false</bool></property>
+           <property name="text"><string>Copy SOCKS5 URL</string></property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="copyHttpButton">
+           <property name="autoDefault"><bool>false</bool></property>
+           <property name="text"><string>Copy HTTP URL</string></property>
+          </widget>
          </item>
          <item>
           <widget class="QPushButton" name="diagnosticRulesButton">

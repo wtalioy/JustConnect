@@ -36,6 +36,16 @@ ConnectionDetailsDialog::ConnectionDetailsDialog(ConnectionDiagnostics *diagnost
         if (ui->logPlainTextEdit->isVisible()) flushLog();
     });
     connect(ui->refreshDiagnosticsButton,&QPushButton::clicked,policy,&NetworkPolicySession::refresh);
+    for (auto *button : {ui->copySocksButton,ui->copyHttpButton})
+        PresentationHelpers::setButtonIcon(button,":/resource/copy.svg");
+    PresentationHelpers::connectCopyButton(ui->copySocksButton,[this] {
+        const auto bind=this->diagnostics->localEndpoints().socksBind;
+        return bind.isEmpty() ? QString() : "socks5h://"+bind;
+    });
+    PresentationHelpers::connectCopyButton(ui->copyHttpButton,[this] {
+        const auto bind=this->diagnostics->localEndpoints().httpBind;
+        return bind.isEmpty() ? QString() : "http://"+bind;
+    });
     PresentationHelpers::setButtonIcon(ui->diagnosticRulesButton,":/resource/rules.svg");
     connect(ui->diagnosticRulesButton,&QPushButton::clicked,this,&ConnectionDetailsDialog::networkProtectionRequested);
     PresentationHelpers::connectCopyButton(ui->copyDiagnosticsButton,[this] {
@@ -98,6 +108,13 @@ void ConnectionDetailsDialog::updateDiagnostics()
     QList<QStringList> rows;
     for (const auto &[label,value]:diagnostics->fields()) rows.append(QStringList{label,value});
     PresentationHelpers::setTreeRows(ui->diagnosticReport,rows);
+    const auto local=diagnostics->localProxyActive();
+    const auto endpoints=diagnostics->localEndpoints();
+    ui->diagnosticRulesButton->setVisible(!local);
+    ui->refreshDiagnosticsButton->setVisible(!local);
+    ui->proxySetupHelp->setVisible(!endpoints.socksBind.isEmpty());
+    ui->copySocksButton->setVisible(!endpoints.socksBind.isEmpty());
+    ui->copyHttpButton->setVisible(!endpoints.httpBind.isEmpty());
     ui->refreshDiagnosticsButton->setEnabled(!policy->currentGeneration().isEmpty() && !policy->isBusy());
 }
 

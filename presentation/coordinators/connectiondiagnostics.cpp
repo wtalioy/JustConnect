@@ -83,14 +83,24 @@ ConnectionDiagnostics::ConnectionDiagnostics(CoreEngine *core, ConnectionSession
     connect(proxy, &SystemProxySession::enabledChanged, this, &ConnectionDiagnostics::changed);
 }
 
+bool ConnectionDiagnostics::localProxyActive() const
+{
+    return connection && connection->usesLocalProxy() && connection->isActive();
+}
+
+ProxyOptions ConnectionDiagnostics::localEndpoints() const
+{
+    return connection && connection->localProxyReady() ? connection->proxyOptions() : ProxyOptions{};
+}
+
 QList<QPair<QString,QString>> ConnectionDiagnostics::fields() const
 {
     const auto unknown = tr("Unknown");
     if (!connection || !policy || !proxy)
         return {};
     if (connection->usesLocalProxy()) {
-        const bool ready = connection->state() == ConnectionState::Running;
-        const auto proxyOptions = connection->proxyOptions();
+        const bool ready = connection->localProxyReady();
+        const auto proxyOptions = localEndpoints();
         const auto entry = ready ? (proxyOptions.httpBind.isEmpty()
                                         ? tr("SOCKS5 %1").arg(proxyOptions.socksBind)
                                         : tr("HTTP %1 · SOCKS %2").arg(proxyOptions.httpBind, proxyOptions.socksBind))
@@ -98,6 +108,7 @@ QList<QPair<QString,QString>> ConnectionDiagnostics::fields() const
         QList<QPair<QString,QString>> result{
             {tr("Routing mode"),tr("Local proxy only")},
             {tr("Local entry"),entry},
+            {tr("System capture"),tr("Off")},
             {tr("Campus exit"),ready ? tr("Campus tunnel") : unknown}};
         if (!code.isEmpty())
             result.append({tr("Diagnostic code"),code});

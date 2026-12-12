@@ -820,6 +820,18 @@ Configuration: %4
 配置文件：%4
 </translation>
     </message>
+    <message>
+        <source>Copy SOCKS5 URL</source>
+        <translation>复制 SOCKS5 地址</translation>
+    </message>
+    <message>
+        <source>Copy HTTP URL</source>
+        <translation>复制 HTTP 地址</translation>
+    </message>
+    <message>
+        <source>Send campus hostnames to the proxy. In Firefox, enable “Proxy DNS when using SOCKS v5”. For curl, use the SOCKS5 URL with socks5h://.</source>
+        <translation>请将校园域名交给代理解析。Firefox 请勾选“使用 SOCKS v5 时代理 DNS 查询”。使用 curl 时请复制以 socks5h:// 开头的 SOCKS5 地址。</translation>
+    </message>
 </context>
 <context>
     <name>MainWindow</name>
@@ -1499,10 +1511,6 @@ Complete the legacy credential migration first, or add a new connection.</source
         <translation>无法保存全局脚本或备份。你可以复制脚本并在 Clash Verge Rev 中添加。</translation>
     </message>
     <message>
-        <source>Local proxy is ready. Clash routes the selected campus traffic.</source>
-        <translation>本地代理已就绪。Clash 负责分流选定的校园流量。</translation>
-    </message>
-    <message>
         <source>Clear</source>
         <translation>清除</translation>
     </message>
@@ -1541,6 +1549,22 @@ Complete the legacy credential migration first, or add a new connection.</source
     <message>
         <source>The download could not be completed or verified. Check for updates to try again.</source>
         <translation>无法完成下载或验证更新。请检查更新后重试。</translation>
+    </message>
+    <message>
+        <source>Local proxy ready</source>
+        <translation>本地代理已就绪</translation>
+    </message>
+    <message>
+        <source>Only apps configured to use the proxy send traffic through it. System routing and DNS are unchanged.</source>
+        <translation>只有设置了代理的应用才会使用此连接。系统路由和 DNS 保持不变。</translation>
+    </message>
+    <message>
+        <source>Copy proxy URLs from Details.</source>
+        <translation>在连接详情中复制代理地址。</translation>
+    </message>
+    <message>
+        <source>Connection details</source>
+        <translation>连接详情</translation>
     </message>
 </context>
 <context>

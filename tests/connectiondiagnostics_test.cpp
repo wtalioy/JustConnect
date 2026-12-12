@@ -185,7 +185,8 @@ try
     report=diagnostics.report();
     check(report.contains("Routing mode: Local proxy only")
         && report.contains("Local entry: HTTP 127.0.0.1:11081 · SOCKS 127.0.0.1:11080")
-        && report.contains("Campus exit: Campus tunnel"),
+        && report.contains("Campus exit: Campus tunnel") && report.contains("System capture: Off")
+        && !report.contains("Clash"),
         "local proxy diagnostics name both entry points beside Local entry while the session runs");
     emit connection.diagnostic("tcp_tunnel_domain_denied_default_node");
     check(diagnostics.report().contains("Diagnostic code: tcp_tunnel_domain_denied_default_node"),
@@ -196,6 +197,12 @@ try
     connection.stop();
     check(diagnostics.report().contains("Local entry: Not active"),
         "stopping the session hides the local entry points again");
+    localOptions.proxy.httpBind.clear();
+    check(connection.start(localOptions,{}),"start SOCKS only");
+    emit engine->connectionEstablished();
+    check(diagnostics.localEndpoints().httpBind.isEmpty() && !diagnostics.report().contains("HTTP")
+        && diagnostics.report().contains("SOCKS5 127.0.0.1:11080"),"disabled HTTP has no URL or usage example");
+    connection.stop();
     std::cout << "PASS: current-generation diagnostic evidence, redaction, failed observation and passive rendering\n";
     return 0;
 }
