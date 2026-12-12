@@ -229,15 +229,17 @@ try
     connection.stop();
     report=diagnostics.report();
     check(report.contains("First failure: Default tunnel node") && report.contains("Latest failure: Certificate name mismatch")
-        && report.contains("Last step: Tunnel established") && report.contains("Latest notice: Could not save sign-in data")
+        && report.contains("Last session step: Tunnel established · transport_connected") && report.contains("Latest notice: Could not save sign-in data")
         && !report.contains("do-not-export") && !report.contains("setup_restore_failed"),
         "unknown data, progress, notices and teardown preserve both the first failure and the most recent one");
-    check(diagnostics.report().contains("Local entry: Not active"),
-        "stopping the session hides the local entry points again");
+    check(report.contains("Local entry: Not active") && report.contains("Campus exit: Not active")
+        && report.contains("Current status: Disconnected") && !report.contains("11080"),
+        "disconnection is explicit even if the last step was tunnel establishment");
     localOptions.proxy.httpBind.clear();
     check(connection.start(localOptions,{}),"start SOCKS only");
     emit engine->connectionEstablished();
     check(diagnostics.localEndpoints().httpBind.isEmpty() && !diagnostics.report().contains("HTTP")
+        && !diagnostics.report().contains("Disconnected")
         && !diagnostics.report().contains("failure:") && !diagnostics.report().contains("persistence_failed")
         && diagnostics.report().contains("SOCKS5 127.0.0.1:11080"),"disabled HTTP has no URL or usage example");
     emit engine->observation("renewal","failed",QDateTime::currentDateTimeUtc());

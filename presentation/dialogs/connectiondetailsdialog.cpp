@@ -222,7 +222,7 @@ void ConnectionDetailsDialog::updateDiagnostics()
             if (!code.isEmpty()) item->setToolTip(1,item->text(1)+" · "+code);
         }
     }
-    const auto local=diagnostics->localProxyActive();
+    const auto local=diagnostics->usesLocalProxy();
     const auto endpoints=diagnostics->localEndpoints();
     ui->diagnosticRulesButton->setVisible(!local);
     ui->refreshDiagnosticsButton->setVisible(!local);

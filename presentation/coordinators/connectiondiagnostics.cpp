@@ -248,7 +248,7 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::routeFields() const
         path=tr("The domain rule applies when JustConnect receives the hostname");
     else if (grant=="domain" || grant=="binding" || grant=="ip") {
         if (dns=="unavailable" && record.isEmpty()) path=tr("A DNS answer is still needed");
-        else if (localProxyActive()) path=tr("Campus via the local proxy if the app uses it");
+        else if (usesLocalProxy()) path=tr("Campus via the local proxy if the app uses it");
         else path=tr("Campus if captured by JustConnect");
     } else if (protection=="campus") path=tr("Campus selected. Gateway permission is still required.");
     else path=tr("Insufficient evidence for a campus route");
@@ -256,7 +256,7 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::routeFields() const
     QList<Field> rows{{tr("Expected path"),path,{}},{tr("Gateway grant"),access,{}},{tr("DNS source"),source,{}}};
     if (dns!="literal") {
         QString system;
-        if (localProxyActive()) system=tr("Unchanged in local proxy mode");
+        if (usesLocalProxy()) system=tr("Unchanged in local proxy mode");
         else if (systemDnsRule==true) system=tr("A JustConnect rule covers this name");
         else if (systemDnsRule==false) system=tr("No dedicated JustConnect rule for this name");
         else system=tr("Unconfirmed");
@@ -272,15 +272,15 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::routeFields() const
         else evidence=tr("No current campus answer");
         rows.append({tr("Address evidence"),evidence,{}});
     }
-    if (localProxyActive())
+    if (usesLocalProxy())
         rows.append({tr("Application"),dns=="literal" ? tr("Use the local proxy in your app.") :
             tr("Let the proxy resolve the hostname. In Firefox, enable “Proxy DNS when using SOCKS v5”."),{}});
     return rows;
 }
 
-bool ConnectionDiagnostics::localProxyActive() const
+bool ConnectionDiagnostics::usesLocalProxy() const
 {
-    return connection && connection->usesLocalProxy() && connection->isActive();
+    return connection && connection->usesLocalProxy();
 }
 
 ProxyOptions ConnectionDiagnostics::localEndpoints() const
@@ -297,7 +297,10 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields(bool forSharin
         const auto append = [&](const QString &name,const QString &code) {
             if (!code.isEmpty()) rows.append({name,tr(events.value(code).label),code});
         };
-        append(tr("Last step"),progress);
+        const bool disconnected=connection->state()==ConnectionState::Disconnected;
+        if (disconnected && (!progress.isEmpty() || !firstFailure.isEmpty() || !warning.isEmpty()))
+            rows.append({tr("Current status"),tr("Disconnected")});
+        append(disconnected ? tr("Last session step") : tr("Last step"),progress);
         append(tr("First failure"),firstFailure);
         if (firstFailure != latestFailure) append(tr("Latest failure"),latestFailure);
         append(tr("Latest notice"),warning);
@@ -323,7 +326,8 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields(bool forSharin
                 : tr(reasons.value(connection->error(),QT_TR_NOOP("Connection stopped")))});
         }
     };
-    if (connection->usesLocalProxy()) {
+    const auto inactiveExit=connection->isActive() ? unknown : tr("Not active");
+    if (usesLocalProxy()) {
         const bool ready = connection->localProxyReady();
         const auto proxyOptions = localEndpoints();
         const auto entry = ready ? (proxyOptions.httpBind.isEmpty()
@@ -334,7 +338,7 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields(bool forSharin
             {tr("Routing mode"),tr("Local proxy only")},
             {tr("Local entry"),entry},
             {tr("System capture"),tr("Off")},
-            {tr("Campus exit"),ready ? tr("Campus tunnel") : unknown}};
+            {tr("Campus exit"),ready ? tr("Campus tunnel") : inactiveExit}};
         appendEvents(result);
         return result;
     }
@@ -363,7 +367,7 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields(bool forSharin
                          : connection->isActive()            ? tr("In progress")
                                                              : tr("Not active");
     QList<Field> result{{tr("System capture"),capture},
-        {tr("Local entry"),tr("HTTP %1 · SOCKS %2").arg(endpoint("http"),endpoint("socks"))}};
+        {tr("Local entry"),connection->isActive() ? tr("HTTP %1 · SOCKS %2").arg(endpoint("http"),endpoint("socks")) : tr("Not active")}};
     QString dns = unknown;
     if (confirmed)
     {
@@ -388,7 +392,7 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields(bool forSharin
     if (confirmed)
         result.append({tr("Campus exceptions"),tr("%1 addresses · %2 names")
                          .arg(policy->campusAddresses().size()).arg(policy->campusNames().size())});
-    result.append({tr("Campus exit"),ready ? tr("Campus tunnel") : unknown});
+    result.append({tr("Campus exit"),ready ? tr("Campus tunnel") : inactiveExit});
     const auto ordinary = !exitKnown    ? unknown
                           : clashActive ? tr("Clash %1 · TUN %2").arg(mode, tun ? tr("On") : tr("Off"))
                                         : tr("System routing");

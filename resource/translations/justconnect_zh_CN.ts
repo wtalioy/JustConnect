@@ -877,6 +877,18 @@ This connection remains usable. You may need to sign in again later.</source>
         <source>System DNS</source>
         <translation>系统 DNS</translation>
     </message>
+    <message>
+        <source>Current status</source>
+        <translation>当前状态</translation>
+    </message>
+    <message>
+        <source>Disconnected</source>
+        <translation>已断开</translation>
+    </message>
+    <message>
+        <source>Last session step</source>
+        <translation>上次进度</translation>
+    </message>
 </context>
 <context>
     <name>ConnectionUiController</name>

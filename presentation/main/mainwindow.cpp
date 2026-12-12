@@ -550,9 +550,9 @@ void MainWindow::updateConnectionState(ConnectionState state)
     const auto phase = connectionSession->phase();
     const bool recoveryFailed = connectionSession->networkRecoveryFailed();
     const bool localProxyReady = connectionSession->localProxyReady();
-    const bool localSession = connectionSession->usesLocalProxy() && connectionSession->isActive();
-    ui->inspectNetworkAction->setEnabled(!localSession);
-    if (localSession && networkPolicyWindow) networkPolicyWindow->close();
+    const bool localMode = connectionSession->usesLocalProxy();
+    ui->inspectNetworkAction->setEnabled(!localMode);
+    if (localMode && networkPolicyWindow) networkPolicyWindow->close();
     QString title;
     QString detail;
 

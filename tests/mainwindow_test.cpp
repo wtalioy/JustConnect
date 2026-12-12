@@ -440,6 +440,10 @@ static void localProxyDetails(MainWindow &window,bool enableHttp) {
     check(destinations->findItems("Clash export",Qt::MatchExactly).isEmpty(),"disconnect removes configured targets");
     check(!copy->menu() && copy->text()=="Copy diagnostics" && !help->isVisible() && !tray->toolTip().contains("Local proxy ready"),
         "disconnect removes both stale URLs and the ready state");
+    check(!details->findChild<QPushButton *>("diagnosticRulesButton")->isVisible()
+        && !details->findChild<QPushButton *>("refreshDiagnosticsButton")->isVisible()
+        && !window.findChild<QAction *>("inspectNetworkAction")->isEnabled(),
+        "a stopped local proxy does not offer automatic routing controls");
     check(!script->isVisible() && !install->isVisible() && !hint->text().contains("Clash"),"disconnect clears the script actions and success hint");
 #if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
     if (enableHttp) {
@@ -1487,7 +1491,13 @@ int main(int argc,char **argv) {
             "Fudan starts with tunnel verification skipped and preserves any saved authentication opt-out");
         check(window.focusWidget()==window.centralWidget(),"startup leaves focus on the home surface");
         if (native || app.arguments().size()==1) accessPath(window,logger,log);
-        if (app.arguments().size()==1) { localProxyDetails(window,true);localProxyDetails(window,false); }
+        if (app.arguments().size()==1) {
+            localProxyDetails(window,true);
+            localProxyDetails(window,false);
+            window.findChild<ConnectionSession *>()->selectProfile(options.routingMode);
+            check(window.findChild<QAction *>("inspectNetworkAction")->isEnabled(),
+                "returning to the automatic profile restores network protection");
+        }
         if (app.arguments().contains("--auth-language")) authenticationLanguageChangesPreserveData(window);
         if (app.arguments().contains("--profile-language")) profileSetupLanguageChangesPreserveData(window);
         if (app.arguments().contains("--chinese-startup")) {

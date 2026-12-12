@@ -16,7 +16,7 @@ class ConnectionDiagnostics final : public QObject
                           SystemProxySession *proxy, QObject *parent = nullptr);
     static QString environment();
     QString report() const;
-    bool localProxyActive() const;
+    bool usesLocalProxy() const;
     ProxyOptions localEndpoints() const;
     struct Field {
         QString label, value, code;
