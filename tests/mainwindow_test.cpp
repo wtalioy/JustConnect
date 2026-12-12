@@ -1286,6 +1286,11 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     auto *session=window.findChild<ConnectionSession *>();
     const auto state=session->state();
     auto *tray=window.findChild<QSystemTrayIcon *>();
+    for (int i=0;i<2;++i) {
+        window.hide();
+        emit tray->messageClicked();
+        check(window.isVisible(),"each tray notification click restores the window");
+    }
 #ifdef Q_OS_MACOS
     check(QApplication::windowIcon().isNull() && window.windowIcon().isNull(),
         "macOS leaves the bundled Dock icon in control");

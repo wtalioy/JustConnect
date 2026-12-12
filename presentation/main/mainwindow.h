@@ -53,55 +53,61 @@ protected:
     void changeEvent(QEvent *event) override;
 
 private:
-    bool exitReady=false;
-    bool viewsInitialized=false;
-    void upgradeSettings();
     void showApplicationPreferences();
-    void showConnectionSettings();
-
-    bool isSavingConnection() const;
-    void resetConnectionUi();
-
+    void setupTrayIcon();
     void updateConnectionState(ConnectionState state);
     void updateMaintenanceDetails();
-
-    QString connectionName() const;
-    void updateConnectionSummary(const QString &name);
-
     void showNotification(
         const QString &title,
         const QString &content,
         QSystemTrayIcon::MessageIcon icon = QSystemTrayIcon::MessageIcon::Information
     );
 
+    void setupUpdates();
     void updateVersionInfo();
+    void showUpdateFailure(const QString &reason);
     void showUpdateInformation(const QString &title,const QString &description);
 #if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
     bool showNativeUpdateInformation(const QString &title,const QString &description);
 #endif
     void installUpdate(bool reconnect);
 
-    void setupTrayIcon();
-
+    void upgradeSettings();
     void setupConnectionMenu();
-
     void refreshConnectionMenu();
+    QString connectionName() const;
+    void updateConnectionSummary(const QString &name);
+    void showConnectionSettings();
+    bool isSavingConnection() const;
+    void resetConnectionUi();
+    void switchConnection(const QString &connectionId);
+    void createConnection();
+    void renameCurrentConnection();
+    void deleteCurrentConnection();
+
     void setupClashActions();
     void updateClashExport();
     void exportClashScript(bool copy);
     void changeClashScript(const QString &path, const std::optional<ClashExtension::Export> &prepared);
     void showClashFeedback(const char *message);
 
-    void switchConnection(const QString &connectionId);
-
-    void createConnection();
-
-    void renameCurrentConnection();
-
-    void deleteCurrentConnection();
-
     Ui::MainWindow *ui;
-    QSystemTrayIcon *trayIcon;
+    MainWindowCoordinator *coordinator;
+    ConnectionSession *connectionSession;
+    SystemProxySession *systemProxySession;
+    ConnectionUiController *connectionUiController=nullptr;
+    ConnectionDetailsDialog *details;
+    SavedConnectionService *savedConnections;
+    UpdateChecker *updateChecker;
+    QString statusTitle, statusDetail;
+    bool exitReady=false;
+    bool viewsInitialized=false;
+    bool reconnectAfterUpdate=false;
+
+    QPointer<SettingWindow> settingWindow;
+    QPointer<QDialog> preferencesWindow;
+    QPointer<NetworkPolicyWindow> networkPolicyWindow;
+    QSystemTrayIcon *trayIcon=nullptr;
     QMenu *trayConnectionMenu;
     QAction *trayConnectAction;
     QAction *trayShowAction;
@@ -109,28 +115,15 @@ private:
     QAction *connectionActionsSeparator;
     QActionGroup *switchGroup;
     QAction *addConnectionAction;
+    QAction *renameConnectionAction;
+    QAction *deleteConnectionAction;
+
     QAction *copyClashScriptAction;
     QAction *importClashScriptAction;
     QAction *removeClashScriptAction;
     bool clashImportRunning = false;
     const char *clashHint = nullptr;
     QTimer clashHintTimer;
-    QAction *renameConnectionAction;
-    QAction *deleteConnectionAction;
-    ConnectionSession *connectionSession = nullptr;
-    SystemProxySession *systemProxySession = nullptr;
-    ConnectionUiController *connectionUiController=nullptr;
-    MainWindowCoordinator *coordinator;
-    ConnectionDetailsDialog *details;
-    UpdateChecker *updateChecker;
-    bool reconnectAfterUpdate = false;
-    SavedConnectionService *savedConnections;
-    QString statusTitle, statusDetail;
-
-    QPointer<SettingWindow> settingWindow;
-    QPointer<QDialog> preferencesWindow;
-    QPointer<NetworkPolicyWindow> networkPolicyWindow;
-
 };
 
 #endif //MAINWINDOW_H

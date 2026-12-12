@@ -1,69 +1,34 @@
 #include "mainwindow.h"
 
+#include <QApplication>
 #include <QCloseEvent>
-#include <QSettings>
-#include <QtConcurrentRun>
-#include <QDesktopServices>
 #include <QDebug>
-#include <QCoreApplication>
-#include <QGuiApplication>
-#include <QClipboard>
-#include <QAccessible>
-#include <QMenu>
-#include <QDialog>
-#include <QTimer>
-#include <QPushButton>
-#include <QLabel>
-#include <QMessageBox>
-#include <QSysInfo>
+#include <QDesktopServices>
 #include <QHash>
-#include <optional>
-#include "infrastructure/settings/savedconnectionstore.h"
+#include <QMenu>
+#include <QSettings>
+#include <QTimer>
 
-#include "application/connectionsession.h"
-#include "application/savedconnectionservice.h"
-#include "application/systemproxysession.h"
-#include "presentation/dialogs/settingwindow/settingwindow.h"
-#include "presentation/appearance/applicationappearance.h"
-#include "presentation/dialogs/networkpolicywindow.h"
-#include "presentation/dialogs/connectiondetailsdialog.h"
-#include "presentation/dialogs/applicationpreferencesdialog.h"
-
-#include "application/networkpolicysession.h"
 #include "application/applicationconstants.h"
 #include "application/commandlineoptions.h"
+#include "application/connectionsession.h"
+#include "application/networkpolicysession.h"
+#include "application/savedconnectionservice.h"
+#include "application/systemproxysession.h"
+#include "infrastructure/settings/savedconnectionstore.h"
 #include "infrastructure/update/updatechecker.h"
 #include "infrastructure/update/updateinstaller.h"
+#include "presentation/appearance/applicationappearance.h"
 #include "presentation/coordinators/connectionuicontroller.h"
+#include "presentation/dialogs/applicationpreferencesdialog.h"
+#include "presentation/dialogs/connectiondetailsdialog.h"
+#include "presentation/dialogs/networkpolicywindow.h"
+#include "presentation/dialogs/settingwindow/settingwindow.h"
 #include "presentation/i18n/applicationlanguage.h"
 #include "presentation/presentationhelpers.h"
 #include "ui_mainwindow.h"
 
 using PresentationHelpers::PromptDialog;
-
-namespace {
-QString manualUpdateHint(const QString &version)
-{
-    QString reason;
-    if (!UpdatePackage::isReleaseVersion(version))
-        reason=MainWindow::tr("Preview and development builds require a manual download.");
-    else if (UpdateInstaller::assetSuffix().isEmpty()) {
-#ifdef Q_OS_WIN
-        reason=MainWindow::tr("In-app updates require a Windows installation registered for this user.");
-#elif defined(Q_OS_MACOS)
-        reason=MainWindow::tr("In-app updates require an installed app in a writable folder.");
-#else
-        reason=MainWindow::tr("In-app updates require the installed Debian package, dpkg and pkexec.");
-#endif
-    } else {
-        reason=MainWindow::tr("No matching installer with a verified download link and checksum was found.");
-    }
-    auto architecture=QSysInfo::buildCpuArchitecture();
-    if (architecture=="x86_64") architecture="x64";
-    return reason+"\n"+QSysInfo::prettyProductName()+" · "+architecture;
-}
-
-}
 
 MainWindow::MainWindow(
     ApplicationLogger *logger,
@@ -107,7 +72,6 @@ MainWindow::MainWindow(
     connectionSession = coordinator->connection();
     connectionSession->selectProfile(SavedConnectionService::routingMode(*savedConnections->settings()));
     systemProxySession = coordinator->systemProxy();
-    updateChecker = coordinator->updates();
     connect(coordinator->credentials(),&CredentialAccess::configurationSaved,this,[this](const QString &path) {
         if (savedConnections->settings()->fileName()==path) refreshConnectionMenu();
     });
@@ -116,64 +80,7 @@ MainWindow::MainWindow(
             tr("JustConnect could not use a system keyring. Set up a Secret Service keyring to keep future sign-ins after restarting."),
             QSystemTrayIcon::Information);
     },Qt::SingleShotConnection);
-    connect(updateChecker, &UpdateChecker::versionInfoChanged, this,
-            [this](const VersionInfo &) { updateVersionInfo(); });
-    using CheckResult = UpdateChecker::CheckResult;
-    using CheckMode = UpdateChecker::CheckMode;
-    connect(updateChecker, &UpdateChecker::checkFinished, this,
-            [this](CheckResult result,CheckMode mode,const QString &latestVersion) {
-                const bool install=result==CheckResult::InstallableUpdate;
-                const bool available=install || result==CheckResult::UpdateAvailable;
-                if (!available && mode!=CheckMode::Manual) return;
-                const bool offer=available || result==CheckResult::ReleaseInfo;
-                const auto currentVersion = QApplication::applicationVersion();
-                QString title,description,action;
-                auto tone = PromptDialog::Tone::Update;
-                const bool interrupt=install && connectionSession->isActive();
-                const bool reconnect=install && connectionSession->state()==ConnectionState::Running
-                    && !savedConnections->usesOverrideConfiguration() && savedConnections->settings()->value("Common/ConnectAfterStart").toBool();
-                if (offer) {
-                    title=available ? tr("Update available") : tr("Latest stable release");
-                    description=available ? tr("Version %1 is available. You’re using %2.").arg(latestVersion,currentVersion)
-                        : tr("You’re using JustConnect %1. The latest stable release is %2.").arg(currentVersion,latestVersion);
-                    if (install) {
-                        if (interrupt) description+="\n\n"+tr("Installing will disconnect campus access. Finish any transfers or remote sessions first.");
-                        description+="\n\n"+(reconnect
-                            ? tr("JustConnect will reopen and try to reconnect because Connect at startup is on.")
-                            : tr("JustConnect will reopen disconnected. Your startup settings will stay the same."));
-                    } else description+="\n\n"+manualUpdateHint(currentVersion);
-                    action=install ? tr("Install update") : tr("Open release page");
-                } else if (result==CheckResult::Failed) {
-                    title=tr("Could not check for updates");
-                    description=tr("JustConnect couldn’t get the latest release information. Try again later.");
-                    tone=PromptDialog::Tone::Warning;
-                } else {
-#ifdef Q_OS_WIN
-                    title=QApplication::applicationDisplayName();
-#else
-                    title=tr("You’re up to date!");
-#endif
-                    description=currentVersion==latestVersion
-                        ? tr("JustConnect %1 is the latest stable release.").arg(currentVersion)
-                        : tr("You’re using JustConnect %1. The latest stable release is %2.").arg(currentVersion,latestVersion);
-                    // Some system dialogs run a modal loop. Leave the network reply callback first.
-                    QTimer::singleShot(0,this,[this,title,description] { showUpdateInformation(title,description); });
-                    return;
-                }
-                // A network reply can finish while aborting. Do not start a nested event loop from its callback.
-                auto *prompt=new PromptDialog(this,title,description,tone,action,offer);
-                if (install) {
-                    prompt->dismissButton()->setText(tr("Later"));
-                    if (interrupt) prompt->dismissButton()->setDefault(true);
-                }
-                if (offer) connect(prompt,&QDialog::accepted,this,[this,install,reconnect,attempt=connectionSession->currentAttempt()] {
-                    if (install) installUpdate(reconnect && attempt==connectionSession->currentAttempt());
-                    else QDesktopServices::openUrl(QUrl("https://github.com/"+ApplicationConstants::RepositoryName+"/releases/latest"));
-                });
-                prompt->setAttribute(Qt::WA_DeleteOnClose);
-                prompt->setModal(true);
-                prompt->show();
-            });
+    setupUpdates();
     connect(systemProxySession,&SystemProxySession::enabledChanged,this,[this] {
         updateConnectionState(connectionSession->state());
     });
@@ -193,7 +100,6 @@ MainWindow::MainWindow(
     ui->menubar->hide();
 #endif
 
-    updateVersionInfo();
     updateConnectionState(connectionSession->state());
     trayIcon->show();
 
@@ -203,9 +109,7 @@ MainWindow::MainWindow(
     connect(connectionSession, &ConnectionSession::observationsChanged, this, &MainWindow::updateMaintenanceDetails);
 
     connect(ui->exitAction, &QAction::triggered, this, &MainWindow::gracefullyQuit);
-
     connect(ui->preferencesAction,&QAction::triggered,this,&MainWindow::showApplicationPreferences);
-
     connect(ui->settingAction,&QAction::triggered,this,&MainWindow::showConnectionSettings);
 
     connect(ui->inspectNetworkAction, &QAction::triggered, this, [this] {
@@ -235,18 +139,9 @@ MainWindow::MainWindow(
         });
     });
 
-    connect(ui->checkUpdateAction,&QAction::triggered,this,[this] {
-        updateChecker->check(CheckMode::Manual);
+    connect(ui->projectAction,&QAction::triggered,this,[] {
+        QDesktopServices::openUrl(QUrl("https://github.com/" + ApplicationConstants::RepositoryName));
     });
-
-    connect(ui->projectAction, &QAction::triggered,
-            [&]()
-            {
-                QDesktopServices::openUrl(QUrl(
-                    "https://github.com/" + ApplicationConstants::RepositoryName
-                ));
-            });
-
     connect(ui->aboutAction, &QAction::triggered, this, [this] { PresentationHelpers::showAboutDialog(this); });
 
     details->resetLog();
@@ -319,23 +214,7 @@ MainWindow::MainWindow(
         connectionUiController->enableCampusAccess();
 
     if (updateFailed) QTimer::singleShot(0,this,[this,reason=arguments.value(2)] {
-        const bool cancelled=reason==UpdateInstaller::AuthorizationCancelled;
-        QString message;
-        if (cancelled) message=tr("System authorization was cancelled. The update was not installed.");
-        else if (reason==UpdateInstaller::AuthorizationFailed)
-            message=tr("The installer could not get system authorization. Check your permissions before trying again.");
-        else if (reason==UpdateInstaller::ReleaseUnavailable)
-            message=tr("JustConnect could not confirm the release on GitHub after closing. Check your internet connection and try again later.");
-        else if (reason==UpdateInstaller::VerificationFailed)
-            message=tr("JustConnect could not verify the downloaded installer. Check for updates to download a new copy.");
-        else message=tr("The update could not be installed. Check available disk space and installation permissions.");
-        message+="\n\n"+tr("Running version %1").arg(QCoreApplication::applicationVersion());
-        auto *prompt=new PromptDialog(this,cancelled ? tr("Update cancelled") : tr("Update incomplete"),message,
-            cancelled ? PromptDialog::Tone::Information : PromptDialog::Tone::Warning,tr("Check for updates"),true);
-        prompt->dismissButton()->setText(tr("Later"));
-        prompt->setAttribute(Qt::WA_DeleteOnClose);
-        connect(prompt,&QDialog::accepted,ui->checkUpdateAction,&QAction::trigger);
-        prompt->open();
+        showUpdateFailure(reason);
     });
     else if (!afterUpdate && preferences.checkUpdatesAtStartup())
     {
@@ -345,44 +224,6 @@ MainWindow::MainWindow(
     if (afterUpdate || !savedConnections->silentStartEnabled() || !QSystemTrayIcon::isSystemTrayAvailable()) show();
 }
 
-void MainWindow::showUpdateInformation(const QString &title,const QString &description)
-{
-#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
-    if (showNativeUpdateInformation(title,description)) return;
-#endif
-    auto *dialog = new QMessageBox(QMessageBox::Information,title,description,QMessageBox::Ok,this);
-    dialog->setTextFormat(Qt::PlainText);
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setModal(true);
-    dialog->show();
-}
-
-void MainWindow::installUpdate(bool reconnect)
-{
-    if (!updateChecker->canInstall()) return;
-    auto *progress=new PresentationHelpers::UpdateProgressDialog(this);
-    progress->setAttribute(Qt::WA_DeleteOnClose);
-    progress->setModal(true);
-    connect(progress,&QDialog::rejected,updateChecker,&UpdateChecker::cancelDownload);
-    connect(updateChecker,&UpdateChecker::updateProgress,progress,[progress](qint64 received,qint64 total) {
-        progress->setDownloadProgress(int(received*100/total));
-    });
-    connect(updateChecker,&UpdateChecker::updateDownloaded,progress,[this,progress,reconnect,attempt=connectionSession->currentAttempt()] {
-        reconnectAfterUpdate=reconnect && attempt==connectionSession->currentAttempt()
-            && connectionSession->state()==ConnectionState::Running;
-        progress->prepareToInstall();
-        connect(connectionUiController,&ConnectionUiController::quitFailed,progress,&QDialog::accept);
-        gracefullyQuit();
-    });
-    connect(updateChecker,&UpdateChecker::updateDownloadFailed,progress,[this,progress] {
-        progress->accept();
-        PresentationHelpers::showMessage(this,tr("Update download failed"),
-            tr("The download could not be completed or verified. Check for updates to try again."),PromptDialog::Tone::Warning);
-    });
-    progress->show();
-    updateChecker->download();
-}
-
 void MainWindow::changeEvent(QEvent *event)
 {
     QMainWindow::changeEvent(event);
@@ -390,8 +231,11 @@ void MainWindow::changeEvent(QEvent *event)
     ui->retranslateUi(this);
     copyClashScriptAction->setText(tr("Copy Clash script"));
     removeClashScriptAction->setText(tr("Remove JustConnect rules…"));
-    addConnectionAction->setText(tr("Add connection…"));renameConnectionAction->setText(tr("Rename connection…"));deleteConnectionAction->setText(tr("Delete connection…"));
-    trayConnectionMenu->setTitle(tr("Connections"));trayShowAction->setText(tr("Show window"));
+    addConnectionAction->setText(tr("Add connection…"));
+    renameConnectionAction->setText(tr("Rename connection…"));
+    deleteConnectionAction->setText(tr("Delete connection…"));
+    trayConnectionMenu->setTitle(tr("Connections"));
+    trayShowAction->setText(tr("Show window"));
     trayCloseAction->setText(tr("Exit %1").arg(QApplication::applicationName()));
     connectionUiController->refreshActions();
     refreshConnectionMenu();
@@ -589,7 +433,8 @@ void MainWindow::setupTrayIcon()
 
     trayConnectAction = new QAction(tr("Connect"), this);
     trayConnectionMenu = new QMenu(tr("Connections"), this);
-    trayShowAction = new QAction(tr("Show window"), this);trayShowAction->setObjectName("trayShowAction");
+    trayShowAction = new QAction(tr("Show window"), this);
+    trayShowAction->setObjectName("trayShowAction");
     trayCloseAction = new QAction(tr("Exit %1").arg(QApplication::applicationName()), this);
     auto *trayMenu = new QMenu(this);
     trayMenu->addAction(trayConnectAction);
@@ -601,6 +446,7 @@ void MainWindow::setupTrayIcon()
     connect(trayShowAction, &QAction::triggered, this, &MainWindow::restoreWindow);
     connect(trayCloseAction, &QAction::triggered, this, &MainWindow::gracefullyQuit);
     trayIcon->setContextMenu(trayMenu);
+    connect(trayIcon,&QSystemTrayIcon::messageClicked,this,&MainWindow::restoreWindow);
 #ifndef Q_OS_MACOS
     connect(trayIcon, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
         if (reason != QSystemTrayIcon::Context) restoreWindow();
@@ -616,172 +462,16 @@ void MainWindow::setupTrayIcon()
 #endif
 }
 
-void MainWindow::setupClashActions()
-{
-    copyClashScriptAction = ui->profileMenu->addAction(tr("Copy Clash script"),this,[this]{ exportClashScript(true); });
-    copyClashScriptAction->setObjectName("copyClashScriptAction");
-    importClashScriptAction = ui->profileMenu->addAction(QString(),this,[this]{ exportClashScript(false); });
-    importClashScriptAction->setObjectName("importClashScriptAction");
-    removeClashScriptAction=ui->profileMenu->addAction(tr("Remove JustConnect rules…"),this,[this] {
-        changeClashScript(ClashExtension::vergeGlobalScriptPath(),std::nullopt);
-    });
-    removeClashScriptAction->setObjectName("removeClashScriptAction");
-    removeClashScriptAction->setVisible(false);
-    clashHintTimer.setSingleShot(true);
-    connect(&clashHintTimer,&QTimer::timeout,this,[this] {
-        clashHint=nullptr;
-        updateConnectionState(connectionSession->state());
-    });
-    for (auto *menu:{ui->profileMenuButton->menu(),ui->profileMenu}) connect(menu,&QMenu::aboutToShow,this,[this] {
-        removeClashScriptAction->setVisible(ClashExtension::hasIntegration(ClashExtension::vergeGlobalScriptPath()));
-        updateClashExport();
-    });
-    connect(connectionSession,&ConnectionSession::stateChanged,this,&MainWindow::updateClashExport);
-    connect(coordinator->networkPolicy(),&NetworkPolicySession::changed,this,&MainWindow::updateClashExport);
-}
-
-void MainWindow::updateClashExport()
-{
-    const bool local=connectionSession->localProxyReady();
-    const bool ready=local && !clashImportRunning && coordinator->networkPolicy()->canReadLocalProxyResources();
-    for (auto *action:{copyClashScriptAction,importClashScriptAction}) {
-        action->setVisible(local);
-        action->setEnabled(ready);
-    }
-    removeClashScriptAction->setEnabled(!clashImportRunning && (!local || ready));
-    if (local) importClashScriptAction->setText(ClashExtension::vergeGlobalScriptPath().isEmpty()
-        ? tr("Set up Clash Verge Rev…") : tr("Import into Clash Verge Rev…"));
-}
-
-void MainWindow::showClashFeedback(const char *message)
-{
-    if (!connectionSession->localProxyReady()) return;
-    clashHint=message;
-    clashHintTimer.start(10000);
-    const auto text=tr(message);
-    ui->statusHintLabel->setText(text);
-    QAccessibleAnnouncementEvent announcement(ui->statusHintLabel,text);
-    QAccessible::updateAccessibility(&announcement);
-    if (!isVisible()) showNotification(tr("Clash script"),text);
-}
-
-void MainWindow::exportClashScript(bool copy)
-{
-    auto *policy=coordinator->networkPolicy();
-    if (clashImportRunning || !connectionSession->localProxyReady() || !policy->canReadLocalProxyResources()) return;
-    const auto path=copy ? QString{} : ClashExtension::vergeGlobalScriptPath();
-    if (!copy && path.isEmpty()) {
-        updateClashExport();
-        return PresentationHelpers::showMessage(this,tr("Set up Clash Verge Rev"),
-            tr("No global script was found. Open Clash Verge Rev and set up a profile, or choose Copy Clash script for manual setup."));
-    }
-    details->setClashDestinations({});
-    showClashFeedback(QT_TR_NOOP("Reading campus rules…"));
-    policy->readLocalProxyResources([this,copy,path](const QJsonObject &resources) {
-        if (!connectionSession->localProxyReady()) return;
-        if (resources.isEmpty())
-            return showClashFeedback(QT_TR_NOOP("Could not read campus rules. Try again from the connection menu."));
-        const auto prepared=ClashExtension::prepare(connectionSession->localProxyExportOptions(),connectionName(),resources);
-        details->setClashDestinations(prepared.destinations);
-        if (prepared.extension.isEmpty()) return showClashFeedback(prepared.skipped
-            ? QT_TR_NOOP("No eligible rules. See Details for skipped destinations.")
-            : QT_TR_NOOP("No eligible campus rules to export."));
-        if (copy) {
-            const auto script=prepared.script();
-            auto *clipboard=QApplication::clipboard();
-            clipboard->setText(script);
-            if (clipboard->text()!=script) return showClashFeedback(QT_TR_NOOP("Could not copy the script. Check clipboard access and try again."));
-            return showClashFeedback(prepared.skipped ? QT_TR_NOOP("Clash script copied. See Details for skipped destinations.")
-                : QT_TR_NOOP("Clash script copied."));
-        }
-        changeClashScript(path,prepared);
-    });
-}
-
-void MainWindow::changeClashScript(const QString &path, const std::optional<ClashExtension::Export> &prepared)
-{
-    if (clashImportRunning) return;
-    const auto attempt=connectionSession->currentAttempt();
-    clashImportRunning=true;
-    updateClashExport();
-    clashHintTimer.stop();
-    clashHint=nullptr;
-    updateConnectionState(connectionSession->state());
-    const bool accepted=prepared
-        ? PresentationHelpers::actionPrompt(this,tr("Update all Clash Verge Rev profiles?"),
-            tr("The global script will use campus rules from %1 (%2 total). They replace previous JustConnect rules and take priority over existing rules. Your own script is kept and runs first.")
-                .arg(connectionName(),QString::number(prepared->ruleCount))
-                + (prepared->skipped ? tr("\n\n%1 skipped. See Details for the reasons.").arg(prepared->skipped) : QString()),
-            tr("Import"))
-        : PresentationHelpers::actionPrompt(this,tr("Remove JustConnect rules?"),
-            tr("This removes the JustConnect proxy and rules from the global script for all Clash Verge Rev profiles. Your own script and backups are kept."),tr("Remove"));
-    if (!accepted || (prepared && (attempt!=connectionSession->currentAttempt() || !connectionSession->localProxyReady()))) {
-        clashImportRunning=false;
-        updateClashExport();
-        return;
-    }
-    if (prepared) showClashFeedback(QT_TR_NOOP("Saving the Clash Verge Rev global script…"));
-    QtConcurrent::run([path,prepared] {
-        return prepared ? ClashExtension::importScript(path,*prepared) : ClashExtension::removeScript(path);
-    }).then(this,[this,attempt,remove=!prepared,skipped=prepared && prepared->skipped](ClashExtension::ImportResult result) {
-        clashImportRunning=false;
-        removeClashScriptAction->setVisible(ClashExtension::hasIntegration(ClashExtension::vergeGlobalScriptPath()));
-        updateClashExport();
-        if (!remove && (attempt!=connectionSession->currentAttempt() || !connectionSession->localProxyReady())) return;
-        using Result=ClashExtension::ImportResult;
-        if (result==Result::Saved) {
-            if (remove) {
-                details->setClashDestinations({});
-                return PresentationHelpers::showMessage(this,tr("JustConnect rules removed"),
-                    tr("Reactivate profiles in Clash Verge Rev to apply the change."));
-            }
-            return showClashFeedback(skipped ? QT_TR_NOOP("Script imported. Reactivate profiles in Clash Verge Rev. See Details for skipped destinations.")
-                : QT_TR_NOOP("Script imported. Reactivate profiles in Clash Verge Rev to apply it."));
-        }
-        clashHintTimer.stop();
-        clashHint=nullptr;
-        updateConnectionState(connectionSession->state());
-        PresentationHelpers::showMessage(this,tr("Could not update the Clash script"),
-            result==Result::Conflict
-                ? tr("The script changed or the JustConnect section could not be verified. Your file was left untouched. Review it in Clash Verge Rev.")
-                : tr("Could not save the global script or its backup. Check that the file exists and is writable."),PromptDialog::Tone::Warning);
-    });
-}
-
-void MainWindow::updateVersionInfo()
-{
-    const VersionInfo &versionInfo = updateChecker->versionInfo();
-    QString latest;
-    switch(versionInfo.updateState){
-    case VersionInfo::UpdateState::Checking:latest=tr("Checking…");break;
-    case VersionInfo::UpdateState::Disabled:latest=tr("Disabled");break;
-    case VersionInfo::UpdateState::Failed:latest=tr("Check failed");break;
-    case VersionInfo::UpdateState::Ready:latest=versionInfo.uiLatest;break;
-    }
-    ui->checkUpdateAction->setToolTip(tr("Update status: %1").arg(latest));
-}
-
 void MainWindow::showNotification(const QString &title, const QString &content, QSystemTrayIcon::MessageIcon icon)
 {
-    if(!QSystemTrayIcon::isSystemTrayAvailable() || !QSystemTrayIcon::supportsMessages()){
-        const auto tone = icon==QSystemTrayIcon::Warning ? PresentationHelpers::PromptDialog::Tone::Warning
-                                                       : PresentationHelpers::PromptDialog::Tone::Information;
-        auto *notice=new PresentationHelpers::PromptDialog(this,title,content,tone);
-        notice->setAttribute(Qt::WA_DeleteOnClose);notice->setWindowModality(Qt::NonModal);notice->show();return;
+    if (!QSystemTrayIcon::isSystemTrayAvailable() || !QSystemTrayIcon::supportsMessages()) {
+        const auto tone = icon==QSystemTrayIcon::Warning ? PromptDialog::Tone::Warning : PromptDialog::Tone::Information;
+        auto *notice=new PromptDialog(this,title,content,tone);
+        notice->setAttribute(Qt::WA_DeleteOnClose);
+        notice->show();
+        return;
     }
-    disconnect(trayIcon, &QSystemTrayIcon::messageClicked, nullptr, nullptr);
-    trayIcon->showMessage(
-        title,
-        content,
-        icon,
-        10000
-    );
-
-    connect(trayIcon, &QSystemTrayIcon::messageClicked, this, [&]()
-    {
-        disconnect(trayIcon, &QSystemTrayIcon::messageClicked, nullptr, nullptr);
-        restoreWindow();
-    });
+    trayIcon->showMessage(title,content,icon,10000);
 }
 
 void MainWindow::cleanUpWhenQuit()
