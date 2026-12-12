@@ -119,6 +119,37 @@ func TestLocalProxyOnlyLifecycle(t *testing.T) {
 	if count := g.dnsUDPPackets.Load(); count != 0 {
 		t.Fatalf("local proxy readiness must not wait for export DNS, got %d queries", count)
 	}
+	describe := func(generation uint64, host, protocol string, port int) ([]byte, Status) {
+		return e.DescribeRoute(h, []byte(fmt.Sprintf(`{"schema_version":%d,"generation":"%d","host":%q,"protocol":%q,"port":%d}`,
+			ABIVersion, generation, host, protocol, port)))
+	}
+	match := func(host, protocol string, port int, grant, dns, record string) {
+		t.Helper()
+		data, status := describe(ready.Generation, host, protocol, port)
+		var fields map[string]any
+		if status != OK || json.Unmarshal(data, &fields) != nil ||
+			fields["generation"] != strconv.FormatUint(ready.Generation, 10) ||
+			fields["grant"] != grant || fields["dns"] != dns || fields["protection"] != "none" ||
+			(record == "" && len(fields) != 5) || (record != "" && (len(fields) != 6 || fields["record"] != record)) {
+			t.Fatalf("route for %s/%d: %v %s", host, port, status, data)
+		}
+	}
+	for _, host := range []string{"", "https://portal.test/path", "example.test:80", "999.2.3.4", "fe80::1%eth0", "K.test"} {
+		if data, status := describe(ready.Generation, host, "tcp", 80); status != InvalidArgument || data != nil {
+			t.Fatal("invalid route target", host, status)
+		}
+	}
+	if _, status := describe(ready.Generation-1, "campus.test", "tcp", 80); status != StaleRequest {
+		t.Fatal("previous session accepted", status)
+	}
+	match("Alias.Test.", "tcp", 8443, "unknown", "gateway_rule", "")
+	match("host.campus.test", "tcp", 80, "domain", "gateway_rule", "")
+	match("host.campus.test", "udp", 80, "other_port", "gateway_rule", "")
+	match("192.0.2.10", "tcp", 80, "ip", "literal", "")
+	match("2001:db8::1", "udp", 53, "ipv6", "literal", "")
+	if g.dnsUDPPackets.Load() != 0 || g.udpCount.Load() != 0 || g.tcpCount.Load() != 0 {
+		t.Fatal("reading the route initiated gateway traffic")
+	}
 	g.exportDNS.Store(false) // The gateway has granted the IP but its DNS is temporarily empty.
 	first, status := readResourceBytes(e, h, ready.Generation)
 	var initial resourcesEnvelope
@@ -150,6 +181,9 @@ func TestLocalProxyOnlyLifecycle(t *testing.T) {
 	if count := g.dnsUDPPackets.Load(); count != 4 {
 		t.Fatalf("expected DNS queries only for names without gateway domain grants, got %d: %v", count, g.observedDNSQuestions())
 	}
+	match("alias.test", "tcp", 8443, "ip", "gateway_rule", "cache")
+	match("alias.test", "tcp", 443, "none", "gateway_rule", "cache")
+	match("unauthorized.test", "tcp", 443, "none", "gateway_rule", "cache")
 	if cached, status := readResourceBytes(e, h, ready.Generation); status != OK || !bytes.Equal(cached, data) || g.dnsUDPPackets.Load() != 4 {
 		t.Fatal("a second export must reuse current successful DNS answers", status, g.observedDNSQuestions())
 	}
@@ -218,6 +252,9 @@ func TestLocalProxyOnlyLifecycle(t *testing.T) {
 	}
 	if _, status := readResourceBytes(e, h, ready.Generation); status != StaleRequest {
 		t.Fatal("local export remained accessible after disconnect", status)
+	}
+	if data, status := describe(ready.Generation, "alias.test", "tcp", 8443); status != StaleRequest || data != nil {
+		t.Fatal("route remained accessible after disconnect", status)
 	}
 	awaitClosed(t, connection)
 }

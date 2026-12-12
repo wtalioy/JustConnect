@@ -18,6 +18,7 @@ public:
     void updatePolicy(const QJsonObject &policy) override;
     void updateCoexistence(const QString &generation, const QStringList &endpoints, bool managed = false) override;
     void readSnapshot(Snapshot kind, const QString &generation) override;
+    void describeRoute(const QString &generation, quint64 request, const QString &host, const QString &protocol, quint16 port) override;
     void attachTUN(const QString &generation, qint32 descriptor, quint32 mtu, bool publishDNSRoutes = false) override;
     void attachWindowsPipe(const QString &generation, quint64 handle, quint32 helperPID, quint32 mtu,
         const QString &source, const QString &peer, bool publishDNSRoutes = false) override;

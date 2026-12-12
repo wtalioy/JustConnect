@@ -1405,6 +1405,24 @@ static void gateway(const QJsonObject &config) {
     until([&] { return session.state() == ConnectionState::Running; });
     until([&]{return resourceSnapshots==2 && networkSnapshots==1 && networkPolicy.status()==CoreEngine::RequestStatus::Success;});
     check(resourceStatus==CoreEngine::RequestStatus::Success,"Qt receives ready resources without another authentication");
+    int matches=0;
+    const auto routeObserver=QObject::connect(engine,&CoreEngine::routeDescribed,
+        [&](const QString &id,quint64 request,const QJsonObject &route,CoreEngine::RequestStatus status) {
+            check(QThread::currentThread()==QApplication::instance()->thread() && id==generation,
+                "route results reach their GUI session generation");
+            if (request==1) {
+                check(status==CoreEngine::RequestStatus::Invalid && route.isEmpty(), "a URL cannot start a route query");
+            } else {
+                check(request==2 && status==CoreEngine::RequestStatus::Success && route["grant"]=="domain"
+                    && route["dns"]=="static" && !QJsonDocument(route).toJson().contains("campus.test"),
+                    "Qt receives only rule categories for a single destination");
+            }
+            ++matches;
+        });
+    engine->describeRoute(generation,1,"https://campus.test","tcp",80);
+    engine->describeRoute(generation,2,"campus.test","tcp",80);
+    until([&]{return matches==2;});
+    QObject::disconnect(routeObserver);
     const auto activeListeners=readyResources["listeners"].toObject();
     engine->updateCoexistence(generation,{});
     until([&]{return coexistenceAcks==1;});

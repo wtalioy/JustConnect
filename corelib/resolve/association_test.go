@@ -82,6 +82,9 @@ func testCampusDNSBindingsFollowCNAMEExpiryAndCurrentProtection(t *testing.T) {
 	if records := r.CampusDNSRecords(); len(records) != 1 || len(records["alias.campus.test"]) != 1 || records["alias.campus.test"][0] != ip.String() {
 		t.Fatal("resource snapshot lost the validated CNAME owner or included unrelated answers", records)
 	}
+	if name := r.DescribeName("alias.campus.test", false); name.Record != "binding" || name.Address != ip {
+		t.Fatal("rule description lost the live address for a CNAME", name)
+	}
 	sharedRequest := new(dns.Msg).SetQuestion("other.campus.test.", dns.TypeA)
 	sharedReply := new(dns.Msg).SetReply(sharedRequest)
 	sharedReply.Answer = []dns.RR{&dns.A{Hdr: dns.RR_Header{Name: "other.campus.test.", Class: dns.ClassINET, Rrtype: dns.TypeA, Ttl: 1}, A: net.IPv4(203, 0, 113, 7)}}
@@ -111,6 +114,9 @@ func testCampusDNSBindingsFollowCNAMEExpiryAndCurrentProtection(t *testing.T) {
 	}
 	if records := r.CampusDNSRecords(); len(records) != 0 {
 		t.Fatal("expired binding remained in the resource snapshot", records)
+	}
+	if name := r.DescribeName("alias.campus.test", false); name.Record != "" || name.Address.IsValid() {
+		t.Fatal("expired CNAME must also disappear from route descriptions", name)
 	}
 	reply.Answer[1].Header().Ttl = 0
 	if _, err := r.bindCampusAnswer(request, reply, nil); err != nil || len(r.CampusResourcesForIP(ctx, ip)) != 1 {

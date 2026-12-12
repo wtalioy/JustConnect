@@ -26,7 +26,7 @@
 namespace {
 #define CORE_FUNCTIONS(X) X(jc_abi_version) X(jc_build_info) X(jc_config_validate) X(jc_session_create) X(jc_session_start) \
     X(jc_session_read) X(jc_session_respond) X(jc_session_stop) X(jc_session_destroy)
-#define CORE_EXTENSIONS(X) X(jc_session_update_policy) X(jc_network_snapshot) X(jc_controller_snapshot) X(jc_controller_validate) X(jc_session_resources) X(jc_session_attach_tun) X(jc_session_attach_tun_dns) X(jc_session_attach_windows_pipe) X(jc_session_ack_dns_routes) X(jc_session_prepare_original_dns) X(jc_session_update_coexistence) X(jc_session_coexistence)
+#define CORE_EXTENSIONS(X) X(jc_session_update_policy) X(jc_network_snapshot) X(jc_controller_snapshot) X(jc_controller_validate) X(jc_session_resources) X(jc_session_describe_route) X(jc_session_attach_tun) X(jc_session_attach_tun_dns) X(jc_session_attach_windows_pipe) X(jc_session_ack_dns_routes) X(jc_session_prepare_original_dns) X(jc_session_update_coexistence) X(jc_session_coexistence)
 struct Library {
 #define MEMBER(name) decltype(&::name) name = nullptr;
     CORE_FUNCTIONS(MEMBER)
@@ -302,6 +302,24 @@ public:
         }
         emit snapshotResult(id, kind, requestedGeneration, snapshot, status);
     }
+    void describeRoute(quint64 id, const QString &requestedGeneration, quint64 request, QByteArray bytes) {
+        int status = JC_STALE_REQUEST;
+        QJsonObject route;
+        if (id == serial && active && !cancelled.load() && requestedGeneration == QString::number(generation)) {
+            buffer.resizeForOverwrite(JC_MAX_OUTPUT);
+            uint32_t length = 0;
+            status = library().jc_session_describe_route(handle, reinterpret_cast<const uint8_t *>(bytes.constData()),
+                uint32_t(bytes.size()), reinterpret_cast<uint8_t *>(buffer.data()), uint32_t(buffer.size()), &length);
+            if (status == JC_OK) {
+                route = coreObject(buffer, length);
+                if (route["schema_version"].toInt() != JC_ABI_VERSION || route["generation"] != requestedGeneration ||
+                    !route["grant"].isString() || !route["dns"].isString() || !route["protection"].isString())
+                    status = JC_INTERNAL;
+            }
+        }
+        bytes.fill('\0');
+        emit routeResult(id, requestedGeneration, request, status == JC_OK ? route : QJsonObject{}, status);
+    }
     void prepareOriginalDNS(quint64 id, const QString &requestedGeneration, QByteArray bytes) {
         int status = JC_STALE_REQUEST;
         QJsonObject listeners;
@@ -387,6 +405,7 @@ signals:
     void originalDNSResult(quint64 serial, const QString &generation, const QJsonObject &listeners, int status);
     void tunResult(quint64 serial, const QString &generation, int status);
     void snapshotResult(quint64 serial, CoreEngine::Snapshot kind, const QString &generation, const QJsonObject &snapshot, int status);
+    void routeResult(quint64 serial, const QString &generation, quint64 request, const QJsonObject &route, int status);
 };
 
 EmbeddedCoreEngine::EmbeddedCoreEngine(QObject *parent) : CoreEngine(parent) {}
@@ -418,6 +437,11 @@ void EmbeddedCoreEngine::startWorker() {
         if (id != serial) return;
         const bool stale = !active || stopping;
         emit snapshotReady(kind, generation, stale ? QJsonObject{} : snapshot, stale ? RequestStatus::Stale : requestStatus(status));
+    }, Qt::QueuedConnection);
+    connect(pump, &CoreEventPump::routeResult, this, [this](quint64 id, const QString &generation, quint64 request, const QJsonObject &route, int status) {
+        if (id != serial) return;
+        const bool stale = !active || stopping;
+        emit routeDescribed(generation, request, stale ? QJsonObject{} : route, stale ? RequestStatus::Stale : requestStatus(status));
     }, Qt::QueuedConnection);
     connect(pump, &CoreEventPump::dnsRoutesResult, this, [this](quint64 id, const QString &generation, const QString &request, int status) {
         if (id == serial) emit dnsRoutesAcknowledged(generation, request, !active || stopping ? RequestStatus::Stale : requestStatus(status));
@@ -525,6 +549,20 @@ void EmbeddedCoreEngine::readSnapshot(Snapshot kind, const QString &generation) 
     if (!active || stopping) { emit snapshotReady(kind, generation, {}, RequestStatus::Stale); return; }
     const auto id = serial;
     QMetaObject::invokeMethod(pump, [this, id, kind, generation] { pump->readSnapshot(id, kind, generation); }, Qt::QueuedConnection);
+}
+void EmbeddedCoreEngine::describeRoute(const QString &generation, quint64 request, const QString &host, const QString &protocol, quint16 port) {
+    if (!active || stopping) { emit routeDescribed(generation, request, {}, RequestStatus::Stale); return; }
+    if (!library().jc_session_describe_route || !buildInfo()["capabilities"].toObject()["route_description"].toBool()) {
+        emit routeDescribed(generation, request, {}, RequestStatus::Unavailable);
+        return;
+    }
+    auto bytes = QJsonDocument(QJsonObject{{"schema_version", int(JC_ABI_VERSION)}, {"generation", generation},
+        {"host", host}, {"protocol", protocol}, {"port", port}}).toJson(QJsonDocument::Compact);
+    if (bytes.size() > JC_MAX_INPUT) { emit routeDescribed(generation, request, {}, RequestStatus::Limit); return; }
+    const auto id = serial;
+    QMetaObject::invokeMethod(pump, [this, id, generation, request, bytes=std::move(bytes)]() mutable {
+        pump->describeRoute(id, generation, request, std::move(bytes));
+    }, Qt::QueuedConnection);
 }
 void EmbeddedCoreEngine::prepareOriginalDNS(const QString &generation, const QJsonArray &sources, bool replaceFallbacks) {
     if (!active || stopping) { emit originalDNSPrepared(generation, {}, RequestStatus::Stale); return; }

@@ -25,7 +25,7 @@ static void check(bool ok, const char *message) {
     if (!ok) { std::cerr << "FAIL: " << message << '\n'; std::exit(1); }
 }
 #define ABI_FUNCTIONS(X) X(jc_abi_version) X(jc_build_info) X(jc_network_snapshot) X(jc_controller_snapshot) X(jc_controller_validate) X(jc_config_validate) X(jc_session_create) X(jc_session_start) \
-    X(jc_session_read) X(jc_session_respond) X(jc_session_update_policy) X(jc_session_update_coexistence) X(jc_session_coexistence) X(jc_session_prepare_original_dns) X(jc_session_resources) X(jc_session_attach_tun) X(jc_session_attach_tun_dns) X(jc_session_attach_windows_pipe) X(jc_session_ack_dns_routes) X(jc_session_stop) X(jc_session_destroy)
+    X(jc_session_read) X(jc_session_respond) X(jc_session_update_policy) X(jc_session_update_coexistence) X(jc_session_coexistence) X(jc_session_prepare_original_dns) X(jc_session_resources) X(jc_session_describe_route) X(jc_session_attach_tun) X(jc_session_attach_tun_dns) X(jc_session_attach_windows_pipe) X(jc_session_ack_dns_routes) X(jc_session_stop) X(jc_session_destroy)
 struct API {
 #define MEMBER(name) decltype(&::name) name;
     ABI_FUNCTIONS(MEMBER)
@@ -220,6 +220,23 @@ static void nativeProtocol(API &api, const QByteArray &input) {
     check(resources["generation"]==QString::number(generation)
         && !resources["resources"].toObject()["ip_resources"].toArray().isEmpty()
         && resources["resources"].toObject()["domain_resources"].toObject().contains("campus.test"),"actual protocol resources retain their generation and domain permissions");
+    const auto query = QJsonDocument(QJsonObject{{"schema_version", int(JC_ABI_VERSION)}, {"generation", QString::number(generation)},
+        {"host", "campus.test"}, {"protocol", "tcp"}, {"port", 80}}).toJson(QJsonDocument::Compact);
+    uint32_t length = 0;
+    const auto describe = [&](uint8_t *out, uint32_t capacity) {
+        return api.jc_session_describe_route(handle, reinterpret_cast<const uint8_t *>(query.constData()), uint32_t(query.size()),
+                                             out, capacity, &length);
+    };
+    check(describe(nullptr, 0) == JC_BUFFER_TOO_SMALL && length > 1 && length <= JC_MAX_OUTPUT, "route result size");
+    const auto required = length;
+    std::vector<uint8_t> bytes(required+2, 0x5a);
+    check(describe(bytes.data()+1, required-1) == JC_BUFFER_TOO_SMALL && length == required &&
+          std::all_of(bytes.begin(), bytes.end(), [](uint8_t b) { return b == 0x5a; }), "short route buffer remains intact");
+    check(describe(bytes.data()+1, required) == JC_OK && length == required && bytes.front() == 0x5a && bytes.back() == 0x5a,
+          "bounded read of route result");
+    const auto route = json(bytes, length);
+    check(route["generation"] == QString::number(generation) && route["grant"] == "domain" && route["dns"] == "static" &&
+          route["protection"] == "original" && route.size() == 6, "domain grant is separate from original IP protection");
     auto coexistence=QJsonDocument(QJsonObject{{"schema_version",int(JC_ABI_VERSION)},{"generation",QString::number(generation)},
         {"system_proxy_endpoints",QJsonArray{}},{"system_proxy_managed",false}}).toJson(QJsonDocument::Compact);
     uint64_t coexistenceApplied=0;
@@ -248,6 +265,7 @@ static void nativeProtocol(API &api, const QByteArray &input) {
     resourceLength=99;
     check(api.jc_session_resources(handle,generation,nullptr,0,&resourceLength)==JC_STALE_REQUEST && resourceLength==0,
         "stopped native protocol cannot expose its previous resources");
+    check(describe(nullptr, 0) == JC_STALE_REQUEST && length == 0, "stopped native protocol cannot describe a previous route");
     auto terminal = protocolEvent(api, handle);
     check(terminal["type"] == "terminal" && terminal["status"].toInt() == JC_CANCELLED, "native protocol stopped terminal");
     });
@@ -322,6 +340,7 @@ int main(int argc, char **argv) {
     check(info["capabilities"].toObject()["name_protection"].toBool(), "name protection capability matches validated policy input");
     check(info["capabilities"].toObject()["network_snapshot"].toBool(), "native network snapshot capability");
     check(info["capabilities"].toObject()["resource_snapshot"].toBool() == !info["test_driver"].toBool(), "campus resource capability requires the protocol backend");
+    check(info["capabilities"].toObject()["route_description"].toBool() == !info["test_driver"].toBool(), "route descriptions require the protocol backend");
 #if (defined(Q_OS_MACOS)) && !defined(ABI_FIXTURE)
     check(info["capabilities"].toObject()["raw_ipv4_tun_fd"].toBool(), "native fd capability requires the protocol backend");
     check(api.jc_session_attach_tun(0, 1, -1, 1400) == JC_INVALID_ARGUMENT, "invalid borrowed fd is rejected");

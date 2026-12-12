@@ -43,6 +43,9 @@ int32_t jc_session_coexistence(uint64_t h, uint64_t generation, uint8_t *out, ui
 int32_t jc_session_resources(uint64_t h, uint64_t generation, uint8_t *out, uint32_t cap, uint32_t *len) {
     return jc_go_session_resources(h, generation, out, cap, len);
 }
+int32_t jc_session_describe_route(uint64_t h, const uint8_t *in, uint32_t size, uint8_t *out, uint32_t cap, uint32_t *len) {
+    return jc_go_session_describe_route(h, (uint8_t *)in, size, out, cap, len);
+}
 int32_t jc_session_prepare_original_dns(uint64_t h, const uint8_t *in, uint32_t len, uint64_t *generation) {
     return jc_go_session_prepare_original_dns(h, (uint8_t *)in, len, generation);
 }

@@ -81,7 +81,7 @@ const QHash<QString,Event> events{
 
 ConnectionDiagnostics::ConnectionDiagnostics(CoreEngine *core, ConnectionSession *connection,
                                              NetworkPolicySession *policy, SystemProxySession *proxy, QObject *parent)
-    : QObject(parent), connection(connection), policy(policy), proxy(proxy)
+    : QObject(parent), engine(core), connection(connection), policy(policy), proxy(proxy)
 {
     connect(connection, &ConnectionSession::historyCleared, this, [this] {
         progress.clear();
@@ -91,6 +91,7 @@ ConnectionDiagnostics::ConnectionDiagnostics(CoreEngine *core, ConnectionSession
     });
     connect(core, &CoreEngine::sessionStarted, this, [this](const QString &id) {
         generation = id;
+        clearRoute();
         confirmedModel = {};
         exitKnown = false;
         mode.clear();
@@ -98,6 +99,7 @@ ConnectionDiagnostics::ConnectionDiagnostics(CoreEngine *core, ConnectionSession
     });
     connect(core, &CoreEngine::finished, this, [this] {
         generation.clear();
+        clearRoute();
         confirmedModel = {};
         exitKnown = false;
         mode.clear();
@@ -141,9 +143,20 @@ ConnectionDiagnostics::ConnectionDiagnostics(CoreEngine *core, ConnectionSession
         if (invalidateExit) exitKnown = false;
         emit changed();
     });
-    connect(connection, &ConnectionSession::stateChanged, this, &ConnectionDiagnostics::changed);
+    connect(core, &CoreEngine::routeDescribed, this,
+        [this](const QString &id, quint64 request, const QJsonObject &result, CoreEngine::RequestStatus status) {
+            if (id != generation || request != routeRequest || !routePending() || !routeAvailable()) return;
+            routeStatus = status == CoreEngine::RequestStatus::Pending ? CoreEngine::RequestStatus::Failed : status;
+            if (status == CoreEngine::RequestStatus::Success) route = result;
+            emit changed();
+        });
+    connect(connection, &ConnectionSession::stateChanged, this, [this] {
+        if (!routeAvailable()) clearRoute();
+        emit changed();
+    });
     connect(connection, &ConnectionSession::progressChanged, this, &ConnectionDiagnostics::changed);
     connect(policy, &NetworkPolicySession::changed, this, [this] {
+        if (this->policy->isPolicyUpdating()) clearRoute();
         const bool current = !generation.isEmpty() && this->policy->currentGeneration() == generation;
         // A read in flight keeps the last confirmed display; errors and generation changes invalidate it.
         if (!current || this->policy->status() != CoreEngine::RequestStatus::Pending)
@@ -153,6 +166,97 @@ ConnectionDiagnostics::ConnectionDiagnostics(CoreEngine *core, ConnectionSession
     });
     connect(proxy, &SystemProxySession::busyChanged, this, &ConnectionDiagnostics::changed);
     connect(proxy, &SystemProxySession::enabledChanged, this, &ConnectionDiagnostics::changed);
+}
+
+bool ConnectionDiagnostics::routeAvailable() const
+{
+    return engine && connection && !generation.isEmpty() && connection->state()==ConnectionState::Running;
+}
+
+void ConnectionDiagnostics::clearRoute()
+{
+    if (!routeStatus) return;
+    routeStatus.reset();
+    route = {};
+    emit changed();
+}
+
+void ConnectionDiagnostics::describeRoute(const QString &host, const QString &protocol, quint16 port)
+{
+    if (!routeAvailable() || routePending()) return;
+    route = {};
+    routeStatus = CoreEngine::RequestStatus::Pending;
+    const auto request = ++routeRequest;
+    emit changed();
+    const auto name = host.trimmed();
+    engine->describeRoute(generation, request, name.contains(':') ? name : QString::fromLatin1(QUrl::toAce(name)), protocol, port);
+}
+
+QString ConnectionDiagnostics::routeMessage() const
+{
+    if (!routeAvailable()) return tr("Connect to check the rules for a destination.");
+    if (!routeStatus) return tr("Enter a hostname or IP address to see which rules match.");
+    if (routePending()) return tr("Reading current rules…");
+    if (*routeStatus == CoreEngine::RequestStatus::Invalid)
+        return tr("Enter just the hostname or IP address. Set the port separately.");
+    if (*routeStatus != CoreEngine::RequestStatus::Success)
+        return tr("Current rules are unavailable. Try again after the connection settles.");
+    return {};
+}
+
+QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::routeFields() const
+{
+    if (!routeAvailable() || routeStatus != CoreEngine::RequestStatus::Success) return {};
+    const auto grant = route["grant"].toString();
+    const auto dns = route["dns"].toString();
+    const auto protection = route["protection"].toString();
+    const auto record = route["record"].toString();
+    QString access;
+    if (grant=="domain") access=tr("Domain matches this protocol and port");
+    else if (grant=="ip") access=tr("IP matches this protocol and port");
+    else if (grant=="binding") access=tr("An active DNS record matches a domain grant");
+    else if (grant=="other_port") access=tr("Domain listed for another protocol or port");
+    else if (grant=="broad") access=tr("Broad IP grant only. Capture depends on other rules.");
+    else if (grant=="ipv6") access=tr("The campus tunnel only carries IPv4");
+    else if (grant=="none") access=tr("No matching grant for this protocol and port");
+    else access=tr("Unconfirmed");
+
+    QString source;
+    if (dns=="literal") source=tr("IP address supplied");
+    else if (dns=="static") source=tr("Gateway address records");
+    else if (dns=="gateway_rule") source=tr("Domain rule using campus DNS");
+    else if (dns=="override") source=tr("Domain rule with a custom DNS server");
+    else if (dns=="gateway") source=tr("Campus DNS");
+    else if (dns=="original") source=tr("Protected by the original network");
+    else if (dns=="unavailable") source=tr("Campus DNS disabled or unavailable");
+    else source=tr("No dedicated campus DNS rule");
+
+    QString path;
+    if (protection=="original") path=tr("Original network protected");
+    else if (protection=="sign_in") path=tr("Sign-in address on the original network");
+    else if (grant=="ipv6" || grant=="none") path=tr("No campus route for this address");
+    else if (grant=="domain" || grant=="binding" || grant=="ip") {
+        if (dns=="unavailable" && record.isEmpty()) path=tr("A DNS answer is still needed");
+        else if (localProxyActive()) path=tr("Campus via the local proxy if the app uses it");
+        else path=tr("Campus if captured by JustConnect");
+    } else if (protection=="campus") path=tr("Campus selected. Gateway permission is still required.");
+    else path=tr("Insufficient evidence for a campus route");
+
+    QList<Field> rows{{tr("Expected path"),path,{}},{tr("Gateway grant"),access,{}},{tr("DNS source"),source,{}}};
+    if (protection=="campus") rows.append({tr("Network protection"),tr("Campus selected for this destination"),{}});
+    if (dns!="literal" && dns!="original") {
+        QString evidence;
+        if (record=="published") evidence=tr("One address published by the gateway");
+        else if (record=="cache") evidence=tr("Cached campus DNS answer");
+        else if (record=="binding") evidence=tr("Active system DNS answer");
+        else if (record=="multiple") evidence=tr("Multiple addresses. IP rules can vary.");
+        else evidence=tr("No current campus answer");
+        rows.append({tr("Address evidence"),evidence,{}});
+    }
+    if (localProxyActive())
+        rows.append({tr("Application"),dns=="literal" ? tr("Use the local proxy in your app.") :
+            tr("Let the proxy resolve the hostname. In Firefox, enable “Proxy DNS when using SOCKS v5”."),{}});
+    return rows;
 }
 
 bool ConnectionDiagnostics::localProxyActive() const

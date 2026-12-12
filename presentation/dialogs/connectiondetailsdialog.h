@@ -31,6 +31,7 @@ protected:
     void changeEvent(QEvent *event) override;
 private:
     void updateDiagnostics();
+    void updateRoute();
     void flushLog();
     void clearLog();
 

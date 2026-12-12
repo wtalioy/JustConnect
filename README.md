@@ -96,6 +96,10 @@ Apply the script in **Rule** mode. It adds a node named after your connection an
 
 After copying or importing, open **Details** to check your configured destinations. A rule may already be covered, or the gateway may not grant access to the requested address and port. If campus DNS has no answer yet, retry the export without reconnecting. The diagnostic summary omits this destination list.
 
+#### Check an access path
+
+While connected in either mode, open **Details → Access path**. Enter a hostname or IP address, choose the protocol and port, then select **Check rules**. JustConnect compares the current gateway grants, network protection and available DNS records. It sends no traffic to the destination and makes no DNS query. A matching rule alone cannot confirm that a service is available. The address stays out of copied diagnostics and clears when you close the dialog or disconnect.
+
 ## License and credits
 
 JustConnect’s own code is licensed under the [GNU General Public License v3.0](LICENSE).

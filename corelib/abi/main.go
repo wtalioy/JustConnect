@@ -62,6 +62,7 @@ func buildInfo() []byte {
 			"network_snapshot":         true,
 			"controller_discovery":     true,
 			"resource_snapshot":        !testDriver,
+			"route_description":        !testDriver,
 			"coexistence":              !testDriver,
 			"tun_dns_routes":           !testDriver && (tundevice.Supported || packetpipe.Supported),
 			"original_dns_forwarding":  !testDriver && (tundevice.Supported || packetpipe.Supported),
@@ -358,6 +359,22 @@ func jc_go_session_prepare_original_dns(handle C.uint64_t, input *C.uint8_t, len
 	value, status := engine.PrepareOriginalDNS(uint64(handle), data)
 	*generation = C.uint64_t(value)
 	return C.int32_t(status)
+}
+
+//export jc_go_session_describe_route
+func jc_go_session_describe_route(handle C.uint64_t, input *C.uint8_t, size C.uint32_t, output *C.uint8_t, capacity C.uint32_t, length *C.uint32_t) C.int32_t {
+	if !outputValid(output, capacity, length) {
+		return C.int32_t(bridge.InvalidArgument)
+	}
+	request, ok := inputBytes(input, size)
+	if !ok {
+		return C.int32_t(bridge.InvalidArgument)
+	}
+	result, status := engine.DescribeRoute(uint64(handle), request)
+	if status != bridge.OK {
+		return C.int32_t(status)
+	}
+	return writeOutput(result, output, capacity, length)
 }
 
 //export jc_go_session_resources

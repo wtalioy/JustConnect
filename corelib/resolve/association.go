@@ -31,6 +31,35 @@ func (r *Resolver) OriginalDNSRecords() map[string][]string {
 	return r.dnsRecords(true)
 }
 
+func (b dnsBinding) active(original bool, now time.Time) bool {
+	return b.original == original && (original || b.expires.After(now))
+}
+
+func (r *Resolver) boundAddress(host string) (netip.Addr, string) {
+	if r.resolutionClosed.Load() {
+		return netip.Addr{}, ""
+	}
+	r.cacheMu.RLock()
+	defer r.cacheMu.RUnlock()
+	now := time.Now()
+	var result netip.Addr
+	for address, bindings := range r.dnsBindings {
+		for _, binding := range bindings {
+			if binding.host != host || !binding.active(false, now) {
+				continue
+			}
+			if result.IsValid() && result != address {
+				return netip.Addr{}, "multiple"
+			}
+			result = address
+		}
+	}
+	if result.IsValid() {
+		return result, "binding"
+	}
+	return result, ""
+}
+
 func (r *Resolver) dnsRecords(original bool) map[string][]string {
 	if r.resolutionClosed.Load() {
 		return nil
@@ -41,7 +70,7 @@ func (r *Resolver) dnsRecords(original bool) map[string][]string {
 	for address, bindings := range r.dnsBindings {
 		var text string
 		for _, binding := range bindings {
-			if binding.original != original || (!original && !binding.expires.After(now)) {
+			if !binding.active(original, now) {
 				continue
 			}
 			if result == nil {
@@ -234,10 +263,7 @@ func (r *Resolver) campusResources(ctx context.Context, address netip.Addr, name
 		if (name != "" && binding.host != name) || (excluded != "" && binding.host == excluded) {
 			continue
 		}
-		if !binding.expires.After(now) {
-			continue
-		}
-		if binding.original {
+		if !binding.active(false, now) {
 			continue
 		}
 		if snapshot != nil {

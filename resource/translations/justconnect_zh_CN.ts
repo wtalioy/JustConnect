@@ -685,6 +685,178 @@ This connection remains usable. You may need to sign in again later.</source>
         <source>Gateway did not accept sign-in</source>
         <translation>网关未接受本次登录</translation>
     </message>
+    <message>
+        <source>A DNS answer is still needed</source>
+        <translation>尚需取得 DNS 解析结果</translation>
+    </message>
+    <message>
+        <source>Active system DNS answer</source>
+        <translation>本次系统分流中仍有效的解析结果</translation>
+    </message>
+    <message>
+        <source>Address evidence</source>
+        <translation>地址依据</translation>
+    </message>
+    <message>
+        <source>Application</source>
+        <translation>应用设置</translation>
+    </message>
+    <message>
+        <source>Broad IP grant only. Capture depends on other rules.</source>
+        <translation>仅匹配宽泛的 IP 授权，是否接管仍取决于其他规则</translation>
+    </message>
+    <message>
+        <source>Cached campus DNS answer</source>
+        <translation>已缓存的校园 DNS 解析结果</translation>
+    </message>
+    <message>
+        <source>Campus DNS</source>
+        <translation>校园 DNS</translation>
+    </message>
+    <message>
+        <source>Campus DNS disabled or unavailable</source>
+        <translation>校园 DNS 已停用或不可用</translation>
+    </message>
+    <message>
+        <source>Campus if captured by JustConnect</source>
+        <translation>由 JustConnect 接管时走校园网</translation>
+    </message>
+    <message>
+        <source>Campus selected. Gateway permission is still required.</source>
+        <translation>已选择校园网，仍需网关授权</translation>
+    </message>
+    <message>
+        <source>Campus via the local proxy if the app uses it</source>
+        <translation>应用使用本地代理时走校园网</translation>
+    </message>
+    <message>
+        <source>Connect to check the rules for a destination.</source>
+        <translation>连接后可查看指定目标的访问规则。</translation>
+    </message>
+    <message>
+        <source>Current rules are unavailable. Try again after the connection settles.</source>
+        <translation>暂时无法读取规则，请在连接稳定后重试。</translation>
+    </message>
+    <message>
+        <source>DNS source</source>
+        <translation>解析来源</translation>
+    </message>
+    <message>
+        <source>Domain listed for another protocol or port</source>
+        <translation>域名已有授权，但协议或端口不匹配</translation>
+    </message>
+    <message>
+        <source>Domain matches this protocol and port</source>
+        <translation>域名授权覆盖该协议和端口</translation>
+    </message>
+    <message>
+        <source>Domain rule using campus DNS</source>
+        <translation>按域名规则使用校园 DNS</translation>
+    </message>
+    <message>
+        <source>Domain rule with a custom DNS server</source>
+        <translation>按域名规则使用指定的 DNS 服务器</translation>
+    </message>
+    <message>
+        <source>Enter a hostname or IP address to see which rules match.</source>
+        <translation>输入主机名或 IP 地址，查看匹配的访问规则。</translation>
+    </message>
+    <message>
+        <source>Enter just the hostname or IP address. Set the port separately.</source>
+        <translation>请只输入主机名或 IP 地址，端口单独填写。</translation>
+    </message>
+    <message>
+        <source>Expected path</source>
+        <translation>预计路径</translation>
+    </message>
+    <message>
+        <source>Gateway address records</source>
+        <translation>网关下发的地址记录</translation>
+    </message>
+    <message>
+        <source>Gateway grant</source>
+        <translation>网关授权</translation>
+    </message>
+    <message>
+        <source>IP address supplied</source>
+        <translation>已指定 IP 地址，无需解析</translation>
+    </message>
+    <message>
+        <source>IP matches this protocol and port</source>
+        <translation>IP 授权覆盖该协议和端口</translation>
+    </message>
+    <message>
+        <source>Insufficient evidence for a campus route</source>
+        <translation>现有信息不足以确认是否走校园网</translation>
+    </message>
+    <message>
+        <source>Let the proxy resolve the hostname. In Firefox, enable “Proxy DNS when using SOCKS v5”.</source>
+        <translation>让代理解析主机名。使用 Firefox 时，请启用“使用 SOCKS v5 时代理 DNS 查询”。</translation>
+    </message>
+    <message>
+        <source>Multiple addresses. IP rules can vary.</source>
+        <translation>有多个地址，各地址的 IP 规则可能不同</translation>
+    </message>
+    <message>
+        <source>No campus route for this address</source>
+        <translation>此地址和端口没有可用的校园路径</translation>
+    </message>
+    <message>
+        <source>No current campus answer</source>
+        <translation>暂无有效的校园解析记录</translation>
+    </message>
+    <message>
+        <source>No dedicated campus DNS rule</source>
+        <translation>没有专用的校园 DNS 规则</translation>
+    </message>
+    <message>
+        <source>No matching grant for this protocol and port</source>
+        <translation>没有匹配该协议和端口的授权</translation>
+    </message>
+    <message>
+        <source>One address published by the gateway</source>
+        <translation>网关下发了一个地址</translation>
+    </message>
+    <message>
+        <source>Original network protected</source>
+        <translation>保留原网络保护</translation>
+    </message>
+    <message>
+        <source>Protected by the original network</source>
+        <translation>受原网络保护</translation>
+    </message>
+    <message>
+        <source>Reading current rules…</source>
+        <translation>正在读取当前规则…</translation>
+    </message>
+    <message>
+        <source>Sign-in address on the original network</source>
+        <translation>登录地址保留在原网络</translation>
+    </message>
+    <message>
+        <source>The campus tunnel only carries IPv4</source>
+        <translation>校园隧道仅支持 IPv4</translation>
+    </message>
+    <message>
+        <source>Unconfirmed</source>
+        <translation>尚未确认</translation>
+    </message>
+    <message>
+        <source>Use the local proxy in your app.</source>
+        <translation>请在应用中使用本地代理。</translation>
+    </message>
+    <message>
+        <source>An active DNS record matches a domain grant</source>
+        <translation>有效的 DNS 记录匹配了域名授权</translation>
+    </message>
+    <message>
+        <source>Network protection</source>
+        <translation>网络保护</translation>
+    </message>
+    <message>
+        <source>Campus selected for this destination</source>
+        <translation>已为此目标选择校园网</translation>
+    </message>
 </context>
 <context>
     <name>ConnectionUiController</name>
@@ -1263,6 +1435,34 @@ The account stays linked. To use another account, add a connection.</source>
     <message>
         <source>%1 added · %2 already covered · %3 skipped</source>
         <translation>新增 %1 项 · 已覆盖 %2 项 · 跳过 %3 项</translation>
+    </message>
+    <message>
+        <source>Access path</source>
+        <translation>访问路径</translation>
+    </message>
+    <message>
+        <source>Check rules</source>
+        <translation>查看规则</translation>
+    </message>
+    <message>
+        <source>Hostname or IP address</source>
+        <translation>主机名或 IP 地址</translation>
+    </message>
+    <message>
+        <source>Matching rules</source>
+        <translation>匹配的规则</translation>
+    </message>
+    <message>
+        <source>Port</source>
+        <translation>端口</translation>
+    </message>
+    <message>
+        <source>Protocol</source>
+        <translation>协议</translation>
+    </message>
+    <message>
+        <source>Uses current rules and cached answers. No DNS query or connection is made.</source>
+        <translation>只读取当前规则和已有的解析记录，不发起 DNS 查询或网络连接。</translation>
     </message>
 </context>
 <context>

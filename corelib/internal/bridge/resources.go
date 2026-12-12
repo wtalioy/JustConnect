@@ -6,9 +6,12 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
+	"strings"
 
 	"github.com/wtalioy/JustConnect/corelib"
 	"github.com/wtalioy/JustConnect/corelib/client"
+	"github.com/wtalioy/JustConnect/corelib/dial"
+	"github.com/wtalioy/JustConnect/corelib/policy"
 	"github.com/wtalioy/JustConnect/corelib/service"
 )
 
@@ -68,6 +71,7 @@ type publishedResources struct {
 	activity        resourceActivity
 	data            []byte
 	loadProxyExport func(context.Context) (client.DomainResources, map[string]string)
+	describeRoute   func(string, string, int, *policy.ProtectionPolicy) dial.RouteInfo
 }
 
 func encodeResources(snapshot resourcesEnvelope) ([]byte, Status) {
@@ -134,9 +138,78 @@ func (s *Session) setResources(resources corelib.Resources) Status {
 	s.resourcesStatus = status
 	s.resources = nil
 	if status == OK {
-		s.resources = &publishedResources{base: base, data: data, loadProxyExport: resources.LoadProxyExport}
+		s.resources = &publishedResources{base: base, data: data, loadProxyExport: resources.LoadProxyExport, describeRoute: resources.DescribeRoute}
 	}
 	return status
+}
+
+// The caller holds s.mu.
+func (s *Session) resourceState(generation uint64) Status {
+	if s.destroyed {
+		return InvalidHandle
+	}
+	if !s.running || s.stopping || s.generation != generation {
+		return StaleRequest
+	}
+	if !s.resourceOperation {
+		return Unsupported
+	}
+	return s.resourcesStatus
+}
+
+// DescribeRoute must not invoke loadProxyExport: exporting can start DNS lookups.
+func (e *Engine) DescribeRoute(handle uint64, input []byte) ([]byte, Status) {
+	var request struct {
+		SchemaVersion int    `json:"schema_version"`
+		Generation    uint64 `json:"generation,string"`
+		Host          string `json:"host"`
+		Protocol      string `json:"protocol"`
+		Port          uint16 `json:"port"`
+	}
+	if !decode(input, &request) || request.SchemaVersion != ABIVersion || request.Generation == 0 ||
+		request.Port == 0 || (request.Protocol != "tcp" && request.Protocol != "udp") {
+		return nil, InvalidArgument
+	}
+	host := strings.TrimSuffix(request.Host, ".")
+	if !validHost(host) {
+		return nil, InvalidArgument
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		if ip.Zone() != "" || host != request.Host {
+			return nil, InvalidArgument
+		}
+	} else if strings.Trim(host, ".0123456789") == "" {
+		return nil, InvalidArgument
+	}
+	s := e.lookup(handle)
+	if s == nil {
+		return nil, InvalidHandle
+	}
+	s.mu.Lock()
+	if status := s.resourceState(request.Generation); status != OK {
+		s.mu.Unlock()
+		return nil, status
+	}
+	published, protection := s.resources, s.policy
+	s.mu.Unlock()
+	if published.describeRoute == nil {
+		return nil, Unsupported
+	}
+	info := published.describeRoute(strings.ToLower(host), request.Protocol, int(request.Port), protection)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.resourceState(request.Generation) != OK || s.resources != published || s.policy != protection {
+		return nil, StaleRequest
+	}
+	data, err := json.Marshal(struct {
+		SchemaVersion int    `json:"schema_version"`
+		Generation    uint64 `json:"generation,string"`
+		dial.RouteInfo
+	}{ABIVersion, request.Generation, info})
+	if err != nil || len(data) > MaxOutput {
+		return nil, Internal
+	}
+	return data, OK
 }
 
 // CopyResources reports the required size without touching a short destination.
@@ -150,17 +223,8 @@ func (e *Engine) CopyResources(handle, generation uint64, dst []byte) (int, Stat
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.destroyed {
-		return 0, InvalidHandle
-	}
-	if !s.running || s.stopping || s.generation != generation {
-		return 0, StaleRequest
-	}
-	if !s.resourceOperation {
-		return 0, Unsupported
-	}
-	if s.resourcesStatus != OK {
-		return 0, s.resourcesStatus
+	if status := s.resourceState(generation); status != OK {
+		return 0, status
 	}
 	published := s.resources
 	if published.loadProxyExport != nil {

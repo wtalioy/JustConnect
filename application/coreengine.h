@@ -33,6 +33,9 @@ public:
     virtual void readSnapshot(Snapshot kind, const QString &generation) {
         emit snapshotReady(kind, generation, {}, RequestStatus::Unavailable);
     }
+    virtual void describeRoute(const QString &generation, quint64 request, const QString &, const QString &, quint16) {
+        emit routeDescribed(generation, request, {}, RequestStatus::Unavailable);
+    }
 
     // Borrowed raw IPv4 TUN fd; queued implementations retain their own reference.
     virtual void attachTUN(const QString &generation, qint32, quint32, bool = false) {
@@ -62,6 +65,7 @@ signals:
     void policyUpdated(const QString &generation, const QString &revision, CoreEngine::RequestStatus status);
     void coexistenceUpdated(const QString &generation, CoreEngine::RequestStatus status);
     void snapshotReady(CoreEngine::Snapshot kind, const QString &generation, const QJsonObject &snapshot, CoreEngine::RequestStatus status);
+    void routeDescribed(const QString &generation, quint64 request, const QJsonObject &route, CoreEngine::RequestStatus status);
     void dnsRoutesRequired(const QJsonObject &request);
     void originalDNSPrepared(const QString &generation, const QJsonObject &listeners, CoreEngine::RequestStatus status);
     void dnsRoutesAcknowledged(const QString &generation, const QString &request, CoreEngine::RequestStatus status);

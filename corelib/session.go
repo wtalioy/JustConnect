@@ -62,6 +62,7 @@ type Resources struct {
 	PrivateIPRanges               [][2]netip.Addr
 	Domains                       client.DomainResources
 	LoadProxyExport               func(context.Context) (client.DomainResources, map[string]string)
+	DescribeRoute                 func(string, string, int, *policy.ProtectionPolicy) dial.RouteInfo
 	DNSRecords                    map[string][]net.IP
 	CampusDNS                     string
 	CampusDNSEnabled              bool
@@ -310,7 +311,7 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 		scoped, _ := dialer.CaptureIPResources()
 		targetStatus := make(map[string]string, len(options.ProxyExportTargets))
 		scoped = appendProxyExportTargets(scoped, dialer, options.ProxyExportTargets, targetStatus)
-		observer.Resources(Resources{IPs: scoped, Domains: domains,
+		observer.Resources(Resources{IPs: scoped, Domains: domains, DescribeRoute: dialer.DescribeRoute,
 			LoadProxyExport: func(ctx context.Context) (client.DomainResources, map[string]string) {
 				status := maps.Clone(targetStatus)
 				permissions := proxyExportDomainDNS(ctx, resolver, ips, dialer.OriginalAuthentication.Address, status)
@@ -328,7 +329,7 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 			interfaceName = selected.InterfaceName()
 		}
 		scopedIPs, privateRanges := dialer.CaptureIPResources()
-		observer.Resources(Resources{IPs: scopedIPs, PrivateIPRanges: privateRanges, Domains: domains, DNSRecords: dnsResource,
+		observer.Resources(Resources{IPs: scopedIPs, PrivateIPRanges: privateRanges, Domains: domains, DNSRecords: dnsResource, DescribeRoute: dialer.DescribeRoute,
 			CampusDNS: remoteDNS, CampusDNSEnabled: !options.DisableRemoteDNS && remoteDNS != "", DomainDNSNames: domainDNSNames, UnderlayInterface: interfaceName,
 			OriginalAuthenticationAddress: dialer.OriginalAuthentication.Address,
 			Listeners:                     listeners.Addresses()})

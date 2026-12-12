@@ -66,6 +66,11 @@ JC_API int32_t jc_session_prepare_original_dns(uint64_t handle, const uint8_t *s
  * A local-proxy snapshot may perform a bounded DNS lookup while the session is active.
  */
 JC_API int32_t jc_session_resources(uint64_t handle, uint64_t generation, uint8_t *output, uint32_t capacity, uint32_t *length);
+/* Read-only match for {schema_version,generation,host,protocol,port} in the active session.
+ * Returns {schema_version,generation,grant,dns,protection,record?} with category codes only.
+ * No name lookup, network test, routing change or prediction of service availability.
+ */
+JC_API int32_t jc_session_describe_route(uint64_t handle, const uint8_t *input, uint32_t size, uint8_t *output, uint32_t capacity, uint32_t *length);
 /* Borrow a validated, nonblocking macOS utun fd for the ready generation.
  * Success owns a CLOEXEC duplicate until stop; the original fd and its flags remain
  * caller-owned. Address/routes/DNS and fd namespace ownership belong to the helper.

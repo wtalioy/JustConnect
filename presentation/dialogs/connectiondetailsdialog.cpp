@@ -13,9 +13,27 @@
 #include <QFontDatabase>
 #include <QHeaderView>
 #include <QMenu>
+#include <QStyledItemDelegate>
 #include <QTabBar>
 
 using PresentationHelpers::PromptDialog;
+
+namespace {
+class ReportValueDelegate final : public QStyledItemDelegate {
+public:
+    explicit ReportValueDelegate(QTreeWidget *tree) : QStyledItemDelegate(tree), tree(tree) {}
+    QSize sizeHint(const QStyleOptionViewItem &option,const QModelIndex &index) const override {
+        // QTreeView wraps during painting but omits the available width when sizing a row.
+        auto cell=option;
+        cell.rect.setWidth(tree->columnWidth(index.column()));
+        cell.features |= QStyleOptionViewItem::WrapText;
+        cell.rect.setHeight(tree->viewport()->height());
+        return QStyledItemDelegate::sizeHint(cell,index);
+    }
+private:
+    QTreeWidget *tree;
+};
+}
 
 ConnectionDetailsDialog::ConnectionDetailsDialog(ConnectionDiagnostics *diagnostics, NetworkPolicySession *policy,
     ApplicationLogger *logger, ApplicationLogFile *logFile, QWidget *parent)
@@ -25,11 +43,18 @@ ConnectionDetailsDialog::ConnectionDetailsDialog(ConnectionDiagnostics *diagnost
     setObjectName("detailsDialog");
     resize(640,568);
     ui->logPlainTextEdit->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    ui->diagnosticReport->header()->setSectionResizeMode(0,QHeaderView::ResizeToContents);
-    ui->diagnosticReport->header()->setSectionResizeMode(1,QHeaderView::Stretch);
-    ui->diagnosticReport->setSelectionMode(QAbstractItemView::NoSelection);
-    ui->diagnosticReport->setFocusPolicy(Qt::TabFocus);
-    const auto refreshVisible=[this] { if (ui->overviewTab->isVisible()) updateDiagnostics(); };
+    for (auto *report : {ui->diagnosticReport,ui->routeReport}) {
+        report->header()->setSectionResizeMode(0,QHeaderView::ResizeToContents);
+        report->header()->setSectionResizeMode(1,QHeaderView::Stretch);
+        report->setSelectionMode(QAbstractItemView::NoSelection);
+        report->setFocusPolicy(Qt::TabFocus);
+        report->setItemDelegateForColumn(1,new ReportValueDelegate(report));
+    }
+    const auto refreshVisible=[this] {
+        if (!this->diagnostics->routeAvailable()) ui->routeHost->setText({});
+        if (ui->overviewTab->isVisible()) updateDiagnostics();
+        if (ui->routeTab->isVisible()) updateRoute();
+    };
     connect(diagnostics,&ConnectionDiagnostics::changed,this,refreshVisible);
     connect(ui->detailsTabs,&QTabWidget::currentChanged,this,[this,refreshVisible] {
         refreshVisible();
@@ -65,6 +90,22 @@ ConnectionDetailsDialog::ConnectionDetailsDialog(ConnectionDiagnostics *diagnost
     connect(ui->copyDiagnosticsButton,&QPushButton::clicked,this,[this,copyReport] {
         if (!ui->copyDiagnosticsButton->menu()) copyReport();
     });
+
+    PresentationHelpers::setButtonIcon(ui->routeButton,":/resource/network.svg");
+    const auto edited=[this] {
+        this->diagnostics->clearRoute();
+        updateRoute();
+    };
+    connect(ui->routeHost,&QLineEdit::textChanged,this,edited);
+    connect(ui->routeProtocol,&QComboBox::currentIndexChanged,this,edited);
+    connect(ui->routePort,&QSpinBox::valueChanged,this,edited);
+    connect(ui->routeHost,&QLineEdit::returnPressed,ui->routeButton,&QPushButton::click);
+    connect(ui->routeButton,&QPushButton::clicked,this,[this] {
+        ui->routeHost->setText(ui->routeHost->text().trimmed());
+        ui->routeHost->setCursorPosition(0);
+        this->diagnostics->describeRoute(ui->routeHost->text(),ui->routeProtocol->currentText().toLower(),ui->routePort->value());
+    });
+    connect(this,&QDialog::finished,this,[this] { ui->routeHost->setText({}); });
 
     logFlushTimer.setSingleShot(true);
     connect(&logFlushTimer,&QTimer::timeout,this,[this] {
@@ -108,6 +149,23 @@ void ConnectionDetailsDialog::changeEvent(QEvent *event)
     if (event->type()!=QEvent::LanguageChange) return;
     ui->retranslateUi(this);
     if (ui->overviewTab->isVisible()) updateDiagnostics();
+    if (ui->routeTab->isVisible()) updateRoute();
+}
+
+void ConnectionDetailsDialog::updateRoute()
+{
+    const auto available=diagnostics->routeAvailable();
+    ui->routeHost->setEnabled(available);
+    ui->routePort->setEnabled(available);
+    ui->routeProtocol->setEnabled(available);
+    ui->routeButton->setEnabled(available && !diagnostics->routePending() && !ui->routeHost->text().trimmed().isEmpty());
+    const auto message=diagnostics->routeMessage();
+    ui->routeMessage->setText(message);
+    ui->routeMessage->setVisible(!message.isEmpty());
+    ui->routeReport->setVisible(message.isEmpty());
+    QList<QStringList> rows;
+    for (const auto &field:diagnostics->routeFields()) rows.append({field.label,field.value});
+    PresentationHelpers::setTreeRows(ui->routeReport,rows);
 }
 
 void ConnectionDetailsDialog::setConnectionSummary(const QString &summary)

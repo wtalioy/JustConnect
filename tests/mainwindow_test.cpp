@@ -8,6 +8,9 @@
 #include "presentation/dialogs/graphcaptchawindow/graphcaptchawindow.h"
 #include "presentation/dialogs/ssologinwebview/ssologinwebview.h"
 #include "presentation/dialogs/networkpolicywindow.h"
+#include "presentation/dialogs/connectiondetailsdialog.h"
+#include "application/networkpolicysession.h"
+#include "application/systemproxysession.h"
 #include "application/applicationlogger.h"
 #include "application/defaultsettings.h"
 #include "application/clashextension.h"
@@ -33,6 +36,7 @@
 #include <QElapsedTimer>
 #include <QKeySequence>
 #include <QComboBox>
+#include <QSpinBox>
 #include <QClipboard>
 #include <QDialogButtonBox>
 #include <QPushButton>
@@ -192,6 +196,92 @@ static void recoveryStatus(ApplicationLogger &logger,ApplicationLogFile &log) {
         && title->text()=="Disconnected","confirmed recovery distinguishes released capture from its retained earlier error");
     check(accessible->text(QAccessible::Name)==title->text(),"the accessible state follows confirmed recovery");
 }
+static void accessPath(MainWindow &window,ApplicationLogger &logger,ApplicationLogFile &log) {
+    struct Engine : CoreEngine {
+        quint64 query=0;
+        bool start(const ConnectionOptions &,Operation) override { emit sessionStarted("71");return true; }
+        void stop() override { emit finished(ConnectionError::NONE); }
+        void respond(const QJsonObject &) override {}
+        void describeRoute(const QString &id,quint64 request,const QString &host,const QString &protocol,quint16 port) override {
+            check(id=="71" && host=="portal.example.edu" && protocol=="tcp" && (port==443 || port==8443),
+                "look up only the requested target in the active session");
+            query=request;
+        }
+    };
+    auto *core=new Engine;
+    ConnectionSession session(core);
+    NetworkPolicySession policy(core,[]{return DnsSnapshot{};},nullptr,[]{return false;});
+    ConnectionDiagnostics diagnostics(core,&session,&policy,window.findChild<SystemProxySession *>());
+    ConnectionDetailsDialog details(&diagnostics,&policy,&logger,&log,&window);
+    details.openDetails();
+    auto *tabs=details.findChild<QTabWidget *>("detailsTabs");
+    tabs->setCurrentWidget(details.findChild<QWidget *>("routeTab"));
+    auto *host=details.findChild<QLineEdit *>("routeHost");
+    auto *protocol=details.findChild<QComboBox *>("routeProtocol");
+    auto *port=details.findChild<QSpinBox *>("routePort");
+    auto *button=details.findChild<QPushButton *>("routeButton");
+    auto *results=details.findChild<QTreeWidget *>("routeReport");
+    QCoreApplication::processEvents();
+    check(!button->isEnabled() && !results->isVisible() && details.findChild<QLabel *>("routeMessage")->text().contains("Connect"),
+        "offline rule check explains when it is available");
+    ConnectionOptions options;
+    options.routingMode=RoutingMode::LocalProxy;
+    check(session.start(options,{}),"start the isolated rule viewer");
+    emit core->connectionEstablished();
+    host->setText(" portal.example.edu ");
+    const auto summary=diagnostics.report();
+    check(!core->query && button->isEnabled() && !button->icon().isNull() && !button->text().isEmpty()
+        && button->height()==host->height() && host->height()==protocol->height() && host->height()==port->height(),
+        "the four adjacent controls align and entering a target never queries it");
+    QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+    QApplication::sendEvent(host,&enter);
+    const auto previous=core->query;
+    check(previous && !button->isEnabled(),"Enter checks once and blocks duplicate submissions");
+    port->setValue(8443);
+    button->click();
+    const QJsonObject match{{"grant","domain"},{"dns","gateway_rule"},{"record","cache"},{"protection","none"}};
+    emit core->routeDescribed("71",previous,match,CoreEngine::RequestStatus::Success);
+    emit core->routeDescribed("70",core->query,match,CoreEngine::RequestStatus::Success);
+    check(!button->isEnabled() && results->topLevelItemCount()==0,"late results cannot cross edits or connections");
+    emit core->routeDescribed("71",core->query,match,CoreEngine::RequestStatus::Success);
+    const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
+    QTranslator translator;
+    check(translator.load(":/i18n/justconnect_zh_CN.qm"),"route translations");
+    for (bool chinese:{false,true}) {
+        if (chinese) qApp->installTranslator(&translator);
+        QCoreApplication::processEvents();
+        check(results->isVisible() && results->topLevelItemCount()==5 && results->topLevelItem(0)->text(0)==
+            (chinese?QString::fromUtf8("预计路径"):QString("Expected path")) &&
+            results->topLevelItem(4)->text(1).contains("Firefox") && host->text().trimmed()=="portal.example.edu" &&
+            port->value()==8443 && button->isEnabled() && !diagnostics.report().contains("portal.example.edu"),
+            "switching language preserves the target and result without adding them to diagnostics");
+        if (!report.isEmpty()) check(details.grab().save(QDir(report).filePath(chinese?"access-path-zh.png":"access-path.png")),
+            "capture translated rule viewer");
+        const auto *help=results->topLevelItem(4);
+        check(results->fontMetrics().horizontalAdvance(help->text(1))<results->columnWidth(1)
+            || results->visualItemRect(help).height()>results->visualItemRect(results->topLevelItem(0)).height(),
+            "long application guidance wraps instead of losing the last line");
+        check(host->text()=="portal.example.edu" && host->cursorPosition()==0,
+            "the submitted hostname is trimmed and visible from the start");
+    }
+    qApp->removeTranslator(&translator);
+    QCoreApplication::processEvents();
+    check(diagnostics.report()==summary,"viewing a destination does not change the shared report");
+    protocol->setCurrentIndex(1);
+    check(!results->isVisible() && results->topLevelItemCount()==0,"changing transport discards the result");
+    details.reject();
+    check(host->text().isEmpty() && !host->isUndoAvailable(),"closing details clears the target and edit history");
+    details.openDetails();
+    tabs->setCurrentWidget(details.findChild<QWidget *>("routeTab"));
+    host->setText("portal.example.edu");
+    protocol->setCurrentIndex(0);
+    button->click();
+    session.stop();
+    emit core->routeDescribed("71",core->query,match,CoreEngine::RequestStatus::Success);
+    check(!button->isEnabled() && results->topLevelItemCount()==0 && host->text().isEmpty(),
+        "disconnect clears the target and invalidates an outstanding read");
+}
+
 static void localProxyDetails(MainWindow &window,bool enableHttp) {
     auto *session=window.findChild<ConnectionSession *>();
     auto *core=session->findChild<CoreEngine *>();
@@ -442,7 +532,7 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
             auto *details=window.findChild<QDialog *>("detailsDialog");
             details->findChild<QPushButton *>("copyDiagnosticsButton")->click();
             const auto summary=QApplication::clipboard()->text();
-            details->findChild<QTabWidget *>("detailsTabs")->setCurrentIndex(1);
+            details->findChild<QTabWidget *>("detailsTabs")->setCurrentWidget(details->findChild<QWidget *>("logsTab"));
             details->findChild<QPushButton *>("copyLogPushButton")->click();
             const auto log=QApplication::clipboard()->text();
             for (const auto &text : {summary,log})
@@ -1036,7 +1126,7 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     check(!reportView->hasFocus() && !details->findChild<QLabel *>("versionLabel"),
         "overview opens without a focused diagnostics cell or version footer");
     auto *detailTabs=details->findChild<QTabWidget *>("detailsTabs");
-    check(detailTabs && detailTabs->count()==2 && !details->findChild<QPushButton *>("proxyButton"),"details separates overview and logs and has no manual proxy action");
+    check(detailTabs && detailTabs->count()==3 && !details->findChild<QPushButton *>("proxyButton"),"details separates overview, access path and logs and has no manual proxy action");
     window.findChild<QPushButton *>("copyDiagnosticsButton")->click();
     check(QApplication::clipboard()->text().contains("DNS sources: Unknown") && !window.findChild<QPushButton *>("refreshDiagnosticsButton")->isEnabled(),
         "offline diagnostics copy real unknown states and do not offer network refresh");
@@ -1046,7 +1136,7 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     rules->close();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     const auto detailsReport=qEnvironmentVariable("JC_UI_REPORT_DIR");
     if (!detailsReport.isEmpty()) check(details->grab().save(QDir(detailsReport).filePath("diagnostics.png")),"save the native diagnostic layout");
-    detailTabs->setCurrentIndex(1);check(log->isVisible(),"the bounded log is available in one tab change");
+    detailTabs->setCurrentWidget(details->findChild<QWidget *>("logsTab"));check(log->isVisible(),"the bounded log is available in one tab change");
     QCoreApplication::processEvents();
     const auto *summaryCopy=window.findChild<QPushButton *>("copyDiagnosticsButton");
     for (const auto *name:{"openLogPushButton","copyLogPushButton","clearLogPushButton"}) {
@@ -1074,7 +1164,7 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     check(steps.size()==1 && steps.first()->toolTip(1).contains("authentication_started")
         && steps.first()->data(1,Qt::AccessibleDescriptionRole)=="authentication_started",
         "opening the overview immediately renders the latest diagnostics");
-    detailTabs->setCurrentIndex(1);
+    detailTabs->setCurrentWidget(details->findChild<QWidget *>("logsTab"));
     check(!log->toPlainText().contains("QFont::setPointSize: Point size <= 0"),
         "drawing the home and menus does not pass an invalid point size to Qt");
     auto *copyLog = window.findChild<QPushButton *>("copyLogPushButton");
@@ -1111,7 +1201,7 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
         window.findChild<QPushButton *>("detailsButton")->click();QCoreApplication::processEvents();
         check(details->isVisible() && detailTabs->currentIndex()==0
             && session->state()==state,"reopening details resets its tab and preserves its log and session");
-        detailTabs->setCurrentIndex(1);
+        detailTabs->setCurrentWidget(details->findChild<QWidget *>("logsTab"));
         check(log->blockCount()==1000 && log->toPlainText().startsWith("5\n")
             && log->toPlainText().endsWith("While closed\nSecond hidden line"),
             "opening the log displays the newest lines in order within the document limit");
@@ -1381,6 +1471,7 @@ int main(int argc,char **argv) {
         check(options.tls.verify && options.tls.allowUnverifiedNodes && options.behavior.rememberAuthentication != native,
             "Fudan starts with tunnel verification skipped and preserves any saved authentication opt-out");
         check(window.focusWidget()==window.centralWidget(),"startup leaves focus on the home surface");
+        if (native || app.arguments().size()==1) accessPath(window,logger,log);
         if (app.arguments().size()==1) { localProxyDetails(window,true);localProxyDetails(window,false); }
         if (app.arguments().contains("--auth-language")) authenticationLanguageChangesPreserveData(window);
         if (app.arguments().contains("--profile-language")) profileSetupLanguageChangesPreserveData(window);
