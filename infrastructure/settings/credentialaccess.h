@@ -43,6 +43,7 @@ public:
     QFuture<CredentialResult> clearAuthenticationCache(const CredentialSource &source);
 signals:
     void configurationSaved(const QString &path);
+    void temporarySignInStored();
 private:
     std::unique_ptr<CredentialStore> store;
     QThreadPool pool;

@@ -285,9 +285,15 @@ static void authenticationCacheLifecycle() {
     check(engine->connectionOptions.authenticationCache.data==cached.data && engine->connectionOptions.credentials.password.isEmpty()
         && engine->connectionOptions.credentials.totpSecret=="private-totp" && !parent.findChild<QLineEdit *>("usernameLineEdit"),
         "valid authentication is attempted before asking for a missing password");
+    int temporaryNotices=0;
+    QObject::connect(&access,&CredentialAccess::temporarySignInStored,[&]{++temporaryNotices;});
+    store->sessionOnly=true;
     emit engine->authenticationCacheUpdated({cached.account,"refreshed-cookie"});ready();
     AuthenticationCache loaded;
-    check(vault.loadAuthenticationCache(source.scope,source.connectionOptions,loaded).succeeded() && loaded.data=="refreshed-cookie","server refresh reaches the scoped native record");
+    const auto refresh=vault.loadAuthenticationCache(source.scope,source.connectionOptions,loaded);
+    check(refresh.succeeded() && loaded.data=="refreshed-cookie" && refresh.sessionOnly && temporaryNotices==1,
+        "server refresh reaches the scoped record and reports a temporary save");
+    store->sessionOnly=false;
     store->failure=CredentialStatus::Locked;
     emit engine->authenticationCacheUpdated({cached.account,"unsaved-refresh"});
     emit engine->authenticationCacheUpdated({cached.account,"another-unsaved-refresh"});ready();

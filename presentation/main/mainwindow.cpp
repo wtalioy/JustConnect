@@ -190,6 +190,11 @@ MainWindow::MainWindow(
             refreshConnectionMenu();
         }
     });
+    connect(coordinator->credentials(),&CredentialAccess::temporarySignInStored,this,[this] {
+        showNotification(tr("Sign-in kept until you quit"),
+            tr("JustConnect could not use a system keyring. Set up a Secret Service keyring to keep future sign-ins after restarting."),
+            QSystemTrayIcon::Information);
+    },Qt::SingleShotConnection);
     connect(updateChecker, &UpdateChecker::versionInfoChanged, this,
             [this](const VersionInfo &) { updateVersionInfo(); });
     using CheckResult = UpdateChecker::CheckResult;

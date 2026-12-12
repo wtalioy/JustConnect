@@ -2150,6 +2150,14 @@ Complete the legacy credential migration first, or add a new connection.</source
         <source>Accounts, certificate settings and routing stay separate. Review them before connecting.</source>
         <translation>账号、证书设置和分流规则单独配置，请在连接前确认。</translation>
     </message>
+    <message>
+        <source>Sign-in kept until you quit</source>
+        <translation>登录信息仅保留到退出应用</translation>
+    </message>
+    <message>
+        <source>JustConnect could not use a system keyring. Set up a Secret Service keyring to keep future sign-ins after restarting.</source>
+        <translation>JustConnect 暂时无法使用系统密钥环。启用支持 Secret Service 的密钥环后，再次登录即可在重启后继续使用。</translation>
+    </message>
 </context>
 <context>
     <name>NetworkPolicyWindow</name>
@@ -2910,11 +2918,6 @@ Some system settings may have changed. Check them before retrying.</source>
         <translation>记住认证</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/settingwindow/settingwindow.cpp" line="170"/>
-        <source>Use the system credential store to resume after disconnecting or restarting, for as long as the server allows. Turning this off stops saving and resuming. Use Clear current account authentication cache to delete existing data.</source>
-        <translation>通过系统凭据库在断开和重启后恢复认证，有效期由服务器决定。关闭后停止保存与恢复，删除已有材料请使用“清除当前账户认证缓存”。</translation>
-    </message>
-    <message>
         <source>If macOS cannot read the saved sign-in from Keychain, JustConnect will ask you to sign in to campus again.</source>
         <translation>如果 macOS 无法从钥匙串读取已保存的认证信息，JustConnect 会请你重新登录校园网。</translation>
     </message>
@@ -3307,6 +3310,18 @@ Some system settings may have changed. Check them before retrying.</source>
     <message>
         <source>Reopen the saved connection before clearing its credentials.</source>
         <translation>请重新打开已保存的连接，再清除对应凭据。</translation>
+    </message>
+    <message>
+        <source>Resume sign-in while the server allows it. Turning this off stops saving and reusing sign-ins. Choose Clear current account cache to delete the saved sign-in.</source>
+        <translation>在服务器允许的期限内复用登录信息。关闭此项会停止保存和复用。如需删除已保存的登录信息，请选择“清除当前账户认证缓存”。</translation>
+    </message>
+    <message>
+        <source>Without a Secret Service keyring, sign-ins are kept only until you quit.</source>
+        <translation>未启用支持 Secret Service 的密钥环时，登录信息仅保留到退出应用。</translation>
+    </message>
+    <message>
+        <source>These login details are kept only until you quit.</source>
+        <translation>这些登录凭据仅保留到退出应用。</translation>
     </message>
 </context>
 <context>

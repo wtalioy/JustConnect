@@ -433,13 +433,23 @@ int main(int argc,char **argv) {
         && loaded.totpSecret=="saved-totp" && settings.value(DefaultSettings::DomainDnsRules)=="other.example.invalid" && settings.value("JustConnect/DNSTTL")==61,"blank secret fields do not erase secure credentials when an unrelated public field changes");
     QFile::remove(cache);
     window=open();check(window->findChild<QLineEdit *>("passwordLineEdit")->text()=="saved-password","secure credentials populate the real settings window");
+    int temporaryNotices=0;
+    QObject::connect(&access,&CredentialAccess::temporarySignInStored,[&]{++temporaryNotices;});
+    store->sessionOnly=true;
     window->findChild<QLineEdit *>("passwordLineEdit")->clear();window->findChild<QLineEdit *>("totpSecretLineEdit")->setText("replacement-totp");
     window->findChild<QPushButton *>("saveProfileButton")->click();ready();
     check(vault.load(source.scope,secured,loaded).succeeded() && loaded.password=="saved-password" && loaded.totpSecret=="replacement-totp","editing TOTP while leaving password blank preserves the password");
     window=open();
+    auto *lifetime=window->findChild<QLabel *>("credentialStatusLabel");
+    check(temporaryNotices==1 && lifetime->isVisibleTo(window) && lifetime->text().contains("until you quit"),
+        "memory-only save notifies once and the editor shows the lifetime on re-open");
+    auto *clear=window->findChild<QPushButton *>("clearCredentialButton");
+    until([&]{return clear->parentWidget()->rect().contains(clear->geometry());});
+    capture(window,"temporary-credentials");
+    store->sessionOnly=false;
     auto *username=window->findChild<QLineEdit *>("usernameLineEdit");
     username->setText("other-user");
-    auto *clear=window->findChild<QPushButton *>("clearCredentialButton");
+    check(lifetime->isHidden(),"a new draft does not inherit another account's storage notice");
     check(!clear->isEnabled() && !clear->toolTip().isEmpty(),"a different draft account cannot clear the saved account");
     username->setText("fixture-user");
     check(clear->isEnabled(),"returning to the saved account restores explicit cleanup");

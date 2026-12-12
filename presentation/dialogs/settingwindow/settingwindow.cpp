@@ -128,17 +128,17 @@ SettingWindow::SettingWindow(QWidget *parent,CredentialAccess *credentials,const
         queryStatus->setText(tr(queryStatusText));queryStatus->setVisible(!querying);
     });
     credentialStatus=new QLabel(ui->credentialsGroup);credentialStatus->setObjectName("credentialStatusLabel");credentialStatus->setWordWrap(true);
-    ui->credentialsForm->addRow(credentialStatus);
+    ui->credentialsLayout->addWidget(credentialStatus);
     linkedAccount=new QLabel(ui->credentialsGroup);
     linkedAccount->setObjectName("linkedAccountLabel");
     linkedAccount->setTextFormat(Qt::PlainText);
     linkedAccount->setWordWrap(true);
-    ui->credentialsForm->addRow(linkedAccount);
+    ui->credentialsLayout->addWidget(linkedAccount);
     rememberAuthentication=new AlignedCheckBox(ui->credentialsGroup);
     rememberAuthentication->setObjectName("rememberAuthenticationCheckBox");
-    ui->credentialsForm->addRow(rememberAuthentication);
+    ui->credentialsLayout->addWidget(rememberAuthentication);
     clearCredentialButton=new QPushButton(ui->credentialsGroup);clearCredentialButton->setObjectName("clearCredentialButton");clearCredentialButton->setAutoDefault(false);
-    ui->credentialsForm->addRow(clearCredentialButton);
+    ui->credentialsLayout->addWidget(clearCredentialButton);
     connect(clearCredentialButton,&QPushButton::clicked,this,&SettingWindow::clearCredentials);
     connect(this,&QDialog::finished,this,[this]{closed=true;++loadGeneration;});
     loadSettings(settings);
@@ -260,9 +260,11 @@ void SettingWindow::retranslate() {
     updateMethodLabels();
     if (queryStatusText) queryStatus->setText(tr(queryStatusText));
     rememberAuthentication->setText(tr("Remember authentication"));
-    auto rememberHelp=tr("Use the system credential store to resume after disconnecting or restarting, for as long as the server allows. Turning this off stops saving and resuming. Use Clear current account authentication cache to delete existing data.");
+    auto rememberHelp=tr("Resume sign-in while the server allows it. Turning this off stops saving and reusing sign-ins. Choose Clear current account cache to delete the saved sign-in.");
 #ifdef Q_OS_MACOS
     rememberHelp+=QStringLiteral("\n\n")+tr("If macOS cannot read the saved sign-in from Keychain, JustConnect will ask you to sign in to campus again.");
+#elif defined(Q_OS_LINUX)
+    rememberHelp+=QStringLiteral("\n\n")+tr("Without a Secret Service keyring, sign-ins are kept only until you quit.");
 #endif
     rememberAuthentication->setToolTip(rememberHelp);
     ui->passwordLineEdit->setPlaceholderText(tr("Leave blank to keep saved"));
@@ -531,10 +533,12 @@ void SettingWindow::readCredentials() {
             credentialStatusText=QT_TR_NOOP("The saved profile changed. Reopen the editor.");
             credentialStatus->setText(tr(credentialStatusText));updateAuthFields();
         } else {
-            credentialStatusText=nullptr;credentialLoadStatus=loaded.result.status;updateAuthFields();
-            credentialStatus->setText(PresentationHelpers::credentialOperationMessage(credentialLoadStatus));
-            if (loaded.result.succeeded() && source.connectionOptions.endpoint.authType=="psw"
-                && currentOptions().authenticationIdentity()==source.connectionOptions.authenticationIdentity()) {
+            const bool sameAccount=currentOptions().authenticationIdentity()==source.connectionOptions.authenticationIdentity();
+            credentialStatusText=sameAccount && loaded.result.sessionOnly ? QT_TR_NOOP("These login details are kept only until you quit.") : nullptr;
+            credentialLoadStatus=sameAccount ? loaded.result.status : CredentialStatus::NotFound;
+            credentialStatus->setText(credentialStatusText ? tr(credentialStatusText) : PresentationHelpers::credentialOperationMessage(credentialLoadStatus));
+            updateAuthFields();
+            if (sameAccount && loaded.result.succeeded() && source.connectionOptions.endpoint.authType=="psw") {
                 const bool passwordUntouched=ui->passwordLineEdit->text()==loadedCredentials.password;
                 const bool totpUntouched=ui->totpSecretLineEdit->text()==loadedCredentials.totpSecret;
                 loadedCredentials=loaded.credentials;
