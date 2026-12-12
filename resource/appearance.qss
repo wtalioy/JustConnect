@@ -10,6 +10,10 @@ QPushButton, QToolButton, QComboBox, QLabel#authQueryProgress {
 QPushButton:hover, QToolButton:hover, QComboBox:hover { background: #e4e7ec; border-color: #cbd2dc; }
 QPushButton:pressed, QToolButton:pressed { background: #dce0e6; }
 QPushButton:focus { outline: none; border-color: #4659bb; }
+QPushButton::menu-indicator {
+    image: url(:/resource/chevron.svg); width: 16px; height: 16px;
+    subcontrol-origin: padding; subcontrol-position: center right; right: 8px;
+}
 QToolButton:focus, QComboBox:focus, QLineEdit:focus, QSpinBox:focus, QPlainTextEdit:focus, QTreeWidget:focus { border: 1px solid #9aa3af; }
 QToolButton#applicationMenuButton { min-width: 38px; max-width: 38px; padding: 0; }
 QPushButton:disabled, QToolButton:disabled, QComboBox:disabled { color: #8a92a1; background: #f0f1f5; border-color: #e4e7ed; }
