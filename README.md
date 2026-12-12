@@ -65,7 +65,7 @@ Choose **Check for updates → Install update** to download, verify, and install
 
 ### Connect
 
-Use the built-in Fudan University profile or add one for your aTrust gateway. Both modes are available under **Edit connection → Routing mode**.
+Use the built-in Fudan University profile or add one for your aTrust gateway. For a custom gateway, enter its address and port, then click **Load** next to **Sign-in method** to see the options your server offers. Choose a routing mode under **Edit connection → Routing and security**.
 
 #### Automatic routing
 

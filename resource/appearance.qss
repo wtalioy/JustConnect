@@ -3,7 +3,7 @@ QMainWindow, QDialog { background: #fafbfc; color: #182132; }
 QDialogButtonBox { dialogbuttonbox-buttons-have-icons: 0; }
 QWidget#centralWidget { background: transparent; }
 QLabel { color: #182132; background: transparent; }
-QPushButton, QToolButton, QComboBox, QFrame#authQueryPage {
+QPushButton, QToolButton, QComboBox, QLabel#authQueryProgress {
     min-height: 38px; border: 1px solid #e0e4eb; border-radius: 10px;
     padding: 0 14px; background: rgba(255,255,255,220); color: #182132;
 }
@@ -44,8 +44,8 @@ QComboBox::down-arrow { image: url(:/resource/chevron.svg); width: 16px; height:
 QToolButton#profileMenuButton::menu-indicator { image: none; }
 QComboBox { min-height: 34px; max-height: 34px; padding-left: 12px; padding-right: 32px; combobox-popup: 0; }
 QComboBox::drop-down { border: none; width: 30px; subcontrol-origin: padding; subcontrol-position: right center; }
-QFrame#authQueryPage { min-height: 34px; max-height: 34px; padding: 0; }
-QPushButton#cancelAuthQueryButton { min-width: 28px; max-width: 28px; min-height: 32px; max-height: 32px; padding: 0; }
+QLabel#authQueryProgress { min-height: 34px; max-height: 34px; padding: 0 12px; }
+QStackedWidget#authMethodRow QPushButton { min-width: 64px; min-height: 34px; max-height: 34px; padding: 0 10px; }
 QComboBox:on { background: #e3e6eb; border-color: #9aa3af; }
 QComboBox > QFrame { border: none; }
 QComboBox QAbstractItemView {

@@ -334,7 +334,7 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
     auto *defaultEditor=window.findChild<SettingWindow *>();
     check(defaultEditor && defaultEditor->isVisible(),"open the existing unnamed connection in the editor");
     auto *defaultMethod=defaultEditor->findChild<QComboBox *>("authTypeComboBox");
-    check(defaultMethod->currentText()=="Fudan UIS" && defaultMethod->count()==2
+    check(defaultMethod->currentText()=="Fudan UIS" && defaultMethod->count()==1
         && !defaultEditor->findChild<QLineEdit *>("serverAddressLineEdit")->isReadOnly(),
         "an existing Fudan endpoint and sign-in realm use the preset caption with a compact picker");
     defaultEditor->reject();QApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
@@ -731,7 +731,7 @@ static void profileSetupLanguageChangesPreserveData(MainWindow &window) {
         && !editor->findChild<QComboBox *>("languageComboBox")
         && editor->findChild<QPushButton *>("saveProfileButton")->text()==QString::fromUtf8("保存")
         && editor->findChild<QPushButton *>("dismissSettingsButton")->text()==QString::fromUtf8("取消")
-        && method->itemText(method->count()-1)==QString::fromUtf8("从服务器获取…")
+        && editor->findChild<QPushButton *>("loadAuthQueryButton")->text()==QString::fromUtf8("获取")
         && method->currentData()==methodValue && editor->findChild<QPlainTextEdit *>("domainDnsRulesEdit")->toPlainText()=="service.example.invalid" && secret->text()=="editor-password"
         && user->text()=="editor-user" && show->isChecked() && secret->echoMode()==QLineEdit::Normal,
         "profile editor translation preserves its tab, method identity, probe target and secret draft");
@@ -942,7 +942,8 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     auto *method = initial->findChild<QComboBox *>("authTypeComboBox");
     check(address->text() == "vpn.fudan.edu.cn" && address->isReadOnly()
         && method->currentData() == "httpsOauth2" && method->currentText()=="Fudan UIS"
-        && method->count()==2 && method->itemText(1)=="Load from server…"
+        && method->count()==1 && initial->findChild<QPushButton *>("loadAuthQueryButton")->text()=="Load"
+        && !initial->findChild<QLineEdit *>("totpSecretLineEdit")->isVisibleTo(initial)
         && !initial->findChild<QPushButton *>("cancelAuthQueryButton")->isVisibleTo(initial)
         && !initial->findChild<QComboBox *>("profileKindComboBox"),
         "Fudan has a fixed server and Web sign-in, with no second connection selector");

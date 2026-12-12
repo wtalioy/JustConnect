@@ -18,7 +18,8 @@
 #include "infrastructure/networkhelper/linux/networkhelperavailability.h"
 #endif
 
-ServerSettingsWidget::ServerSettingsWidget(QWidget *parent) : QWidget(parent) {
+ServerSettingsWidget::ServerSettingsWidget(QFormLayout *endpointForm, QWidget *parent)
+    : QWidget(parent), endpointForm(endpointForm) {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0,0,0,0);
     layout->setSpacing(12);
@@ -45,10 +46,10 @@ ServerSettingsWidget::ServerSettingsWidget(QWidget *parent) : QWidget(parent) {
     form->setHorizontalSpacing(12);
     form->setVerticalSpacing(8);
     form->setLabelAlignment(Qt::AlignLeft|Qt::AlignVCenter);
-    address = new QLineEdit(this);
+    address = new QLineEdit(endpointForm->parentWidget());
     address->setObjectName("serverAddressLineEdit");
     address->setPlaceholderText("vpn.example.edu.cn");
-    port = new QSpinBox(this);
+    port = new QSpinBox(endpointForm->parentWidget());
     port->setObjectName("serverPortSpinBox");
     port->setRange(1,65535); port->setValue(443);
     routingMode=new QComboBox(this);
@@ -69,11 +70,12 @@ ServerSettingsWidget::ServerSettingsWidget(QWidget *parent) : QWidget(parent) {
     routingHelp->setWordWrap(true);
     connect(routingMode,&QComboBox::currentIndexChanged,this,&ServerSettingsWidget::updateRoutingFields);
     for(auto *field:QList<QWidget *>{address,port,routingMode,socksPort,httpPort}) {
-        auto *label=new QLabel(this);label->setBuddy(field);
+        auto *label=new QLabel(field->parentWidget());label->setBuddy(field);
         label->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Expanding);
         field->ensurePolished();
         label->setMinimumHeight(qBound(field->minimumHeight(), field->sizeHint().height(), field->maximumHeight()));
-        form->addRow(label,field);
+        if (field==address || field==port) endpointForm->insertRow(field==address ? 0 : 1,label,field);
+        else form->addRow(label,field);
         if (field==routingMode) form->addRow(routingHelp);
     }
     layout->addLayout(form);
@@ -147,8 +149,8 @@ void ServerSettingsWidget::changeEvent(QEvent *event) {
     if(event->type()==QEvent::LanguageChange) retranslate();
 }
 void ServerSettingsWidget::retranslate() {
-    qobject_cast<QLabel *>(form->labelForField(address))->setText(tr("Address"));
-    qobject_cast<QLabel *>(form->labelForField(port))->setText(tr("Port"));
+    qobject_cast<QLabel *>(endpointForm->labelForField(address))->setText(tr("Address"));
+    qobject_cast<QLabel *>(endpointForm->labelForField(port))->setText(tr("Port"));
     qobject_cast<QLabel *>(form->labelForField(routingMode))->setText(tr("Routing mode"));
     routingMode->setItemText(0,tr("Automatic routing"));
     routingMode->setItemText(1,tr("Local proxy only"));
@@ -203,6 +205,12 @@ void ServerSettingsWidget::load(const QSettings &settings) {
 QString ServerSettingsWidget::serverAddress() const { return address->text().trimmed(); }
 int ServerSettingsWidget::serverPort() const { return port->value(); }
 bool ServerSettingsWidget::isBuiltIn() const { return builtIn; }
+
+void ServerSettingsWidget::setQueryActive(bool active) {
+    address->setEnabled(!active);
+    port->setEnabled(!active);
+    setEnabled(!active);
+}
 
 int ServerSettingsWidget::focusError(Field field, int line)
 {

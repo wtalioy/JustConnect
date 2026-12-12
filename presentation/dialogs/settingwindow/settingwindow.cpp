@@ -62,9 +62,11 @@ SettingWindow::SettingWindow(QWidget *parent,CredentialAccess *credentials,const
     profileHint->setContentsMargins(0,0,ui->footerLayout->contentsMargins().right(),0);
     ui->dialogLayout->insertWidget(0,profileHint);
     setWindowModality(Qt::WindowModal); setAttribute(Qt::WA_DeleteOnClose);
-    serverEditor = new ServerSettingsWidget(ui->serverSettingsContainer);
+    serverEditor = new ServerSettingsWidget(ui->authForm,ui->serverSettingsContainer);
     auto *layout = new QVBoxLayout(ui->serverSettingsContainer);
     layout->setContentsMargins(0,0,0,0); layout->addWidget(serverEditor);
+    setTabOrder({ui->loginTab,ui->authForm->itemAt(0,QFormLayout::FieldRole)->widget(),
+        ui->authForm->itemAt(1,QFormLayout::FieldRole)->widget(),ui->authTypeComboBox,ui->loadAuthQueryButton});
     authQuery=new AuthMethodsQuery(queryEngine ? queryEngine : new EmbeddedCoreEngine,this);
     controllerSelection=new ControllerSelectionCoordinator(this,this);
     queryStatus=new QLabel(this);queryStatus->setObjectName("authQueryStatus");queryStatus->setWordWrap(true);queryStatus->hide();
@@ -85,8 +87,7 @@ SettingWindow::SettingWindow(QWidget *parent,CredentialAccess *credentials,const
         for (const auto &entry:methods) {
             const auto method=entry.toObject();auto type=method["type"].toString();
             if (type.startsWith("auth/")) type.remove(0,5);
-            const auto name=method["name"].toString();
-            ui->authTypeComboBox->addItem(name.isEmpty()?defaultAuthLabel(type):name,type);
+            ui->authTypeComboBox->addItem(QString{},type);
             const int index=ui->authTypeComboBox->count()-1;
             ui->authTypeComboBox->setItemData(index,method,Qt::UserRole+1);
             if (type==selectedAuthType && method["domain"].toString()==selectedAuthDomain
@@ -97,17 +98,17 @@ SettingWindow::SettingWindow(QWidget *parent,CredentialAccess *credentials,const
         if (keptPreviousChoice) {
             selected=0;
             currentMethod["previousChoice"]=true;
-            const auto name=selectedAuthName.isEmpty()?defaultAuthLabel(selectedAuthType):selectedAuthName;
-            ui->authTypeComboBox->insertItem(selected,tr("%1 (previous choice)").arg(name),selectedAuthType);
+            ui->authTypeComboBox->insertItem(selected,QString{},selectedAuthType);
             ui->authTypeComboBox->setItemData(selected,currentMethod,Qt::UserRole+1);
         } else if (selected<0 && methods.size()==1) selected=0;
-        ui->authTypeComboBox->addItem(tr("Load from server…"));
+        updateMethodLabels();
         ui->authTypeComboBox->setCurrentIndex(selected);
         blocker.unblock();
         emit ui->authTypeComboBox->currentIndexChanged(selected);
-        queryStatusText=nullptr;
-        queryStatus->hide();
         showQueryResults=methods.size()>1 || keptPreviousChoice;
+        queryStatusText=showQueryResults ? nullptr : QT_TR_NOOP("Loaded the server’s sign-in method.");
+        if (queryStatusText) queryStatus->setText(tr(queryStatusText));
+        queryStatus->setVisible(queryStatusText && !querying);
         showQueriedMethods();
     });
     connect(authQuery,&AuthMethodsQuery::failed,this,[this](ConnectionError error) {
@@ -145,23 +146,16 @@ SettingWindow::SettingWindow(QWidget *parent,CredentialAccess *credentials,const
     connect(ui->countryCodeLineEdit,&QLineEdit::textChanged,this,&SettingWindow::clearDraftCredentials);
     connect(ui->phoneNumberLineEdit,&QLineEdit::textChanged,this,&SettingWindow::clearDraftCredentials);
     connect(ui->authTypeComboBox,&QComboBox::currentIndexChanged,this,[this](int index) {
-        if (index>=0 && index==ui->authTypeComboBox->count()-1) {
-            {
-                const QSignalBlocker blocker(ui->authTypeComboBox);
-                ui->authTypeComboBox->setCurrentIndex(selectedAuthIndex);
-            }
-            ui->authTypeComboBox->hidePopup();
-            queryMethods();
-            return;
-        }
         const auto type=ui->authTypeComboBox->itemData(index).toString();
         const auto method=ui->authTypeComboBox->itemData(index,Qt::UserRole+1).toJsonObject();
         const auto id=method["auth_id"].toString(),subtype=method["sub_type"].toString(),domain=method["domain"].toString();
         if (type!=selectedAuthType || id!=selectedAuthId || subtype!=selectedAuthSubType || domain!=selectedAuthDomain) clearDraftCredentials();
         selectedAuthId=id;selectedAuthSubType=subtype;selectedAuthDomain=domain;
-        selectedAuthType=type;selectedAuthName=method["name"].toString();selectedAuthIndex=index;
+        selectedAuthType=type;selectedAuthName=method["name"].toString();
         updateAuthFields();
     });
+    PresentationHelpers::setButtonIcon(ui->loadAuthQueryButton,":/resource/refresh.svg");
+    connect(ui->loadAuthQueryButton,&QPushButton::clicked,this,&SettingWindow::queryMethods);
     PresentationHelpers::setButtonIcon(ui->cancelAuthQueryButton,":/resource/stop.svg");
     connect(ui->cancelAuthQueryButton,&QPushButton::clicked,this,&SettingWindow::cancelQuery);
     connect(saveButton,&QPushButton::clicked,this,&SettingWindow::saveSettings);
@@ -239,14 +233,7 @@ void SettingWindow::retranslate() {
     PresentationHelpers::passwordVisibilityAction(ui->passwordLineEdit);
     PresentationHelpers::passwordVisibilityAction(ui->totpSecretLineEdit);
     ui->authTypeComboBox->setPlaceholderText(tr("Choose a sign-in method"));
-    const int findMethodsIndex=ui->authTypeComboBox->count()-1;
-    for (int index=0;index<findMethodsIndex;++index) {
-        const auto method=ui->authTypeComboBox->itemData(index,Qt::UserRole+1).toJsonObject();
-        auto name=method["name"].toString();
-        if (name.isEmpty()) name=defaultAuthLabel(ui->authTypeComboBox->itemData(index).toString());
-        ui->authTypeComboBox->setItemText(index,method["previousChoice"].toBool()?tr("%1 (previous choice)").arg(name):name);
-    }
-    ui->authTypeComboBox->setItemText(findMethodsIndex,tr("Load from server…"));
+    updateMethodLabels();
     if (queryStatusText) queryStatus->setText(tr(queryStatusText));
     rememberAuthentication->setText(tr("Remember authentication"));
     auto rememberHelp=tr("Use the system credential store to resume after disconnecting or restarting, for as long as the server allows. Turning this off stops saving and resuming. Use Clear current account authentication cache to delete existing data.");
@@ -288,15 +275,14 @@ void SettingWindow::loadSettings(const QSettings &source) {
     resetAuthChoices(selectedAuthName.isEmpty()?QString():method);
     int index=ui->authTypeComboBox->findData(method);
     if (index<0 && !method.isEmpty()) {
-        index=ui->authTypeComboBox->count()-1;
-        ui->authTypeComboBox->insertItem(index,defaultAuthLabel(method),method);
+        index=ui->authTypeComboBox->count();
+        ui->authTypeComboBox->addItem(defaultAuthLabel(method),method);
     }
     if (!selectedAuthName.isEmpty()) ui->authTypeComboBox->setItemText(index,selectedAuthName);
     if (!selectedAuthName.isEmpty() || !selectedAuthId.isEmpty() || !selectedAuthSubType.isEmpty() || !selectedAuthDomain.isEmpty())
         ui->authTypeComboBox->setItemData(index,QJsonObject{{"name",selectedAuthName},{"auth_id",selectedAuthId},
             {"sub_type",selectedAuthSubType},{"domain",selectedAuthDomain}},Qt::UserRole+1);
     ui->authTypeComboBox->setCurrentIndex(index);
-    selectedAuthIndex=index;
     ui->countryCodeLineEdit->setText(source.value("JustConnect/PhoneCountryCode","86").toString());
     ui->phoneNumberLineEdit->setText(source.value("JustConnect/PhoneNumber").toString());
     ui->connectAfterStartCheckBox->setChecked(source.value("Common/ConnectAfterStart").toBool());
@@ -342,16 +328,33 @@ void SettingWindow::resetAuthChoices(const QString &namedType) {
     } else {
         ui->authTypeComboBox->addItem(selectedAuthName,namedType);
     }
-    ui->authTypeComboBox->addItem(tr("Load from server…"));
     ui->authTypeComboBox->setCurrentIndex(-1);
-    selectedAuthIndex=-1;
+}
+void SettingWindow::updateMethodLabels() {
+    auto *choices=ui->authTypeComboBox;
+    QStringList labels;
+    for (int i=0;i<choices->count();++i) {
+        const auto method=choices->itemData(i,Qt::UserRole+1).toJsonObject();
+        auto name=method["name"].toString().simplified();
+        if (name.isEmpty()) name=defaultAuthLabel(choices->itemData(i).toString());
+        labels.append(method["previousChoice"].toBool() ? tr("%1 (previous choice)").arg(name) : name);
+    }
+    for (int i=0;i<labels.size();++i) {
+        auto name=labels.at(i);
+        if (labels.count(name)>1) {
+            const auto domain=choices->itemData(i,Qt::UserRole+1).toJsonObject()["domain"].toString().simplified();
+            name=tr("%1 · %2 (%3)").arg(name,domain.isEmpty() ? defaultAuthLabel(choices->itemData(i).toString()) : domain,
+                QString::number(i+1));
+        }
+        choices->setItemText(i,name);
+    }
 }
 void SettingWindow::updateAuthFields() {
     const bool sms=ui->authTypeComboBox->currentData()=="smsCheckCode";
     const bool password=ui->authTypeComboBox->currentData()=="psw";
     ui->credentialsForm->setRowVisible(ui->usernameLineEdit,password);
     ui->credentialsForm->setRowVisible(ui->passwordLineEdit,password);
-    ui->credentialsForm->setRowVisible(ui->totpSecretRow,password);
+    ui->credentialsForm->setRowVisible(ui->totpSecretLineEdit,password);
     clearCredentialButton->setVisible(password && !publishDraft);
     credentialStatus->setVisible(credentialStatusText || (credentialLoadStatus!=CredentialStatus::Success && credentialLoadStatus!=CredentialStatus::NotFound));
     ui->authForm->setRowVisible(ui->countryCodeLineEdit,sms);
@@ -377,7 +380,7 @@ void SettingWindow::updateBusy() {
     saveButton->setText(connectAfterSave ? tr("Save and connect") : tr("Save"));
     dismissButton->setText(profileEditable ? tr("Cancel") : tr("Close"));
     dismissButton->setEnabled(!publishDraft || !saving);
-    serverEditor->setEnabled(canEdit && !querying);
+    serverEditor->setQueryActive(querying);
     ui->authTypeComboBox->setEnabled(canEdit && !querying);
     clearCredentialButton->setEnabled(canEdit && !loading);
 }
@@ -395,18 +398,20 @@ void SettingWindow::cancelQuery() {
 void SettingWindow::queryMethods() {
     if (!profileEditable || isSaving() || querying) return;
     if (serverEditor->serverAddress().isEmpty()) {
+        serverEditor->focusError(ServerSettingsWidget::Field::Address);
         queryStatusText=QT_TR_NOOP("Enter the server address first.");
         queryStatus->setText(tr(queryStatusText));
         queryStatus->show();
         return;
     }
-    if (ui->authTypeComboBox->hasFocus()) ui->loginTab->setFocus(Qt::OtherFocusReason);
+    const bool focused=ui->loadAuthQueryButton->hasFocus();
     querying=true;updateBusy();const auto generation=++queryGeneration;
     queryStatusText=nullptr;
     queryStatus->hide();
     queryProgressShown.start();
     ui->cancelAuthQueryButton->setEnabled(true);
     ui->authMethodRow->setCurrentWidget(ui->authQueryPage);
+    if (focused) ui->cancelAuthQueryButton->setFocus();
     controllerSelection->choose([this,generation,connectionOptions=currentOptions()](std::optional<QString> address) mutable {
         if (closed || generation!=queryGeneration) return;
         if (address) connectionOptions.behavior.controllerAddress=*address;

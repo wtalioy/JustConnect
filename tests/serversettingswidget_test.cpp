@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QFormLayout>
+#include <QVBoxLayout>
 #include <QLineEdit>
 #include <QSettings>
 #include <QSpinBox>
@@ -29,10 +30,15 @@ int main(int argc,char **argv) {
     QSettings settings(path,QSettings::IniFormat);
     settings.setValue("JustConnect/ServerAddress","custom.example.edu");
     settings.setValue("JustConnect/ServerPort",8443); settings.sync();
-    ServerSettingsWidget editor;
+    QWidget server;
+    auto *sections=new QVBoxLayout(&server);
+    auto *endpointForm=new QFormLayout;
+    sections->addLayout(endpointForm);
+    ServerSettingsWidget editor(endpointForm,&server);
+    sections->addWidget(&editor);
     editor.load(settings);
-    auto *address=editor.findChild<QLineEdit *>("serverAddressLineEdit");
-    auto *port=editor.findChild<QSpinBox *>("serverPortSpinBox");
+    auto *address=server.findChild<QLineEdit *>("serverAddressLineEdit");
+    auto *port=server.findChild<QSpinBox *>("serverPortSpinBox");
     auto *verify=editor.findChild<QCheckBox *>("tlsVerifyCheckBox");
     auto *ca=editor.findChild<QPlainTextEdit *>("tlsCaPemEdit");
     auto *rules=editor.findChild<QPlainTextEdit *>("domainDnsRulesEdit");
@@ -42,20 +48,20 @@ int main(int argc,char **argv) {
     auto *nodeWarning=editor.findChild<QLabel *>("nodeTlsWarningLabel");
     check(editor.settingsValues().value("JustConnect/TLSVerify").toBool() && warning->isHidden(),"legacy server settings enable certificate verification");
     check(!allowNodes->isChecked() && nodeWarning->isHidden(),"node verification remains enabled by default");
-    editor.resize(540,560);editor.show();app.processEvents();
+    server.resize(540,680);server.show();app.processEvents();
     auto *form=editor.findChild<QFormLayout *>();
     auto *mode=editor.findChild<QComboBox *>("routingModeComboBox");
     auto *localPort=editor.findChild<QSpinBox *>("localSocksPortSpinBox");
     auto *httpPort=editor.findChild<QSpinBox *>("localHttpPortSpinBox");
     auto *extraRoutes=editor.findChild<QPlainTextEdit *>("clashTargetsEdit");
     for(auto *field:QList<QWidget *>{address,port,mode}) {
-        auto *label=qobject_cast<QLabel *>(form->labelForField(field));
+        auto *label=qobject_cast<QLabel *>((field==mode ? form : endpointForm)->labelForField(field));
         if (label && std::abs(label->geometry().center().y()-field->geometry().center().y())>1)
             qWarning() << field->objectName() << label->geometry() << field->geometry();
         check(label && label->buddy()==field && std::abs(label->geometry().center().y()-field->geometry().center().y())<=1,
             "server address and port labels are centered beside their styled fields");
     }
-    check(mode->currentIndex()==0 && mode->y()>port->y() && mode->y()<verify->y()
+    check(mode->currentIndex()==0 && mode->mapTo(&server,QPoint()).y()>port->geometry().bottom() && mode->y()<verify->y()
         && localPort->isHidden() && httpPort->isHidden() && extraRoutes->isHidden(),"mode is near the top and only local mode shows proxy fields");
     auto *routingWarning=editor.findChild<QLabel *>("routingModeWarningLabel");
     check(routingWarning, "the routing notice exists");

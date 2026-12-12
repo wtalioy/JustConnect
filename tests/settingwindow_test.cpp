@@ -112,10 +112,24 @@ int main(int argc,char **argv) {
       app.processEvents();
       auto *scroll=initial->findChild<QScrollArea *>("loginTab");
       check(scroll && scroll->verticalScrollBar()->maximum()>0 && initial->height()<=480,"long settings and TLS warnings scroll within the dialog");
+      auto *port=initial->findChild<QSpinBox *>("serverPortSpinBox");
+      auto *method=initial->findChild<QComboBox *>("authTypeComboBox");
+      auto *load=initial->findChild<QPushButton *>("loadAuthQueryButton");
+      check(method->mapTo(scroll->viewport(),QPoint()).y()>port->mapTo(scroll->viewport(),QPoint(0,port->height())).y()
+          && scroll->viewport()->rect().contains(load->mapTo(scroll->viewport(),load->rect().bottomRight())),
+          "method discovery is visible immediately below the server endpoint even on a short screen");
+      port->setFocus();QKeyEvent next(QEvent::KeyPress,Qt::Key_Tab,Qt::NoModifier);
+      QApplication::sendEvent(port,&next);app.processEvents();
+      check(QApplication::focusWidget()==method,"Tab from the server port goes to the sign-in method");
+      QApplication::sendEvent(method,&next);app.processEvents();
+      check(QApplication::focusWidget()==load,"Tab reaches method discovery without visiting unrelated settings");
       auto *username=initial->findChild<QLineEdit *>("usernameLineEdit"); username->setFocus();
       QKeyEvent tab(QEvent::KeyPress,Qt::Key_Tab,Qt::NoModifier); QApplication::sendEvent(username,&tab);app.processEvents();
       auto *password=initial->findChild<QLineEdit *>("passwordLineEdit");
       check(QApplication::focusWidget()==password && scroll->viewport()->rect().contains(password->mapTo(scroll->viewport(),QPoint(0,0))),"keyboard focus brings lower settings into view");
+      auto *authenticator=initial->findChild<QLineEdit *>("totpSecretLineEdit");
+      check(authenticator->isVisible() && authenticator->y()>password->geometry().bottom()
+          && authenticator->x()==password->x(),"the authenticator key occupies its own aligned row after the password");
       auto *footer=initial->findChild<QDialogButtonBox *>("buttonBox");
       check(footer->buttons().size()==2,"connection settings have exactly one save action and one cancel action");
       check(initial->rect().contains(footer->geometry()),"apply and cancel remain visible outside the scrolling settings");
@@ -126,10 +140,10 @@ int main(int argc,char **argv) {
               && initial->rect().contains(QRect(action->mapTo(initial,QPoint()),action->size())),
               "labeled profile actions stay visible in the fixed footer");
       }
-      auto *method=initial->findChild<QComboBox *>("authTypeComboBox");
-      check(method->currentText()=="Campus password" && method->itemText(method->count()-1)=="Load from server…"
+      check(method->currentText()=="Campus password" && method->count()==1 && load->isVisibleTo(initial)
+          && load->height()==method->height() && !load->icon().isNull() && !load->text().isEmpty()
           && !initial->findChild<QPushButton *>("cancelAuthQueryButton")->isVisibleTo(initial),
-          "the saved sign-in name and discovery share one dropdown in the idle editor");
+          "the saved sign-in name and discovery action share one aligned row in the idle editor");
       check(initial->findChild<QGroupBox *>("serverGroup")->font().pointSizeF()>method->font().pointSizeF(),
           "section headings have a larger type size than form controls");
       auto *remember=initial->findChild<QCheckBox *>("rememberAuthenticationCheckBox");

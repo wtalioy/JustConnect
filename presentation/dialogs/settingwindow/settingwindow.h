@@ -32,6 +32,7 @@ protected:
 private:
     void retranslate();
     void updateAuthFields();
+    void updateMethodLabels();
     void resetAuthChoices(const QString &namedType={});
     void loadSettings(const QSettings &source);
     void readCredentials();
@@ -64,7 +65,6 @@ private:
     quint64 loadGeneration=0;
     ServerSettingsWidget *serverEditor;
     QString selectedAuthId, selectedAuthSubType, selectedAuthDomain, selectedAuthType, selectedAuthName;
-    int selectedAuthIndex=-1;
     QVariantMap draftValues;
     AuthMethodsQuery *authQuery;
     ControllerSelectionCoordinator *controllerSelection;

@@ -13,7 +13,8 @@ class QSpinBox;
 class ServerSettingsWidget : public QWidget {
     Q_OBJECT
 public:
-    explicit ServerSettingsWidget(QWidget *parent = nullptr);
+    explicit ServerSettingsWidget(QFormLayout *endpointForm, QWidget *parent = nullptr);
+    void setQueryActive(bool active);
     void load(const QSettings &settings);
     QVariantMap settingsValues() const;
     QString serverAddress() const;
@@ -28,7 +29,7 @@ protected:
 private:
     void retranslate();
     void updateRoutingFields();
-    QFormLayout *form;
+    QFormLayout *endpointForm, *form;
     QLabel *warning, *nodeWarning, *rulesHelp, *domainDnsLabel, *caLabel, *clashHelp, *clashTargetsLabel, *routingWarning, *routingHelp;
     QLineEdit *address;
     QSpinBox *port, *socksPort, *httpPort;

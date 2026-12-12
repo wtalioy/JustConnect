@@ -58,11 +58,10 @@ static void waitForQueryPicker(SettingWindow *window) {
     until([&]{return queryChoices(window)->isVisibleTo(window);});
 }
 static void findSignInMethods(SettingWindow *window) {
-    auto *choices=queryChoices(window);
-    const int action=choices->count()-1;
-    check(choices->itemText(action)==QCoreApplication::translate("SettingWindow","Load from server…"),
-        "discovery is an action in the sign-in dropdown");
-    choices->setCurrentIndex(action);
+    auto *load=window->findChild<QPushButton *>("loadAuthQueryButton");
+    check(load && load->isVisibleTo(window) && load->isEnabled() && !load->icon().isNull()
+        && load->text()==QCoreApplication::translate("SettingWindow","Load"),"discovery is visible alongside the picker");
+    load->click();
 }
 static SettingWindow *openQuery(QWidget *parent,const ConnectionOptions &connectionOptions,CoreEngine *engine=nullptr) {
     static QTemporaryDir folder;
@@ -1079,8 +1078,10 @@ static void uiContracts() {
     check(!ok->isEnabled(), "method selection waits for query cleanup before releasing the global slot");
     emit fake->finished(ConnectionError::NONE);
     waitForQueryPicker(query);
-    check(returnedMethods(query)==1 && !query->findChild<QPushButton *>("cancelAuthQueryButton")->isVisibleTo(query),
-        "a fast search restores the picker and removes the progress state after delivering its methods");
+    check(returnedMethods(query)==1 && list->currentText()=="校园登录" && list->count()==1
+        && !query->findChild<QPushButton *>("cancelAuthQueryButton")->isVisibleTo(query)
+        && query->findChild<QLabel *>("authQueryStatus")->isVisibleTo(query),
+        "a single result is selected automatically with visible feedback and no extra menu action");
     list->setCurrentIndex(list->findData("cas"));
     until([&]{return ok->isEnabled();});
     const auto selected=list->currentData(Qt::UserRole+1).toJsonObject();
@@ -1118,6 +1119,24 @@ static void uiContracts() {
     methods->setCurrentIndex(methods->findText("Federated sign-in"));
     check(methods->currentData(Qt::UserRole+1).toJsonObject()["auth_id"]=="single-id",
         "a discovered replacement can be selected explicitly");
+    findSignInMethods(oauth);until([&]{return oauthEngine->starts==3;});
+    emit oauthEngine->authMethodsReady({
+        QJsonObject{{"type","auth/httpsOauth2"},{"name","Federated sign-in"},{"auth_id","single-id"}},
+        QJsonObject{{"type","auth/httpsOauth2"},{"name","Federated sign-in"},{"auth_id","second-id"},{"domain","other.test"}}});
+    emit oauthEngine->finished(ConnectionError::NONE);
+    waitForQueryPicker(oauth);
+    check(methods->count()==2 && methods->itemText(0)!=methods->itemText(1) && methods->itemText(1).contains("other.test")
+        && !methods->itemText(1).contains("second-id") && methods->currentData(Qt::UserRole+1).toJsonObject()["auth_id"]=="single-id",
+        "duplicate display names remain distinct without exposing opaque IDs or silently switching users");
+    methods->setCurrentIndex(1);
+    methods->hidePopup();
+    findSignInMethods(oauth);until([&]{return oauthEngine->starts==4;});
+    emit oauthEngine->authMethodsReady({});
+    emit oauthEngine->finished(ConnectionError::NONE);
+    waitForQueryPicker(oauth);
+    check(oauth->findChild<QLabel *>("authQueryStatus")->text().contains("No sign-in methods")
+        && methods->currentData(Qt::UserRole+1).toJsonObject()["auth_id"]=="second-id",
+        "an empty query leaves the explicit choice intact");
     oauth->reject(); QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     auto *defaultEngine=new QueryEngine;
     queryProfile.endpoint.loginDomain="campus.example.invalid";
@@ -1144,19 +1163,28 @@ static void uiContracts() {
     const auto pickerGeometry=queryRow->geometry();
     const auto accountPosition=account->mapTo(cancelled,QPoint());
     auto *cancelSearch=cancelled->findChild<QPushButton *>("cancelAuthQueryButton");
-    check(cancelSearch->isVisibleTo(cancelled) && cancelSearch->text().isEmpty() && !cancelSearch->icon().isNull()
+    check(cancelSearch->isVisibleTo(cancelled) && cancelSearch->text()=="Stop" && !cancelSearch->icon().isNull()
         && cancelSearch->accessibleName()=="Stop loading" && cancelled->findChild<QLabel *>("authQueryStatus")->isHidden(),
-        "the picker offers a directly clickable stop icon with an accessible name");
+        "the picker offers a labeled stop button with an accessible name");
     cancelSearch->click();
     check(cancelEngine->stops==1 && cancelled->isVisible(),"the inline query can be cancelled without closing settings");
     emit cancelEngine->authMethodsReady({QJsonObject{{"type","auth/psw"},{"domain","late"}}});
     emit cancelEngine->finished(ConnectionError::NONE);
     waitForQueryPicker(cancelled);
+    if (queryRow->geometry()!=pickerGeometry || account->mapTo(cancelled,QPoint())!=accountPosition)
+        qWarning()<<"sign-in geometry"<<pickerGeometry<<queryRow->geometry()<<accountPosition<<account->mapTo(cancelled,QPoint());
     check(queryRow->geometry()==pickerGeometry && account->mapTo(cancelled,QPoint())==accountPosition,
         "discovery and cancellation keep the surrounding form in place");
     check(returnedMethods(cancelled)==0 && cancelled->findChild<QCheckBox *>("tlsVerifyCheckBox")->isEnabled(),
         "cancelled results are rejected and server trust controls are released");
     findSignInMethods(cancelled);until([&]{return cancelEngine->starts==2;});
+    cancelled->findChild<QLineEdit *>("serverAddressLineEdit")->setText("new.example.invalid");
+    emit cancelEngine->authMethodsReady({QJsonObject{{"type","auth/psw"},{"domain","stale"}}});
+    emit cancelEngine->finished(ConnectionError::NONE);
+    waitForQueryPicker(cancelled);
+    check(cancelEngine->stops==2 && returnedMethods(cancelled)==0 && queryChoices(cancelled)->currentIndex()==-1,
+        "switching endpoints invalidates late query results and the previous choice");
+    findSignInMethods(cancelled);until([&]{return cancelEngine->starts==3;});
     cancelled->reject();emit cancelEngine->authMethodsReady({QJsonObject{{"type","auth/psw"},{"domain","closed"}}});
     emit cancelEngine->finished(ConnectionError::NONE);
     check(returnedMethods(cancelled)==0,"closed settings reject a retried query's late results");

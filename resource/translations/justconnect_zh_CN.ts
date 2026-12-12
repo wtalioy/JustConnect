@@ -847,11 +847,6 @@ You may need to sign in again. Passwords, TOTP and other accounts are kept.</sou
         <translation>服务器要求的后续认证步骤暂不支持，请联系管理员确认认证策略。</translation>
     </message>
     <message>
-        <location filename="../../presentation/coordinators/connectionuicontroller.cpp" line="370"/>
-        <source>In connection settings, choose “Load from server…” and select a sign-in method.</source>
-        <translation>在连接设置中选择「从服务器获取…」，然后选择登录方式。</translation>
-    </message>
-    <message>
         <location filename="../../presentation/coordinators/connectionuicontroller.cpp" line="373"/>
         <source>The certificate is not trusted or does not match the server. Check the address, system time and campus CA.</source>
         <translation>服务器证书不受信任或与地址不匹配。请检查服务器地址、系统时间和服务器 CA。</translation>
@@ -966,6 +961,10 @@ Network recovery is complete. Choose “Local proxy only” in connection settin
     <message>
         <source>Some connection settings are invalid. Open the editor and choose Save to locate the problem.</source>
         <translation>部分连接配置无效。打开编辑窗口并选择“保存”，即可定位问题。</translation>
+    </message>
+    <message>
+        <source>In connection settings, choose “Load” next to Sign-in method and select a method from the server.</source>
+        <translation>在连接配置中点击“登录方式”旁的“获取”，选择服务器提供的登录方式。</translation>
     </message>
 </context>
 <context>
@@ -2678,7 +2677,7 @@ Some system settings may have changed. Check them before retrying.</source>
     <message>
         <location filename="../../presentation/dialogs/settingwindow/settingwindow.ui" line="190"/>
         <source>Username</source>
-        <translation>账号</translation>
+        <translation>用户名</translation>
     </message>
     <message>
         <location filename="../../presentation/dialogs/settingwindow/settingwindow.ui" line="226"/>
@@ -2824,11 +2823,6 @@ Some system settings may have changed. Check them before retrying.</source>
         <translation>取消</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/settingwindow/settingwindow.cpp" line="266"/>
-        <source>Load from server…</source>
-        <translation>从服务器获取…</translation>
-    </message>
-    <message>
         <source>Enter the server address first.</source>
         <translation>请先输入服务器地址。</translation>
     </message>
@@ -2961,14 +2955,6 @@ Some system settings may have changed. Check them before retrying.</source>
         <translation>连接配置无效</translation>
     </message>
     <message>
-        <source>Server</source>
-        <translation>服务器</translation>
-    </message>
-    <message>
-        <source>Sign-in</source>
-        <translation>登录</translation>
-    </message>
-    <message>
         <source>the current connection</source>
         <translation>当前连接</translation>
     </message>
@@ -3027,6 +3013,34 @@ Some system settings may have changed. Check them before retrying.</source>
     <message>
         <source>Check the sign-in method and the length of your connection settings. Nothing was saved.</source>
         <translation>请检查登录方式和所填内容的长度。未保存任何更改。</translation>
+    </message>
+    <message>
+        <source>Load</source>
+        <translation>获取</translation>
+    </message>
+    <message>
+        <source>Load sign-in methods from this server</source>
+        <translation>从当前服务器获取登录方式</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>停止</translation>
+    </message>
+    <message>
+        <source>Loaded the server’s sign-in method.</source>
+        <translation>已获取服务器提供的登录方式。</translation>
+    </message>
+    <message>
+        <source>%1 · %2 (%3)</source>
+        <translation>%1 · %2（%3）</translation>
+    </message>
+    <message>
+        <source>Server and sign-in</source>
+        <translation>服务器与登录</translation>
+    </message>
+    <message>
+        <source>Routing and security</source>
+        <translation>分流与安全</translation>
     </message>
 </context>
 <context>

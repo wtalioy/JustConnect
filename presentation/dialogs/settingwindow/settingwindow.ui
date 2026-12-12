@@ -22,34 +22,7 @@
        <item>
         <widget class="QGroupBox" name="serverGroup">
          <property name="title">
-          <string>Server</string>
-         </property>
-         <layout class="QVBoxLayout" name="serverLayout">
-          <item>
-           <widget class="QWidget" name="serverSettingsContainer" />
-          </item>
-          <property name="leftMargin">
-           <number>0</number>
-          </property>
-          <property name="rightMargin">
-           <number>0</number>
-          </property>
-          <property name="topMargin">
-           <number>0</number>
-          </property>
-          <property name="bottomMargin">
-           <number>0</number>
-          </property>
-          <property name="spacing">
-           <number>12</number>
-          </property>
-         </layout>
-        </widget>
-       </item>
-       <item>
-        <widget class="QGroupBox" name="authInfoGroupBox">
-         <property name="title">
-          <string>Sign-in</string>
+          <string>Server and sign-in</string>
          </property>
          <layout class="QVBoxLayout" name="authLayout">
           <item>
@@ -70,11 +43,12 @@
             <item row="0" column="1">
              <widget class="QStackedWidget" name="authMethodRow">
               <widget class="QWidget" name="authMethodPage">
-               <layout class="QHBoxLayout" name="authMethodLayout">
+               <layout class="QHBoxLayout" name="authMethodLayout" stretch="1,0">
                 <property name="leftMargin"><number>0</number></property>
                 <property name="topMargin"><number>0</number></property>
                 <property name="rightMargin"><number>0</number></property>
                 <property name="bottomMargin"><number>0</number></property>
+                <property name="spacing"><number>8</number></property>
                 <item>
                  <widget class="QComboBox" name="authTypeComboBox">
                   <property name="sizeAdjustPolicy">
@@ -82,11 +56,19 @@
                   </property>
                  </widget>
                 </item>
+                <item>
+                 <widget class="QPushButton" name="loadAuthQueryButton">
+                  <property name="text"><string>Load</string></property>
+                  <property name="toolTip"><string>Load sign-in methods from this server</string></property>
+                  <property name="accessibleName"><string>Load sign-in methods from this server</string></property>
+                  <property name="autoDefault"><bool>false</bool></property>
+                 </widget>
+                </item>
                </layout>
               </widget>
-              <widget class="QFrame" name="authQueryPage">
-               <layout class="QHBoxLayout" name="authQueryLayout">
-                <property name="leftMargin"><number>12</number></property>
+              <widget class="QWidget" name="authQueryPage">
+               <layout class="QHBoxLayout" name="authQueryLayout" stretch="1,0">
+                <property name="leftMargin"><number>0</number></property>
                 <property name="topMargin"><number>0</number></property>
                 <property name="rightMargin"><number>0</number></property>
                 <property name="bottomMargin"><number>0</number></property>
@@ -99,15 +81,9 @@
                 </item>
                 <item>
                  <widget class="QPushButton" name="cancelAuthQueryButton">
-                  <property name="flat"><bool>true</bool></property>
+                  <property name="text"><string>Stop</string></property>
                   <property name="toolTip"><string>Stop loading</string></property>
                   <property name="accessibleName"><string>Stop loading</string></property>
-                  <property name="sizePolicy">
-                   <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
-                    <horstretch>0</horstretch>
-                    <verstretch>0</verstretch>
-                   </sizepolicy>
-                  </property>
                   <property name="autoDefault"><bool>false</bool></property>
                  </widget>
                 </item>
@@ -115,7 +91,7 @@
               </widget>
              </widget>
             </item>
-            <item row="3" column="0">
+            <item row="1" column="0">
              <widget class="QLabel" name="authFormLabel3">
               <property name="text">
                <string>Country code</string>
@@ -128,10 +104,10 @@
               </property>
              </widget>
             </item>
-            <item row="3" column="1">
+            <item row="1" column="1">
              <widget class="QLineEdit" name="countryCodeLineEdit" />
             </item>
-            <item row="4" column="0">
+            <item row="2" column="0">
              <widget class="QLabel" name="authFormLabel4">
               <property name="text">
                <string>Phone number</string>
@@ -144,7 +120,7 @@
               </property>
              </widget>
             </item>
-            <item row="4" column="1">
+            <item row="2" column="1">
              <widget class="QLineEdit" name="phoneNumberLineEdit" />
             </item>
             <property name="rowWrapPolicy">
@@ -236,8 +212,8 @@
             </property>
            </widget>
           </item>
-          <item row="3" column="0">
-           <widget class="QLabel" name="credentialsFormLabel3">
+          <item row="2" column="0">
+           <widget class="QLabel" name="credentialsFormLabel2">
             <property name="text">
              <string>Authenticator key (optional)</string>
             </property>
@@ -249,28 +225,12 @@
             </property>
            </widget>
           </item>
-          <item row="3" column="1">
-           <layout class="QHBoxLayout" name="totpSecretRow">
-            <property name="leftMargin">
-             <number>0</number>
+          <item row="2" column="1">
+           <widget class="QLineEdit" name="totpSecretLineEdit">
+            <property name="echoMode">
+             <enum>QLineEdit::Password</enum>
             </property>
-            <property name="topMargin">
-             <number>0</number>
-            </property>
-            <property name="rightMargin">
-             <number>0</number>
-            </property>
-            <property name="bottomMargin">
-             <number>0</number>
-            </property>
-            <item alignment="Qt::AlignVCenter">
-             <widget class="QLineEdit" name="totpSecretLineEdit">
-              <property name="echoMode">
-               <enum>QLineEdit::Password</enum>
-              </property>
-             </widget>
-            </item>
-           </layout>
+           </widget>
           </item>
           <property name="rowWrapPolicy">
            <enum>QFormLayout::WrapLongRows</enum>
@@ -298,6 +258,33 @@
           </property>
           <property name="labelAlignment">
            <set>Qt::AlignLeft|Qt::AlignVCenter</set>
+          </property>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <widget class="QGroupBox" name="networkGroup">
+         <property name="title">
+          <string>Routing and security</string>
+         </property>
+         <layout class="QVBoxLayout" name="networkLayout">
+          <item>
+           <widget class="QWidget" name="serverSettingsContainer" />
+          </item>
+          <property name="leftMargin">
+           <number>0</number>
+          </property>
+          <property name="rightMargin">
+           <number>0</number>
+          </property>
+          <property name="topMargin">
+           <number>0</number>
+          </property>
+          <property name="bottomMargin">
+           <number>0</number>
+          </property>
+          <property name="spacing">
+           <number>12</number>
           </property>
          </layout>
         </widget>
