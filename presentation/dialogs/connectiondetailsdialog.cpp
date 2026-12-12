@@ -37,6 +37,7 @@ ConnectionDetailsDialog::ConnectionDetailsDialog(ConnectionDiagnostics *diagnost
         if (ui->logPlainTextEdit->isVisible()) flushLog();
     });
     connect(ui->refreshDiagnosticsButton,&QPushButton::clicked,policy,&NetworkPolicySession::refresh);
+    PresentationHelpers::setButtonIcon(ui->refreshDiagnosticsButton,":/resource/refresh.svg");
     PresentationHelpers::setButtonIcon(ui->diagnosticRulesButton,":/resource/rules.svg");
     connect(ui->diagnosticRulesButton,&QPushButton::clicked,this,&ConnectionDetailsDialog::networkProtectionRequested);
     PresentationHelpers::setButtonIcon(ui->copyDiagnosticsButton,":/resource/copy.svg");
@@ -79,6 +80,9 @@ ConnectionDetailsDialog::ConnectionDetailsDialog(ConnectionDiagnostics *diagnost
         if (ui->logPlainTextEdit->isVisible() && !logFlushTimer.isActive())
             logFlushTimer.start();
     });
+    PresentationHelpers::setButtonIcon(ui->openLogPushButton,":/resource/folder.svg");
+    PresentationHelpers::setButtonIcon(ui->copyLogPushButton,":/resource/copy.svg");
+    PresentationHelpers::setButtonIcon(ui->clearLogPushButton,":/resource/clear.svg");
     connect(ui->openLogPushButton,&QPushButton::clicked,this,&ConnectionDetailsDialog::openLogFile);
     connect(ui->clearLogPushButton,&QPushButton::clicked,this,&ConnectionDetailsDialog::clearLog);
     connect(ui->copyLogPushButton,&QPushButton::clicked,this,[this,copyLog=PresentationHelpers::copyWithFeedback(ui->copyLogPushButton)] {

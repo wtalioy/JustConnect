@@ -275,7 +275,7 @@ std::function<void(const QString &)> PresentationHelpers::copyWithFeedback(QAbst
     constexpr int fadeMs = 140;
     constexpr int durationMs = 2 * fadeMs + 1000;
     const auto copy = button->icon();
-    const QIcon check(":/resource/check.svg");
+    const QIcon check(new ButtonIcon(":/resource/check.svg"));
     auto *animation = new QVariantAnimation(button);
     animation->setDuration(durationMs);
     animation->setStartValue(0.0);

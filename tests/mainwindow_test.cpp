@@ -490,6 +490,12 @@ static void languagePreferences(MainWindow &window) {
     auto *rules=window.findChild<QPushButton *>("diagnosticRulesButton");
     check(copy->x()>refresh->x() && copy->x()-refresh->geometry().right()<=9 && rules->x()>copy->x(),
         "refresh and copy form one compact group before the rules action");
+    for (auto *button : {refresh,copy,rules})
+        check(!button->text().isEmpty() && !button->isFlat() && !button->icon().isNull()
+            && button->height()==copy->height() && button->iconSize()==copy->iconSize()
+            && button->width()>=button->sizeHint().width(),"overview actions share labeled, unclipped buttons");
+    const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
+    if (!report.isEmpty()) check(details->grab().save(QDir(report).filePath("diagnostics-zh.png")),"save the translated overview");
     for (const qreal ratio:{1.0,1.5,2.0}) {
         const auto glyph=rules->icon().pixmap(rules->iconSize(),ratio).toImage();
         check(!glyph.isNull(),"the spaced button icon renders at every supported test scale");
@@ -812,8 +818,13 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     if (!detailsReport.isEmpty()) check(details->grab().save(QDir(detailsReport).filePath("diagnostics.png")),"save the native diagnostic layout");
     detailTabs->setCurrentIndex(1);check(log->isVisible(),"the bounded log is available in one tab change");
     QCoreApplication::processEvents();
-    for (const auto *name:{"openLogPushButton","copyLogPushButton","clearLogPushButton"})
-        check(!window.findChild<QPushButton *>(name)->isDefault(),"opening logs does not turn a toolbar icon into the dialog's submit action");
+    const auto *summaryCopy=window.findChild<QPushButton *>("copyDiagnosticsButton");
+    for (const auto *name:{"openLogPushButton","copyLogPushButton","clearLogPushButton"}) {
+        const auto *button=window.findChild<QPushButton *>(name);
+        check(!button->isDefault() && !button->isFlat() && !button->text().isEmpty() && !button->icon().isNull()
+            && button->iconSize()==summaryCopy->iconSize() && button->height()==summaryCopy->height()
+            && button->width()>=button->sizeHint().width(),"log actions match the overview and never become the default action");
+    }
     if (!detailsReport.isEmpty()) check(details->grab().save(QDir(detailsReport).filePath("details-logs.png")),"save the native log layout and toolbar");
     if(!detailsReport.isEmpty() && QGuiApplication::platformName()=="windows") {
         const auto captureMenu=[&](QMenu *menu,const QString &name) {
@@ -836,14 +847,16 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
         "drawing the home and menus does not pass an invalid point size to Qt");
     auto *copyLog = window.findChild<QPushButton *>("copyLogPushButton");
     auto *clearLog = window.findChild<QPushButton *>("clearLogPushButton");
+    const auto copyIcon=copyLog->icon();
     emit logger.entryAdded("Queued first\nQueued second");
     emit logger.entryAdded("Queued third");
     copyLog->click();
     check(QApplication::clipboard()->text()==log->toPlainText()
         && log->toPlainText().endsWith("Queued first\nQueued second\nQueued third"),
         "copy includes all pending log entries in arrival order");
-    const QIcon copyIcon(":/resource/copy.svg");
-    const QIcon checkIcon(":/resource/check.svg");
+    QPushButton confirmation;
+    PresentationHelpers::setButtonIcon(&confirmation,":/resource/check.svg");
+    const auto checkIcon=confirmation.icon();
     const auto iconMatches = [](const QPushButton *button, const QIcon &icon) {
         return button->icon().pixmap(button->iconSize()).toImage() == icon.pixmap(button->iconSize()).toImage();
     };

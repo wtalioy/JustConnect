@@ -120,7 +120,6 @@ QLabel#statusIndicator { background: transparent; border: none; }
 QLabel#statusDetailLabel { font-size: 9pt; color: #737c8b; }
 QLabel#profileDetailLabel { font-size: 10.5pt; color: #616b7c; }
 QPlainTextEdit#logPlainTextEdit { font-size: 9pt; background: #f3f5f9; border: none; }
-QFrame#logPanel { background: transparent; border: none; }
 QPushButton#detailsButton { min-width: 44px; max-width: 44px; min-height: 44px; padding: 0; background: #edf0f4; }
 QPushButton#detailsButton:hover { background: #e4e7ec; }
 QPushButton#detailsButton:pressed { background: #dce0e6; }
