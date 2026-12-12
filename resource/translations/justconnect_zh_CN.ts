@@ -2899,10 +2899,6 @@ Some system settings may have changed. Check them before retrying.</source>
         <translation>导入</translation>
     </message>
     <message>
-        <source>Export</source>
-        <translation>导出</translation>
-    </message>
-    <message>
         <source>Reset</source>
         <translation>重置</translation>
     </message>
@@ -2937,10 +2933,6 @@ Some system settings may have changed. Check them before retrying.</source>
     <message>
         <source>Could not save connection</source>
         <translation>无法保存连接</translation>
-    </message>
-    <message>
-        <source>Export connection settings</source>
-        <translation>导出连接配置</translation>
     </message>
     <message>
         <source>INI files (*.ini)</source>
@@ -3041,6 +3033,82 @@ Some system settings may have changed. Check them before retrying.</source>
     <message>
         <source>Routing and security</source>
         <translation>分流与安全</translation>
+    </message>
+    <message>
+        <source>Export saved</source>
+        <translation>导出已保存配置</translation>
+    </message>
+    <message>
+        <source>Export saved school template</source>
+        <translation>导出已保存的学校模板</translation>
+    </message>
+    <message>
+        <source>Export saved personal settings</source>
+        <translation>导出已保存的个人配置</translation>
+    </message>
+    <message>
+        <source>Save a valid server and sign-in method before sharing a template.</source>
+        <translation>请先保存有效的服务器和登录方式，再分享模板。</translation>
+    </message>
+    <message>
+        <source>School template · server and sign-in type</source>
+        <translation>学校模板 · 仅服务器和登录类型</translation>
+    </message>
+    <message>
+        <source>Personal settings · includes account details</source>
+        <translation>个人配置 · 包含账号信息</translation>
+    </message>
+    <message>
+        <source>server</source>
+        <translation>服务器</translation>
+    </message>
+    <message>
+        <source>sign-in method</source>
+        <translation>登录方式</translation>
+    </message>
+    <message>
+        <source>account</source>
+        <translation>账号</translation>
+    </message>
+    <message>
+        <source>certificate trust</source>
+        <translation>证书信任</translation>
+    </message>
+    <message>
+        <source>startup and reconnect</source>
+        <translation>启动和重连</translation>
+    </message>
+    <message>
+        <source>routing and DNS</source>
+        <translation>分流和 DNS</translation>
+    </message>
+    <message>
+        <source>Replace the current draft? Unsaved edits will be lost. Review the imported settings before saving.</source>
+        <translation>要替换当前草稿吗？未保存的修改会丢失。请先核对导入的配置，再保存。</translation>
+    </message>
+    <message>
+        <source>Changes · %1</source>
+        <translation>变更项 · %1</translation>
+    </message>
+    <message>
+        <source>Private or unsupported entries ignored · %1</source>
+        <translation>已忽略的私密或不支持的条目 · %1</translation>
+    </message>
+    <message>
+        <source>This file turns off server certificate verification.</source>
+        <translation>此文件会关闭服务器证书验证。</translation>
+    </message>
+    <message>
+        <source>This file skips tunnel verification.</source>
+        <translation>此文件会跳过隧道证书校验。</translation>
+    </message>
+    <message>
+        <source>Review import</source>
+        <translation>核对导入内容</translation>
+    </message>
+    <message>
+        <source>Import into draft</source>
+        <translation>导入到草稿</translation>
     </message>
 </context>
 <context>

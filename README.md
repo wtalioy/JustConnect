@@ -67,6 +67,8 @@ Choose **Check for updates → Install update** to download, verify, and install
 
 Use the built-in Fudan University profile or add one for your aTrust gateway. For a custom gateway, enter its address and port, then click **Load** next to **Sign-in method** to see the options your server offers. Choose a routing mode under **Edit connection → Routing and security**.
 
+To share a gateway, choose **Export saved → School template**. The template contains the server address, port, and sign-in type. Load the server's methods again after importing. **Personal settings** may include your username, phone number, and private routing rules. Both options use the last saved settings and exclude passwords, authenticator keys, and sign-in sessions.
+
 #### Automatic routing
 
 The default. Click **Connect** and follow the sign-in and network permission prompts. JustConnect routes campus traffic through the gateway and leaves the rest on your existing network. It chooses temporary loopback ports for browser integration. To use fixed proxy ports, select **Local proxy only**.

@@ -150,16 +150,19 @@ bool SettingsMigrator::finish(QSettings &settings)
     return false;
 }
 
-bool SettingsMigrator::publicDraft(const QSettings &source,QSettings &draft)
+bool SettingsMigrator::publicDraft(const QSettings &source,QSettings &draft,int *ignored)
 {
     if (source.status()!=QSettings::NoError || draft.status()!=QSettings::NoError || !draft.allKeys().isEmpty()
         || (QFileInfo::exists(source.fileName()) && !readableFile(source.fileName()))) return false;
+    if (ignored) *ignored=0;
     for (const auto &key:source.allKeys()) {
         const auto current=key.startsWith("ZJUConnect/") ? legacyTarget(key.mid(11)) : key;
         // Legacy switches are migration input, then removed at the public-data boundary.
         if (DefaultSettings::isPublicKey(current) || current=="JustConnect/Protocol" || current=="JustConnect/KeepAlive")
             draft.setValue(key,source.value(key));
+        else if (ignored) ++*ignored;
     }
+    if (draft.allKeys().isEmpty()) return false;
     if (source.status()!=QSettings::NoError || prepare(draft)==SettingsMigrationAction::Failed || !finish(draft)) return false;
     for (const auto &key:draft.allKeys()) if (!DefaultSettings::isPublicKey(key)) draft.remove(key);
     draft.sync();

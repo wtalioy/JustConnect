@@ -405,7 +405,7 @@
         <item>
          <widget class="QPushButton" name="exportPushButton">
           <property name="text">
-           <string>Export</string>
+           <string>Export saved</string>
           </property>
           <property name="toolTip">
            <string>Export saved connection</string>

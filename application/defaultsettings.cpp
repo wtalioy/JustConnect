@@ -136,7 +136,15 @@ QVariantMap DefaultSettings::publicValues(const QSettings &settings)
     return values;
 }
 
-bool DefaultSettings::exportTo(const QSettings &settings,const QString &path)
+QVariantMap DefaultSettings::schoolTemplate(const QSettings &settings)
+{
+    // Discover server-specific identities on the recipient's device.
+    return {{"JustConnect/ServerAddress",settings.value("JustConnect/ServerAddress").toString()},
+        {"JustConnect/ServerPort",settings.value("JustConnect/ServerPort").toInt()},
+        {"JustConnect/AuthType",settings.value("JustConnect/AuthType").toString()}};
+}
+
+bool DefaultSettings::exportTo(const QSettings &settings,const QString &path,ExportScope scope)
 {
     const QFileInfo source(settings.fileName()), destination(path);
     if (destination.absoluteFilePath()==source.absoluteFilePath()
@@ -145,7 +153,7 @@ bool DefaultSettings::exportTo(const QSettings &settings,const QString &path)
     QTemporaryDir folder;
     if (!folder.isValid()) return false;
     QSettings output(folder.filePath("export.ini"),QSettings::IniFormat);
-    const auto values=publicValues(settings);
+    const auto values=scope==ExportScope::SchoolTemplate ? schoolTemplate(settings) : publicValues(settings);
     for (auto it=values.cbegin();it!=values.cend();++it) output.setValue(it.key(),it.value());
     output.setValue("Common/ConfigVersion",ApplicationConstants::ConfigVersion);
     output.sync();

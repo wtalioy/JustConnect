@@ -10,6 +10,7 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QKeyEvent>
 #include <QPointer>
@@ -168,13 +169,27 @@ int main(int argc,char **argv) {
     check(!QFileInfo::exists(cache) && !QFileInfo::exists(otherCache),"locating legacy cache creates no plaintext files");
     write(cache,"current authentication"); write(otherCache,"other authentication");
     QString expectedText,fileSelection; bool shown=false;
+    const auto capture=[](QWidget *view,const QString &name) {
+        const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
+        if (!report.isEmpty()) check(view->grab().save(QDir(report).filePath(name+".png")),"capture the settings action");
+    };
+    bool reviewingImport=false;
     bool confirmAction=false;
     QTimer dismiss;
     QObject::connect(&dismiss,&QTimer::timeout,[&] {
         for (auto *widget:QApplication::topLevelWidgets()) {
             if (auto *message=qobject_cast<PromptDialog *>(widget); message && message->isVisible()) {
-                if (message->text()!=expectedText) std::cerr<<"Unexpected prompt: "<<message->text().toStdString()<<'\n';
-                check(!expectedText.isEmpty() && message->text()==expectedText,"only the expected operation message is shown");
+                if (reviewingImport) {
+                    capture(message,"import-preview");
+                    check(message->primaryButton()->text()=="Import into draft" && message->text().contains("Unsaved edits")
+                        && message->text().contains("server") && message->text().contains("account") && message->text().contains("routing and DNS")
+                        && message->text().contains("ignored · 2") && message->text().contains("skips tunnel verification")
+                        && !message->text().contains("imported-user") && !message->text().contains("ignored-secret"),
+                        "review names the changed groups, trust exception and skipped count without copying private fields");
+                } else {
+                    if (message->text()!=expectedText) std::cerr<<"Unexpected prompt: "<<message->text().toStdString()<<'\n';
+                    check(!expectedText.isEmpty() && message->text()==expectedText,"only the expected operation message is shown");
+                }
                 shown=true;
                 auto *primary=message->primaryButton();
                 auto *cancel=message->dismissButton();
@@ -311,14 +326,45 @@ int main(int argc,char **argv) {
         && SavedConnectionService::load(settings).behavior.rememberAuthentication,"cancelled reset preserves configuration, cache consent and pending legacy archive");
     const auto imported=directory.filePath("import.ini");
     { QSettings source(imported,QSettings::IniFormat); DefaultSettings::reset(source); source.setValue("Credential/Username","imported-user"); source.setValue("JustConnect/ServerAddress","imported.example.invalid");
+      source.setValue("JustConnect/AllowUnverifiedNodes",true);source.setValue("JustConnect/SecondaryDNS","invalid-import");
+      source.setValue("Credential/Password","ignored-secret");source.setValue("OtherApplication/Value","ignored-secret");
       source.remove("JustConnect/KeepAliveMode");source.setValue("JustConnect/KeepAlive",false);source.setValue("JustConnect/KeepAliveURL","https://imported.example.invalid/status");source.sync(); }
     const auto originalImport=read(imported);
-    window=open(); fileSelection=imported; window->findChild<QPushButton *>("importPushButton")->click();
-    check(fileSelection.isEmpty() && window->findChild<QLineEdit *>("usernameLineEdit")->text()=="imported-user","file import populates the window draft");
+    window=open();
+    auto *draftPassword=window->findChild<QLineEdit *>("passwordLineEdit");
+    draftPassword->setText("retained-draft");
+    reviewingImport=true;shown=false;
+    fileSelection=imported; window->findChild<QPushButton *>("importPushButton")->click();
+    check(shown && fileSelection.isEmpty() && draftPassword->text()=="retained-draft"
+        && window->findChild<QLineEdit *>("usernameLineEdit")->text()=="fixture-user","cancelling import preserves the entire draft");
+    confirmAction=true;fileSelection=imported;window->findChild<QPushButton *>("importPushButton")->click();
+    reviewingImport=false;confirmAction=false;
+    check(fileSelection.isEmpty() && draftPassword->text().isEmpty() && window->findChild<QLineEdit *>("usernameLineEdit")->text()=="imported-user",
+        "confirmed import populates only public draft fields");
+    expectedText="The backup DNS address is invalid. Clear only this address? Changes apply only after saving.";shown=false;
+    window->findChild<QPushButton *>("saveProfileButton")->click();ready();
+    check(shown && window && settings.value("Credential/Username")=="fixture-user","an imported legacy field must pass validation before a save");
+    expectedText.clear();
     window->findChild<QPushButton *>("dismissSettingsButton")->click(); ready();
     check(settings.value("Credential/Username")=="fixture-user" && read(imported)==originalImport && read(cache)=="preserved authentication","cancelled import changes neither source file nor saved profile/cache");
-    window=open(); const auto exported=directory.filePath("export.ini"); fileSelection=exported;
-    window->findChild<QPushButton *>("exportPushButton")->click();
+    window=open(); const auto exported=directory.filePath("export.ini");
+    window->findChild<QLineEdit *>("serverAddressLineEdit")->setText("unsaved.example.invalid");
+    auto *button=window->findChild<QPushButton *>("exportPushButton");
+    auto *menu=button->menu();
+    check(menu && button->text()=="Export saved","one export control identifies the saved source");
+    menu->popup(button->mapToGlobal(button->rect().bottomLeft()));app.processEvents();
+    check(menu->actions().size()==2 && menu->actions().first()->text().contains("School template")
+        && menu->actions().last()->text().contains("includes account details"),"sharing is first and the personal option describes its scope");
+    capture(menu,"export-menu");
+    menu->close();
+    const auto shared=directory.filePath("school.ini");
+    fileSelection=shared;menu->actions().first()->trigger();
+    QSettings school(shared,QSettings::IniFormat);
+    check(fileSelection.isEmpty() && school.value("JustConnect/ServerAddress")==settings.value("JustConnect/ServerAddress")
+        && !school.contains("Credential/Username") && !school.contains(DefaultSettings::DomainDnsRules)
+        && window->findChild<QLineEdit *>("serverAddressLineEdit")->text()=="unsaved.example.invalid",
+        "school template takes only the saved endpoint and method, leaving edits intact");
+    fileSelection=exported;menu->actions().last()->trigger();
     QSettings publicExport(exported,QSettings::IniFormat);
     check(fileSelection.isEmpty() && publicExport.value("JustConnect/ServerAddress")==settings.value("JustConnect/ServerAddress")
         && publicExport.value("Credential/Username")=="fixture-user" && !publicExport.contains("Credential/Password")

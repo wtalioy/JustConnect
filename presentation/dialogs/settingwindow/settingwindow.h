@@ -35,6 +35,7 @@ private:
     void updateMethodLabels();
     void resetAuthChoices(const QString &namedType={});
     void loadSettings(const QSettings &source);
+    bool confirmImport(const QSettings &draft,int ignored);
     void readCredentials();
     void clearCredentials();
     void updateBusy();

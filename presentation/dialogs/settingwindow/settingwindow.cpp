@@ -1,6 +1,7 @@
 #include "settingwindow.h"
 #include "ui_settingwindow.h"
 #include "presentation/widgets/alignedcheckbox.h"
+#include <algorithm>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDialogButtonBox>
@@ -8,6 +9,8 @@
 #include <QEvent>
 #include <QSignalBlocker>
 #include <QLabel>
+#include <QLocale>
+#include <QMenu>
 #include <QFile>
 #include <QFileDialog>
 #include <QPushButton>
@@ -179,17 +182,33 @@ SettingWindow::SettingWindow(QWidget *parent,CredentialAccess *credentials,const
         QSettings source(path,QSettings::IniFormat);
         if (!folder.isValid() || source.status()!=QSettings::NoError) { PresentationHelpers::showMessage(this,tr("Import failed"),tr("Could not read these connection settings."),PromptDialog::Tone::Warning); return; }
         QSettings draft(folder.filePath("import.ini"),QSettings::IniFormat);
-        if (!SettingsMigrator::publicDraft(source,draft)) {
+        int ignored=0;
+        if (!SettingsMigrator::publicDraft(source,draft,&ignored)) {
             PresentationHelpers::showMessage(this,tr("Import failed"),tr("Could not import these connection settings. Your draft was preserved."),PromptDialog::Tone::Warning); return;
         }
-        loadSettings(draft);
+        if (confirmImport(draft,ignored)) loadSettings(draft);
     });
-    connect(ui->exportPushButton,&QPushButton::clicked,this,[this] {
-        const auto path=QFileDialog::getSaveFileName(this,tr("Export connection settings"),{},tr("INI files (*.ini)"));
+    using Scope=DefaultSettings::ExportScope;
+    auto *exportMenu=new QMenu(ui->exportPushButton);
+    ui->exportPushButton->setMenu(exportMenu);
+    const auto exportSettings=[this](Scope scope) {
+        const bool school=scope==Scope::SchoolTemplate;
+        const auto title=school ? tr("Export saved school template") : tr("Export saved personal settings");
+        const auto path=QFileDialog::getSaveFileName(this,title,{},tr("INI files (*.ini)"));
         if (path.isEmpty()) return;
         settings.sync();
-        if (settings.status()!=QSettings::NoError || !SettingsMigrator::readableFile(settings.fileName()) || !DefaultSettings::exportTo(settings,path))
+        if (school) {
+            const auto endpoint=SavedConnectionService::load(DefaultSettings::schoolTemplate(settings));
+            if (endpoint.endpoint.authType.isEmpty() || EmbeddedCoreEngine::validateConfiguration(endpoint)!=ConnectionError::NONE)
+                return PresentationHelpers::showMessage(this,tr("Export failed"),tr("Save a valid server and sign-in method before sharing a template."),PromptDialog::Tone::Warning);
+        }
+        if (settings.status()!=QSettings::NoError || !SettingsMigrator::readableFile(settings.fileName()) || !DefaultSettings::exportTo(settings,path,scope))
             PresentationHelpers::showMessage(this,tr("Export failed"),tr("Could not export the connection settings. Choose a different file."),PromptDialog::Tone::Warning);
+    };
+    connect(exportMenu,&QMenu::aboutToShow,this,[this,exportMenu,exportSettings] {
+        exportMenu->clear();
+        exportMenu->addAction(tr("School template · server and sign-in type"),this,[exportSettings]{ exportSettings(Scope::SchoolTemplate); });
+        exportMenu->addAction(tr("Personal settings · includes account details"),this,[exportSettings]{ exportSettings(Scope::Personal); });
     });
     if (this->publishDraft) ui->exportPushButton->setEnabled(false);
     else readCredentials();
@@ -246,6 +265,33 @@ void SettingWindow::retranslate() {
     clearCredentialButton->setText(tr("Clear saved credentials…"));
     credentialStatus->setText(credentialStatusText ? tr(credentialStatusText) : PresentationHelpers::credentialOperationMessage(credentialLoadStatus));
     updateBusy();
+}
+
+bool SettingWindow::confirmImport(const QSettings &draft,int ignored)
+{
+    const auto current=publicChanges();
+    const auto imported=DefaultSettings::publicValues(draft);
+    const auto changed=[&](std::initializer_list<const char *> keys) {
+        return std::any_of(keys.begin(),keys.end(),[&](auto key){return imported.value(key).toString()!=current.value(key).toString();});
+    };
+    QStringList groups;
+    if (changed({"JustConnect/ServerAddress","JustConnect/ServerPort","JustConnect/ConnectionKind"})) groups<<tr("server");
+    if (changed({"JustConnect/AuthType","JustConnect/AuthID","JustConnect/AuthSubType","JustConnect/LoginDomain",DefaultSettings::SignInMethodName}))
+        groups<<tr("sign-in method");
+    if (changed({"Credential/Username","JustConnect/PhoneCountryCode","JustConnect/PhoneNumber",DefaultSettings::RememberAuthentication}))
+        groups<<tr("account");
+    if (changed({"JustConnect/TLSVerify","JustConnect/TLSCAPEM","JustConnect/AllowUnverifiedNodes"})) groups<<tr("certificate trust");
+    if (changed({"Common/ConnectAfterStart","Common/CheckUpdateAfterStart","Common/AutoReconnect","Common/ReconnectTime"})) groups<<tr("startup and reconnect");
+    if (changed({DefaultSettings::RoutingModeKey,DefaultSettings::HTTPPortKey,DefaultSettings::SocksPortKey,DefaultSettings::AdditionalClashTargets,
+        DefaultSettings::DomainDnsRules,"JustConnect/KeepAliveMode","JustConnect/KeepAliveURL","JustConnect/DNSTTL","JustConnect/DisableRemoteDNS",
+        "JustConnect/LocalDNSServer","JustConnect/SecondaryDNS","JustConnect/BindInterface","JustConnect/AutoDetectInterface"}))
+        groups<<tr("routing and DNS");
+    QStringList summary{tr("Replace the current draft? Unsaved edits will be lost. Review the imported settings before saving.")};
+    if (!groups.isEmpty()) summary<<tr("Changes · %1").arg(QLocale().createSeparatedList(groups));
+    if (ignored) summary<<tr("Private or unsupported entries ignored · %1").arg(ignored);
+    if (!imported.value("JustConnect/TLSVerify").toBool()) summary<<tr("This file turns off server certificate verification.");
+    if (imported.value("JustConnect/AllowUnverifiedNodes").toBool()) summary<<tr("This file skips tunnel verification.");
+    return PresentationHelpers::actionPrompt(this,tr("Review import"),summary.join("\n\n"),tr("Import into draft"),PromptDialog::Tone::Warning);
 }
 
 void SettingWindow::loadSettings(const QSettings &source) {
