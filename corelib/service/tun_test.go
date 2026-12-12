@@ -76,7 +76,8 @@ func tunPeer(t *testing.T, device *packetDevice, protocols ...stack.TransportPro
 		protocols = []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol}
 	}
 	s := stack.New(stack.Options{NetworkProtocols: []stack.NetworkProtocolFactory{ipv4.NewProtocol}, TransportProtocols: protocols})
-	link := channel.New(32, 1400, "")
+	// Keep the peer queue as large as the ingress queue so a TCP ACK burst cannot drop the next UDP request.
+	link := channel.New(maxTUNFlows, 1400, "")
 	if err := s.CreateNIC(1, link); err != nil {
 		t.Fatal(err)
 	}
