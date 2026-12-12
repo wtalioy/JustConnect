@@ -59,7 +59,9 @@ JC_API int32_t jc_session_coexistence(uint64_t handle, uint64_t generation, uint
  */
 JC_API int32_t jc_session_prepare_original_dns(uint64_t handle, const uint8_t *sources, uint32_t length, uint64_t *generation);
 /* Read parsed campus resources for the requested active generation.
- * Local proxy sessions expose the SOCKS listener and exportable grants only.
+ * Local proxy sessions expose listeners, grants and optional proxy_export_status.
+ * This maps configured names and IPv4:port pairs to included, covered, dns_unavailable,
+ * unauthorized, protected or sign_in. It never grants access.
  * domain_dns_permissions contains exact names derived from authorized IPv4 DNS answers.
  * A local-proxy snapshot may perform a bounded DNS lookup while the session is active.
  */

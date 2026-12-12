@@ -1224,6 +1224,42 @@ Network recovery is complete. Choose “Local proxy only” in connection settin
         <source>Review logs before sharing. Overview offers a redacted summary.</source>
         <translation>分享前请检查日志。可在“概览”复制脱敏的诊断摘要。</translation>
     </message>
+    <message>
+        <source>Clash export</source>
+        <translation>Clash 导出</translation>
+    </message>
+    <message>
+        <source>Included</source>
+        <translation>已加入</translation>
+    </message>
+    <message>
+        <source>Already covered</source>
+        <translation>已有规则覆盖</translation>
+    </message>
+    <message>
+        <source>No DNS answer</source>
+        <translation>DNS 暂无结果</translation>
+    </message>
+    <message>
+        <source>No gateway grant</source>
+        <translation>网关未授权</translation>
+    </message>
+    <message>
+        <source>Sign-in address</source>
+        <translation>登录地址</translation>
+    </message>
+    <message>
+        <source>Protected</source>
+        <translation>受保护</translation>
+    </message>
+    <message>
+        <source>Excluded</source>
+        <translation>已排除</translation>
+    </message>
+    <message>
+        <source>%1 added · %2 already covered · %3 skipped</source>
+        <translation>新增 %1 项 · 已覆盖 %2 项 · 跳过 %3 项</translation>
+    </message>
 </context>
 <context>
     <name>MainWindow</name>
@@ -2013,6 +2049,18 @@ Complete the legacy credential migration first, or add a new connection.</source
     <message>
         <source>Could not copy the script. Check clipboard access and try again.</source>
         <translation>无法复制脚本，请检查剪贴板权限后重试。</translation>
+    </message>
+    <message>
+        <source>No eligible rules. See Details for skipped destinations.</source>
+        <translation>没有可导出的规则。请在详情中查看跳过的目标。</translation>
+    </message>
+    <message>
+        <source>Clash script copied. See Details for skipped destinations.</source>
+        <translation>已复制 Clash 脚本。请在详情中查看跳过的目标。</translation>
+    </message>
+    <message>
+        <source>Script imported. Reactivate profiles in Clash Verge Rev. See Details for skipped destinations.</source>
+        <translation>已导入脚本，请在 Clash Verge Rev 中重新激活配置。跳过的目标可在详情中查看。</translation>
     </message>
 </context>
 <context>

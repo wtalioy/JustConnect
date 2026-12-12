@@ -29,6 +29,7 @@ type resourceSnapshot struct {
 	PrivateIPRanges               [][2]netip.Addr                 `json:"private_ip_ranges,omitempty"`
 	Domains                       map[string][]resourcePermission `json:"domain_resources"`
 	DomainDNSPermissions          map[string][]resourcePermission `json:"domain_dns_permissions,omitempty"`
+	ProxyExportStatus             map[string]string               `json:"proxy_export_status,omitempty"`
 	DNSRecords                    map[string][]string             `json:"dns_records"`
 	CampusDNS                     string                          `json:"campus_dns"`
 	CampusDNSEnabled              bool                            `json:"campus_dns_enabled"`
@@ -63,10 +64,10 @@ func (a resourceActivity) equal(b resourceActivity) bool {
 
 type publishedResources struct {
 	// Rules are immutable. Only the last encoded view is retained.
-	base          resourcesEnvelope
-	activity      resourceActivity
-	data          []byte
-	loadDomainDNS func(context.Context) client.DomainResources
+	base            resourcesEnvelope
+	activity        resourceActivity
+	data            []byte
+	loadProxyExport func(context.Context) (client.DomainResources, map[string]string)
 }
 
 func encodeResources(snapshot resourcesEnvelope) ([]byte, Status) {
@@ -133,7 +134,7 @@ func (s *Session) setResources(resources corelib.Resources) Status {
 	s.resourcesStatus = status
 	s.resources = nil
 	if status == OK {
-		s.resources = &publishedResources{base: base, data: data, loadDomainDNS: resources.LoadDomainDNSPermissions}
+		s.resources = &publishedResources{base: base, data: data, loadProxyExport: resources.LoadProxyExport}
 	}
 	return status
 }
@@ -162,21 +163,22 @@ func (e *Engine) CopyResources(handle, generation uint64, dst []byte) (int, Stat
 		return 0, s.resourcesStatus
 	}
 	published := s.resources
-	if published.loadDomainDNS != nil {
+	if published.loadProxyExport != nil {
 		// A DNS lookup can read the current protection policy and must allow Stop to cancel it.
 		ctx := s.ctx
-		permissions := func() client.DomainResources {
+		permissions, results := func() (client.DomainResources, map[string]string) {
 			s.mu.Unlock()
 			defer s.mu.Lock()
-			return published.loadDomainDNS(ctx)
+			return published.loadProxyExport(ctx)
 		}()
 		if s.destroyed || s.stopping || s.resources != published {
 			return 0, StaleRequest
 		}
-		if len(permissions) == 0 {
+		if len(permissions) == 0 && len(results) == 0 {
 			return copySnapshot(dst, published.data)
 		}
 		view := published.base
+		view.Resources.ProxyExportStatus = results
 		view.Resources.DomainDNSPermissions = make(map[string][]resourcePermission, len(permissions))
 		copyPermissions(view.Resources.DomainDNSPermissions, permissions)
 		data, status := encodeResources(view)

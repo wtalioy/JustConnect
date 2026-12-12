@@ -120,17 +120,45 @@ void ConnectionDetailsDialog::setConnectionStatus(const QString &status)
     ui->statusDetailLabel->setText(status);
 }
 
+void ConnectionDetailsDialog::setClashDestinations(const QJsonObject &destinations)
+{
+    if (clashDestinations==destinations) return;
+    clashDestinations=destinations;
+    if (ui->overviewTab->isVisible()) updateDiagnostics();
+}
+
 void ConnectionDetailsDialog::updateDiagnostics()
 {
     QList<QStringList> rows;
     const auto fields = diagnostics->fields();
     for (const auto &field:fields) rows.append(QStringList{field.label,field.value});
+    // Keep configured targets out of the shareable diagnostic summary.
+    if (!clashDestinations.isEmpty()) {
+        const auto label=[](const QJsonValue &status) {
+            if (status=="included") return tr("Included");
+            if (status=="covered") return tr("Already covered");
+            if (status=="dns_unavailable") return tr("No DNS answer");
+            if (status=="unauthorized") return tr("No gateway grant");
+            if (status=="sign_in") return tr("Sign-in address");
+            if (status=="protected") return tr("Protected");
+            return tr("Excluded");
+        };
+        const auto summary=rows.size();
+        qsizetype included=0,covered=0;
+        for (auto it=clashDestinations.constBegin();it!=clashDestinations.constEnd();++it) {
+            if (it.value()=="included") ++included;
+            if (it.value()=="covered") ++covered;
+            rows.append({label(it.value()),it.key()});
+        }
+        rows.insert(summary,QStringList{tr("Clash export"),tr("%1 added · %2 already covered · %3 skipped")
+            .arg(included).arg(covered).arg(clashDestinations.size()-included-covered)});
+    }
     if (PresentationHelpers::setTreeRows(ui->diagnosticReport,rows)) {
-        for (int i = 0; i < fields.size(); ++i) {
-            const auto &field = fields.at(i);
+        for (int i = 0; i < rows.size(); ++i) {
+            const auto code = fields.value(i).code;
             auto *item = ui->diagnosticReport->topLevelItem(i);
-            item->setData(1,Qt::AccessibleDescriptionRole,field.code);
-            if (!field.code.isEmpty()) item->setToolTip(1,field.value+" · "+field.code);
+            item->setData(1,Qt::AccessibleDescriptionRole,code);
+            if (!code.isEmpty()) item->setToolTip(1,item->text(1)+" · "+code);
         }
     }
     const auto local=diagnostics->localProxyActive();

@@ -546,7 +546,7 @@ void MainWindow::updateConnectionState(ConnectionState state)
     statusTitle = title;
     statusDetail = detail;
     const bool needsAttention=state==ConnectionState::Failed || state==ConnectionState::Interrupted || recoveryFailed;
-    if (!localProxyReady) { clashHint=nullptr; clashHintTimer.stop(); }
+    if (!localProxyReady) { clashHint=nullptr; clashHintTimer.stop(); details->setClashDestinations({}); }
     ui->statusHintLabel->setText(localProxyReady ? (clashHint ? tr(clashHint) : tr("Copy proxy URLs from Details."))
                                                 : needsAttention ? detail : QString());
     ui->statusHintLabel->setVisible(needsAttention || localProxyReady);
@@ -775,33 +775,38 @@ void MainWindow::exportClashScript(bool copy)
         return PresentationHelpers::showMessage(this,tr("Set up Clash Verge Rev"),
             tr("No global script was found. Open Clash Verge Rev and set up a profile, or choose Copy Clash script for manual setup."));
     }
+    details->setClashDestinations({});
     showClashFeedback(QT_TR_NOOP("Reading campus rules…"));
     policy->readLocalProxyResources([this,copy,path](const QJsonObject &resources) {
         if (!connectionSession->localProxyReady()) return;
         if (resources.isEmpty())
             return showClashFeedback(QT_TR_NOOP("Could not read campus rules. Try again from the connection menu."));
-        const auto options=connectionSession->localProxyExportOptions();
-        const auto name=connectionName();
+        const auto prepared=ClashExtension::prepare(connectionSession->localProxyExportOptions(),connectionName(),resources);
+        details->setClashDestinations(prepared.destinations);
+        if (prepared.extension.isEmpty()) return showClashFeedback(prepared.skipped
+            ? QT_TR_NOOP("No eligible rules. See Details for skipped destinations.")
+            : QT_TR_NOOP("No eligible campus rules to export."));
         if (copy) {
-            const auto script=ClashExtension::script(options,name,resources);
-            if (script.isEmpty()) return showClashFeedback(QT_TR_NOOP("No eligible campus rules to export."));
+            const auto script=prepared.script();
             auto *clipboard=QApplication::clipboard();
             clipboard->setText(script);
-            return showClashFeedback(clipboard->text()==script ? QT_TR_NOOP("Clash script copied.")
-                : QT_TR_NOOP("Could not copy the script. Check clipboard access and try again."));
+            if (clipboard->text()!=script) return showClashFeedback(QT_TR_NOOP("Could not copy the script. Check clipboard access and try again."));
+            return showClashFeedback(prepared.skipped ? QT_TR_NOOP("Clash script copied. See Details for skipped destinations.")
+                : QT_TR_NOOP("Clash script copied."));
         }
         clashImportRunning=true;
         updateClashExport();
         showClashFeedback(QT_TR_NOOP("Saving the Clash Verge Rev global script…"));
-        QtConcurrent::run([path,options,name,resources] {
-            return ClashExtension::importScript(path,options,name,resources);
-        }).then(this,[this,attempt=connectionSession->currentAttempt()](ClashExtension::ImportResult result) {
+        QtConcurrent::run([path,prepared] {
+            return ClashExtension::importScript(path,prepared);
+        }).then(this,[this,attempt=connectionSession->currentAttempt(),skipped=prepared.skipped](ClashExtension::ImportResult result) {
             clashImportRunning=false;
             updateClashExport();
             if (attempt!=connectionSession->currentAttempt() || !connectionSession->localProxyReady()) return;
             using Result=ClashExtension::ImportResult;
             if (result==Result::Saved)
-                return showClashFeedback(QT_TR_NOOP("Script imported. Reactivate profiles in Clash Verge Rev to apply it."));
+                return showClashFeedback(skipped ? QT_TR_NOOP("Script imported. Reactivate profiles in Clash Verge Rev. See Details for skipped destinations.")
+                    : QT_TR_NOOP("Script imported. Reactivate profiles in Clash Verge Rev to apply it."));
             if (result==Result::Unavailable)
                 return showClashFeedback(QT_TR_NOOP("No eligible campus rules to export."));
             clashHintTimer.stop();

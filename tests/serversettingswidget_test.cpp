@@ -110,9 +110,18 @@ int main(int argc,char **argv) {
       "ip_resources":[{"ip_min":"192.0.2.18","ip_max":"192.0.2.20","protocol":"udp","port_min":53,"port_max":53},
                       {"ip_min":"192.0.2.21","ip_max":"192.0.2.21","protocol":"icmp","port_min":1,"port_max":65535}]
     })JSON").object();
-    const auto script=ClashExtension::script(local,"复旦大学",snapshot);
-    check(ClashExtension::script(local,"Fudan",{}).isEmpty() && !script.isEmpty(),"export requires a live resource snapshot");
-    check(ClashExtension::script(local,"Fudan",snapshot).contains("\"name\":\"Fudan\""),"export uses the current connection name");
+    const auto script=ClashExtension::prepare(local,"复旦大学",snapshot).script();
+    check(ClashExtension::prepare(local,"Fudan",{}).script().isEmpty() && !script.isEmpty(),"export requires a live resource snapshot");
+    check(ClashExtension::prepare(local,"Fudan",snapshot).script().contains("\"name\":\"Fudan\""),"export uses the current connection name");
+
+    auto authentication=local;
+    authentication.endpoint.server="alias.example.edu";
+    auto gated=snapshot;
+    gated["proxy_export_status"]=QJsonObject{{"alias.example.edu","included"},{"192.0.2.18:22","unauthorized"}};
+    const auto filtered=ClashExtension::prepare(authentication,"Campus",gated);
+    check(filtered.destinations["alias.example.edu"]=="excluded" && filtered.skipped==2
+        && !filtered.script().contains("(DST-PORT,8443)") && !filtered.script().contains("192.0.2.18:22"),
+        "the script excludes sign-in names and never embeds individual export outcomes");
 
     const auto globalScript = directory.filePath("Script.js");
     const auto writeScript = [&](const QByteArray &content) {
@@ -130,25 +139,25 @@ int main(int argc,char **argv) {
         "  originalValue: addJustConnect, rules: ['MATCH,DIRECT']}); // no final newline";
     writeScript(original);
     using ImportResult = ClashExtension::ImportResult;
-    check(ClashExtension::importScript(globalScript,{},"Fudan",snapshot)==ImportResult::Unavailable && read(globalScript)==original,
+    check(ClashExtension::importScript(globalScript,ClashExtension::prepare({},"Fudan",snapshot))==ImportResult::Unavailable && read(globalScript)==original,
         "import does not change the file with no local-proxy session");
-    check(ClashExtension::importScript(globalScript,local,"Fudan",snapshot)==ImportResult::Saved,"import the current campus rules");
+    check(ClashExtension::importScript(globalScript,ClashExtension::prepare(local,"Fudan",snapshot))==ImportResult::Saved,"import the current campus rules");
     const auto firstImport = read(globalScript);
     check(firstImport.startsWith(original.first(3)) && firstImport.contains(original.sliced(3))
         && read(globalScript+".justconnect.bak")==original,"preserve the existing script bytes and original backup");
-    check(ClashExtension::importScript(globalScript,local,"Fudan",snapshot)==ImportResult::Saved && read(globalScript)==firstImport,
+    check(ClashExtension::importScript(globalScript,ClashExtension::prepare(local,"Fudan",snapshot))==ImportResult::Saved && read(globalScript)==firstImport,
         "importing the same connection twice leaves identical script bytes");
     auto changedSnapshot = snapshot;
     changedSnapshot["listeners"] = QJsonObject{{"socks", "127.0.0.1:32084"}};
     auto dnsPermissions = snapshot["domain_dns_permissions"].toObject();
     dnsPermissions["late.example.edu"] = dnsPermissions["alias.example.edu"];
     changedSnapshot["domain_dns_permissions"] = dnsPermissions;
-    check(ClashExtension::importScript(globalScript,local,"Fudan",changedSnapshot)==ImportResult::Saved,"refresh the imported SOCKS port and DNS grants");
+    check(ClashExtension::importScript(globalScript,ClashExtension::prepare(local,"Fudan",changedSnapshot))==ImportResult::Saved,"refresh the imported SOCKS port and DNS grants");
     const auto updatedImport = read(globalScript);
     check(updatedImport.contains("32084") && !updatedImport.contains("32081") && read(globalScript+".justconnect.bak")==original,
         "refresh replaces only the managed rules and retains the original backup");
     const auto lateRule = "(NETWORK,TCP),(DST-PORT,8443),(DOMAIN,late.example.edu)";
-    check(updatedImport.contains(lateRule) && ClashExtension::script(local,"Fudan",changedSnapshot).contains(lateRule),
+    check(updatedImport.contains(lateRule) && ClashExtension::prepare(local,"Fudan",changedSnapshot).script().contains(lateRule),
         "a newly resolved DNS grant reaches both copy and import with the same limits");
 
     const auto node=QStandardPaths::findExecutable("node");
@@ -214,7 +223,7 @@ assert.deepEqual(existingScript({}).rules.slice(-2), ["DOMAIN,keep.example,DIREC
     }
     const auto editedOutside = updatedImport + "\n// new user content outside the managed script\n";
     writeScript(editedOutside);
-    check(ClashExtension::importScript(globalScript,local,"Fudan",snapshot)==ImportResult::Conflict
+    check(ClashExtension::importScript(globalScript,ClashExtension::prepare(local,"Fudan",snapshot))==ImportResult::Conflict
         && read(globalScript)==editedOutside && read(globalScript+".justconnect.bak")==original,
         "refuse a changed managed layout without deleting external edits");
     mode->setCurrentIndex(0);

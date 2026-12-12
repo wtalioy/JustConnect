@@ -37,7 +37,7 @@ std::optional<quint64> ipv4(const QString &value)
     return address.toIPv4Address();
 }
 
-QStringList exportRules(const ConnectionOptions &options, const QJsonObject &resources)
+QStringList exportRules(const ConnectionOptions &options, const QJsonObject &resources, QJsonObject &destinations)
 {
     QStringList result, excludedNames;
     QSet<QString> seen;
@@ -48,6 +48,17 @@ QStringList exportRules(const ConnectionOptions &options, const QJsonObject &res
         if (const auto number = ipv4(address)) excludedIPs.append({*number,*number});
         else if (const auto name = canonicalProtectionName(address); name && !excludedNames.contains(*name))
             excludedNames.append(*name);
+    }
+    for (auto it = destinations.begin(); it != destinations.end(); ++it) {
+        const auto target = it.key();
+        if (const auto ip = ipv4(target.section(':',0,0))) {
+            if (std::any_of(excludedIPs.cbegin(),excludedIPs.cend(),[&](const auto &range) {
+                return *ip >= range.first && *ip <= range.second;
+            })) it.value() = "excluded";
+        } else if (const auto name = canonicalProtectionName(target);
+                   !name || *name == "localhost" || name->endsWith(".localhost") || excludedNames.contains(*name)) {
+            it.value() = "excluded";
+        }
     }
     const auto append = [&](QString target, const PortScope &scope) {
         QStringList conditions;
@@ -103,21 +114,8 @@ QStringList exportRules(const ConnectionOptions &options, const QJsonObject &res
     }
     return result;
 }
-QString extensionFunction(const ConnectionOptions &options, const QString &connectionName, const QJsonObject &resources)
+QString extensionFunction(const QJsonObject &node, const QStringList &rules)
 {
-    if (options.routingMode != RoutingMode::LocalProxy || !resources["domain_resources"].isObject()
-        || !resources["ip_resources"].isArray()) return {};
-    const auto bind = resources["listeners"].toObject()["socks"].toString();
-    const auto endpoint = QUrl::fromEncoded("http://" + bind.toLatin1(), QUrl::StrictMode);
-    if (endpoint.host() != "127.0.0.1" || endpoint.port() < 1 || !endpoint.userInfo().isEmpty() ||
-        !endpoint.path().isEmpty() || endpoint.hasQuery() || endpoint.hasFragment()) return {};
-    const auto rules = exportRules(options,resources);
-    if (rules.isEmpty()) return {};
-    auto name = connectionName.simplified();
-    name.replace(u',', u'，'); // Mihomo uses commas to separate rule fields.
-    if (name.isEmpty()) name = QCoreApplication::translate("ClashExtension", "Campus");
-    const auto node = QJsonObject{{"name", name}, {"type", "socks5"}, {"server", endpoint.host()},
-        {"port", endpoint.port()}, {"udp", true}};
     QStringList routes;
     for (const auto &rule : rules) {
         auto encoded = QJsonDocument(QJsonArray{rule}).toJson(QJsonDocument::Compact);
@@ -193,9 +191,32 @@ constexpr auto wrapper = R"JS(  const __justconnectGlobal = main;
   const __justconnectAdd = )JS";
 }
 
-QString ClashExtension::script(const ConnectionOptions &options, const QString &connectionName, const QJsonObject &resources)
+ClashExtension::Export ClashExtension::prepare(const ConnectionOptions &options, const QString &connectionName, const QJsonObject &resources)
 {
-    const auto extension = extensionFunction(options, connectionName, resources);
+    if (options.routingMode != RoutingMode::LocalProxy || !resources["domain_resources"].isObject()
+        || !resources["ip_resources"].isArray()) return {};
+    const auto bind = resources["listeners"].toObject()["socks"].toString();
+    const auto endpoint = QUrl::fromEncoded("http://" + bind.toLatin1(), QUrl::StrictMode);
+    if (endpoint.host() != "127.0.0.1" || endpoint.port() < 1 || !endpoint.userInfo().isEmpty() ||
+        !endpoint.path().isEmpty() || endpoint.hasQuery() || endpoint.hasFragment()) return {};
+    Export result;
+    result.destinations = resources["proxy_export_status"].toObject();
+    const auto rules = exportRules(options,resources,result.destinations);
+    result.ruleCount = rules.size();
+    for (const auto &value : std::as_const(result.destinations))
+        if (value != "included" && value != "covered") ++result.skipped;
+    if (rules.isEmpty()) return result;
+    auto name = connectionName.simplified();
+    name.replace(u',', u'，'); // Mihomo uses commas to separate rule fields.
+    if (name.isEmpty()) name = QCoreApplication::translate("ClashExtension", "Campus");
+    const auto node = QJsonObject{{"name", name}, {"type", "socks5"}, {"server", endpoint.host()},
+        {"port", endpoint.port()}, {"udp", true}};
+    result.extension = extensionFunction(node,rules);
+    return result;
+}
+
+QString ClashExtension::Export::script() const
+{
     if (extension.isEmpty()) return {};
     return QCoreApplication::translate("ClashExtension",
         "// New script: paste everything.\n"
@@ -219,10 +240,9 @@ QString ClashExtension::vergeGlobalScriptPath()
     return regularFile(QFileInfo(path)) ? path : QString{};
 }
 
-ClashExtension::ImportResult ClashExtension::importScript(const QString &path, const ConnectionOptions &options,
-    const QString &connectionName, const QJsonObject &resources)
+ClashExtension::ImportResult ClashExtension::importScript(const QString &path, const Export &prepared)
 {
-    const auto extension = extensionFunction(options, connectionName, resources);
+    const auto &extension = prepared.extension;
     if (extension.isEmpty() || path.isEmpty()) return ImportResult::Unavailable;
     const auto current = readScript(path);
     if (!current) return ImportResult::FileError;

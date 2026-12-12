@@ -81,12 +81,14 @@ Send campus hostnames through the proxy so JustConnect can resolve them with cam
 
 **Using Clash Verge Rev?** Once connected, choose **Import into Clash Verge Rev** from the connection menu, then use **Reactivate Profiles** in Clash Verge Rev. The import adds the campus rules after your existing global script runs and keeps the original file as `Script.js.justconnect.bak`.
 
-**Copying the script manually?** Choose **Copy Clash Extend Script**, then open the extend script in your proxy app. For example, use [Extend Script](https://www.clashverge.dev/guide/script.html) in Clash Verge Rev.
+**Copying the script manually?** Choose **Copy Clash script**, then open the extend script in your proxy app. For example, use [Extend Script](https://www.clashverge.dev/guide/script.html) in Clash Verge Rev.
 
 - **New script:** Paste the whole script.
 - **Existing script:** Paste the `addJustConnect` function and call `addJustConnect(config);` before your `main` returns.
 
 Apply the script in **Rule** mode. It adds a node named after your connection and uses the gateway’s campus rules, including protocol and port limits, while keeping your existing rules. If an authorized SSH destination is missing, add its IPv4 address and port under **Additional Clash destinations** (for example, `192.0.2.10:22`), then reconnect and import or copy the updated script.
+
+After copying or importing, open **Details** to check your configured destinations. A rule may already be covered, or the gateway may not grant access to the requested address and port. If campus DNS has no answer yet, retry the export without reconnecting. The diagnostic summary omits this destination list.
 
 ## License and credits
 

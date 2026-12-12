@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDialog>
+#include <QJsonObject>
 #include <QStringList>
 #include <QTimer>
 #include <memory>
@@ -21,6 +22,7 @@ public:
     void openDetails();
     void openLogFile();
     void resetLog();
+    void setClashDestinations(const QJsonObject &destinations);
     void setConnectionSummary(const QString &summary);
     void setConnectionStatus(const QString &status);
 signals:
@@ -36,6 +38,7 @@ private:
     ConnectionDiagnostics *diagnostics;
     NetworkPolicySession *policy;
     QMenu *copyMenu;
+    QJsonObject clashDestinations;
     ApplicationLogFile *logFile;
     QTimer logFlushTimer;
     QStringList pendingLogEntries;

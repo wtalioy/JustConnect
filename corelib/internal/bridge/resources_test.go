@@ -28,10 +28,10 @@ func TestLocalProxyExportIsCancelledOnStop(t *testing.T) {
 	available := make(chan Status, 1)
 	resolving := make(chan struct{})
 	e := New(func(ctx context.Context, _ Config, s *Session) Status {
-		available <- s.setResources(corelib.Resources{LoadDomainDNSPermissions: func(ctx context.Context) client.DomainResources {
+		available <- s.setResources(corelib.Resources{LoadProxyExport: func(ctx context.Context) (client.DomainResources, map[string]string) {
 			close(resolving)
 			<-ctx.Done()
-			return client.DomainResources{"alias.test": {{Protocol: "tcp", PortMin: 443, PortMax: 443}}}
+			return client.DomainResources{"alias.test": {{Protocol: "tcp", PortMin: 443, PortMax: 443}}}, map[string]string{"alias.test": "included"}
 		}})
 		<-ctx.Done()
 		return Cancelled

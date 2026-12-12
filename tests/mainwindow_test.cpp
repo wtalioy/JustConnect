@@ -228,6 +228,7 @@ static void localProxyDetails(MainWindow &window,bool enableHttp) {
     auto *hint=window.findChild<QLabel *>("statusHintLabel");
     auto *script=window.findChild<QAction *>("copyClashScriptAction");
     auto *install=window.findChild<QAction *>("importClashScriptAction");
+    auto *destinations=details->findChild<QTreeWidget *>("diagnosticReport");
     check(script->isVisible() && script->isEnabled() && install->isVisible(),"a ready local proxy offers script export");
     if (enableHttp) {
         using Status=CoreEngine::RequestStatus;
@@ -246,12 +247,28 @@ static void localProxyDetails(MainWindow &window,bool enableHttp) {
         script->trigger();complete(Status::Success);
         check(hint->text().contains("No eligible") && QApplication::clipboard()->text()==previous,
             "empty grants never replace a previous clipboard entry");
+        resources["proxy_export_status"]=QJsonObject{{"course.example.edu","dns_unavailable"}};
+        script->trigger();complete(Status::Success);
+        check(hint->text().contains("See Details") && !destinations->findItems("No DNS answer",Qt::MatchExactly).isEmpty()
+            && QApplication::clipboard()->text()==previous,"an empty export explains the missing DNS answer without touching the clipboard");
+        resources["proxy_export_status"]=QJsonObject{{"course.example.edu","included"},{"192.0.2.19:22","unauthorized"},
+            {"library.example.edu","covered"}};
         resources["domain_resources"]=QJsonObject{{"course.example.edu",QJsonArray{
             QJsonObject{{"protocol","tcp"},{"port_min",443},{"port_max",443}}}}};
         script->trigger();complete(Status::Success);
         check(hint->text().contains("script copied") && QApplication::clipboard()->text().contains("course.example.edu")
             && QApplication::clipboard()->text().contains(QString::number(socks.serverPort())),
             "retry uses the running endpoint even when stored defaults have a different mode");
+        check(hint->text().contains("See Details") && destinations->findItems("No DNS answer",Qt::MatchExactly).isEmpty()
+            && destinations->findItems("1 added · 1 already covered · 1 skipped",Qt::MatchExactly,1).size()==1
+            && destinations->findItems("Included",Qt::MatchExactly).size()==1
+            && destinations->findItems("Already covered",Qt::MatchExactly).size()==1
+            && destinations->findItems("No gateway grant",Qt::MatchExactly).size()==1
+            && !QApplication::clipboard()->text().contains("192.0.2.19"),
+            "a retry replaces all earlier outcomes with the actual entries, coverage and omissions");
+        actions.last()->trigger();
+        check(QApplication::clipboard()->text()==previous,"the diagnostic summary omits configured export targets");
+        if (!report.isEmpty()) check(details->grab().save(QDir(report).filePath("clash-destinations.png")),"capture rule outcomes");
 #if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
         const auto scriptPath=ClashExtension::vergeGlobalScriptPath();
         check(!scriptPath.isEmpty() && install->text().contains("Import into"),"the test Verge profile is recognized");
@@ -265,6 +282,7 @@ static void localProxyDetails(MainWindow &window,bool enableHttp) {
     }
     session->stop();
     UiWait::until(__FILE__,__LINE__,[&]{return !session->isActive();});
+    check(destinations->findItems("Clash export",Qt::MatchExactly).isEmpty(),"disconnect removes configured targets");
     check(!copy->menu() && copy->text()=="Copy diagnostics" && !help->isVisible() && !tray->toolTip().contains("Local proxy ready"),
         "disconnect removes both stale URLs and the ready state");
     check(!script->isVisible() && !install->isVisible() && !hint->text().contains("Clash"),"disconnect clears the script actions and success hint");

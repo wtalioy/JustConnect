@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	stdlog "log"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -124,6 +125,9 @@ func TestLocalProxyOnlyLifecycle(t *testing.T) {
 	if status != OK || json.Unmarshal(first, &initial) != nil || len(initial.Resources.DomainDNSPermissions) != 0 {
 		t.Fatal("an unavailable DNS answer must not create an export grant", status, initial.Resources.DomainDNSPermissions)
 	}
+	if !maps.Equal(initial.Resources.ProxyExportStatus, map[string]string{"alias.test": "dns_unavailable", "unauthorized.test": "dns_unavailable", "host.campus.test": "covered"}) {
+		t.Fatal("distinguish existing grants from an unavailable DNS answer", initial.Resources.ProxyExportStatus)
+	}
 	g.exportDNS.Store(true)
 	data, status := readResourceBytes(e, h, ready.Generation)
 	var snapshot resourcesEnvelope
@@ -133,6 +137,9 @@ func TestLocalProxyOnlyLifecycle(t *testing.T) {
 		len(snapshot.Resources.Domains["host.campus.test"]) == 0 ||
 		len(snapshot.Resources.DNSRecords) != 0 || len(snapshot.Resources.PrivateIPRanges) != 0 {
 		t.Fatal("local mode must publish its listener and export grants, without system capture data", status)
+	}
+	if !maps.Equal(snapshot.Resources.ProxyExportStatus, map[string]string{"alias.test": "included", "unauthorized.test": "unauthorized", "host.campus.test": "covered"}) {
+		t.Fatal("refresh the export reasons on retry without disclosing DNS answers", snapshot.Resources.ProxyExportStatus)
 	}
 	aliases := snapshot.Resources.DomainDNSPermissions
 	if permissions := aliases["alias.test"]; len(aliases) != 1 || len(permissions) != 2 ||
@@ -380,6 +387,9 @@ func TestLocalProxyExportsOnlyRequestedEndpointsFromBlanketGrant(t *testing.T) {
 	var snapshot resourcesEnvelope
 	if status != OK || json.Unmarshal(data, &snapshot) != nil {
 		t.Fatal("export snapshot unavailable", status)
+	}
+	if !maps.Equal(snapshot.Resources.ProxyExportStatus, map[string]string{"192.0.2.20:80": "included", "192.0.2.20:81": "unauthorized", "192.0.2.10:80": "covered"}) {
+		t.Fatal("report each requested destination once with its exact port", snapshot.Resources.ProxyExportStatus)
 	}
 	var extra int
 	for _, row := range snapshot.Resources.IPs {

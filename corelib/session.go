@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -60,7 +61,7 @@ type Resources struct {
 	IPs                           []client.IPResource
 	PrivateIPRanges               [][2]netip.Addr
 	Domains                       client.DomainResources
-	LoadDomainDNSPermissions      func(context.Context) client.DomainResources
+	LoadProxyExport               func(context.Context) (client.DomainResources, map[string]string)
 	DNSRecords                    map[string][]net.IP
 	CampusDNS                     string
 	CampusDNSEnabled              bool
@@ -307,10 +308,13 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 	defer s.listeners.Store(nil)
 	if observer.Resources != nil && options.LocalProxy {
 		scoped, _ := dialer.CaptureIPResources()
-		scoped = appendProxyExportTargets(scoped, dialer, options.ProxyExportTargets)
+		targetStatus := make(map[string]string, len(options.ProxyExportTargets))
+		scoped = appendProxyExportTargets(scoped, dialer, options.ProxyExportTargets, targetStatus)
 		observer.Resources(Resources{IPs: scoped, Domains: domains,
-			LoadDomainDNSPermissions: func(ctx context.Context) client.DomainResources {
-				return proxyExportDomainDNS(ctx, resolver, ips, dialer.OriginalAuthentication.Address)
+			LoadProxyExport: func(ctx context.Context) (client.DomainResources, map[string]string) {
+				status := maps.Clone(targetStatus)
+				permissions := proxyExportDomainDNS(ctx, resolver, ips, dialer.OriginalAuthentication.Address, status)
+				return permissions, status
 			},
 			OriginalAuthenticationAddress: dialer.OriginalAuthentication.Address, Listeners: listeners.Addresses()})
 	} else if observer.Resources != nil {
