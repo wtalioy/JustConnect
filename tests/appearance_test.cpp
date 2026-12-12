@@ -562,9 +562,11 @@ int main(int argc,char **argv) {
     group.setObjectName("profileGroup");
     QPushButton exportButton("Export saved",&group);
     QPushButton copyButton("Copy");
-    for (auto *button:{&exportButton,&copyButton}) {
+    QPushButton domainsButton("Preset domains");
+    PresentationHelpers::setButtonIcon(&exportButton,":/resource/export.svg");
+    PresentationHelpers::setButtonIcon(&copyButton,":/resource/copy.svg");
+    for (auto *button:{&exportButton,&copyButton,&domainsButton}) {
         button->setMenu(new QMenu(button));
-        PresentationHelpers::setButtonIcon(button,button==&exportButton?":/resource/export.svg":":/resource/copy.svg");
         button->resize(button->sizeHint());
         checkMenuSpacing(*button,7);
     }
