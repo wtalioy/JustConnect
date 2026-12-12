@@ -347,11 +347,9 @@ void SettingWindow::loadSettings(const QSettings &source) {
 
 }
 
-QVariantMap SettingWindow::publicChanges() const {
-    auto changes=draftValues;
-    const auto server=serverEditor->settingsValues();
-    for (auto it=server.cbegin();it!=server.cend();++it) changes.insert(it.key(),it.value());
-    changes.insert(DefaultSettings::RememberAuthentication,rememberAuthentication->isChecked());
+QVariantMap SettingWindow::signInChanges() const {
+    auto changes=serverEditor->endpointValues();
+    changes.insert("Credential/Username",draftValues.value("Credential/Username"));
     changes.insert("JustConnect/AuthType",ui->authTypeComboBox->currentData().toString());changes.insert("JustConnect/AuthID",selectedAuthId);
     changes.insert("JustConnect/AuthSubType",selectedAuthSubType);changes.insert("JustConnect/LoginDomain",selectedAuthDomain);
     changes.insert(DefaultSettings::SignInMethodName,selectedAuthName);
@@ -362,13 +360,21 @@ QVariantMap SettingWindow::publicChanges() const {
     else if (!changes.value("Credential/Username").toString().isEmpty()
         && SavedConnectionService::load(changes).authenticationIdentity()!=SavedConnectionService::load(draftValues).authenticationIdentity())
         changes.insert("Credential/Username",QString());
+    return changes;
+}
+
+QVariantMap SettingWindow::publicChanges() const {
+    auto changes=draftValues;
+    changes.insert(signInChanges());
+    changes.insert(serverEditor->networkValues());
+    changes.insert(DefaultSettings::RememberAuthentication,rememberAuthentication->isChecked());
     changes.insert("Common/ConnectAfterStart",ui->connectAfterStartCheckBox->isChecked());
     changes.insert("Common/AutoReconnect",ui->autoReconnectCheckBox->isChecked());
     return changes;
 }
 
-ConnectionOptions SettingWindow::currentOptions() const {
-    auto connectionOptions=SavedConnectionService::load(publicChanges());
+ConnectionOptions SettingWindow::currentOptions(const QVariantMap &changes) const {
+    auto connectionOptions=SavedConnectionService::load(changes);
     connectionOptions.credentials.password=ui->passwordLineEdit->text();
     connectionOptions.credentials.totpSecret=ui->totpSecretLineEdit->text().trimmed();
     return connectionOptions;
@@ -420,7 +426,7 @@ void SettingWindow::updateAuthFields() {
     credentialStatus->setVisible(credentialStatusText || (credentialLoadStatus!=CredentialStatus::Success && credentialLoadStatus!=CredentialStatus::NotFound));
     ui->authForm->setRowVisible(ui->countryCodeLineEdit,sms);
     ui->authForm->setRowVisible(ui->phoneNumberLineEdit,sms);
-    const auto options=SavedConnectionService::load(publicChanges());
+    const auto options=SavedConnectionService::load(signInChanges());
     const bool sameAccount=options.authenticationIdentity()==credentialSource.connectionOptions.authenticationIdentity();
     clearCredentialButton->setEnabled(!loading && sameAccount);
     clearCredentialButton->setToolTip(sameAccount ? QString() : tr("Reopen the saved connection before clearing its credentials."));
@@ -492,7 +498,7 @@ void SettingWindow::queryMethods() {
     ui->cancelAuthQueryButton->setEnabled(true);
     ui->authMethodRow->setCurrentWidget(ui->authQueryPage);
     if (focused) ui->cancelAuthQueryButton->setFocus();
-    controllerSelection->choose([this,generation,connectionOptions=currentOptions()](std::optional<QString> address) mutable {
+    controllerSelection->choose([this,generation,connectionOptions=currentOptions(publicChanges())](std::optional<QString> address) mutable {
         if (closed || generation!=queryGeneration) return;
         if (address) connectionOptions.behavior.controllerAddress=*address;
         if (!address || !authQuery->start(connectionOptions)) {
@@ -546,7 +552,7 @@ void SettingWindow::readCredentials() {
             credentialStatusText=QT_TR_NOOP("The saved profile changed. Reopen the editor.");
             credentialStatus->setText(tr(credentialStatusText));updateAuthFields();
         } else {
-            const bool sameAccount=currentOptions().authenticationIdentity()==source.connectionOptions.authenticationIdentity();
+            const bool sameAccount=SavedConnectionService::load(signInChanges()).authenticationIdentity()==source.connectionOptions.authenticationIdentity();
             credentialStatusText=sameAccount && loaded.result.sessionOnly ? QT_TR_NOOP("These login details are kept only until you quit.") : nullptr;
             credentialLoadStatus=sameAccount ? loaded.result.status : CredentialStatus::NotFound;
             credentialStatus->setText(credentialStatusText ? tr(credentialStatusText) : PresentationHelpers::credentialOperationMessage(credentialLoadStatus));
@@ -671,7 +677,8 @@ void SettingWindow::saveSettings() {
     if (!CredentialAccess::matches(credentialSource,settings) || credentialSource.publicValues!=DefaultSettings::publicValues(settings)) {
         PresentationHelpers::showMessage(this,tr("Connection changed"),tr("Reopen the editor before applying changes."),PromptDialog::Tone::Warning);return;
     }
-    auto connectionOptions=currentOptions();
+    const auto changes=publicChanges();
+    auto connectionOptions=currentOptions(changes);
     if (connectionOptions.authenticationIdentity()==credentialSource.connectionOptions.authenticationIdentity()) {
         if (connectionOptions.credentials.password.isEmpty()) connectionOptions.credentials.password=loadedCredentials.password;
         if (connectionOptions.credentials.totpSecret.isEmpty()) connectionOptions.credentials.totpSecret=loadedCredentials.totpSecret;
@@ -683,7 +690,6 @@ void SettingWindow::saveSettings() {
     if (validation==ConnectionError::INVALID_CONFIGURATION) return explainInvalidSettings(connectionOptions);
     if (validation!=ConnectionError::NONE)
         return PresentationHelpers::showMessage(this,tr("Core unavailable"),tr("Cannot validate the connection settings. Check the application installation."),PromptDialog::Tone::Warning);
-    const auto changes=publicChanges();
     const bool edited=(!ui->passwordLineEdit->text().isEmpty() && ui->passwordLineEdit->text()!=loadedCredentials.password)
         || (!ui->totpSecretLineEdit->text().isEmpty() && ui->totpSecretLineEdit->text()!=loadedCredentials.totpSecret);
     if (publishDraft) {

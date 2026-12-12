@@ -284,13 +284,17 @@ int ServerSettingsWidget::focusError(Field field, int line)
     return line;
 }
 
-QVariantMap ServerSettingsWidget::settingsValues() const {
+QVariantMap ServerSettingsWidget::endpointValues() const {
+    return {{"JustConnect/ServerAddress",serverAddress()},{"JustConnect/ServerPort",serverPort()},
+        {"Common/NeedsConfiguration",false}};
+}
+
+QVariantMap ServerSettingsWidget::networkValues() const {
     return {{"JustConnect/TLSVerify",verify->isChecked()},{"JustConnect/TLSCAPEM",caPem->toPlainText()},
         {"JustConnect/AllowUnverifiedNodes",allowUnverifiedNodes->isChecked()},
-        {"JustConnect/ConnectionKind", builtIn ? DefaultSettings::builtInConnection().value("JustConnect/ConnectionKind") : QVariant("Custom")},{"JustConnect/ServerAddress",serverAddress()},
-        {"JustConnect/ServerPort",serverPort()},{DefaultSettings::DomainDnsRules,domainDnsRules->toPlainText().trimmed()},
+        {"JustConnect/ConnectionKind", builtIn ? DefaultSettings::builtInConnection().value("JustConnect/ConnectionKind") : QVariant("Custom")},
+        {DefaultSettings::DomainDnsRules,domainDnsRules->toPlainText().trimmed()},
         {DefaultSettings::AdditionalClashTargets,clashTargets->toPlainText().trimmed()},
         {DefaultSettings::RoutingModeKey,routingMode->currentData()},{DefaultSettings::SocksPortKey,socksPort->value()},
-        {DefaultSettings::HTTPPortKey,httpPort->value()},
-        {"Common/NeedsConfiguration",false}};
+        {DefaultSettings::HTTPPortKey,httpPort->value()}};
 }

@@ -46,7 +46,7 @@ int main(int argc,char **argv) {
     auto *warning=editor.findChild<QLabel *>("tlsWarningLabel");
     auto *allowNodes=editor.findChild<QCheckBox *>("allowUnverifiedNodesCheckBox");
     auto *nodeWarning=editor.findChild<QLabel *>("nodeTlsWarningLabel");
-    check(editor.settingsValues().value("JustConnect/TLSVerify").toBool() && warning->isHidden(),"legacy server settings enable certificate verification");
+    check(editor.networkValues().value("JustConnect/TLSVerify").toBool() && warning->isHidden(),"legacy server settings enable certificate verification");
     check(!allowNodes->isChecked() && nodeWarning->isHidden(),"node verification remains enabled by default");
     server.resize(540,680);server.show();app.processEvents();
     auto *form=editor.findChild<QFormLayout *>();
@@ -85,15 +85,15 @@ int main(int argc,char **argv) {
     check(routingHelp->text().contains("SSH") && routingHelp->text().contains("unchanged")
         && localPort->specialValueText()=="Required","manual setup explains app configuration and the mandatory SOCKS port");
     mode->setCurrentIndex(0);
-    const auto automatic=SavedConnectionService::load(editor.settingsValues());
+    const auto automatic=SavedConnectionService::load(editor.networkValues());
     check(automatic.proxy.httpBind=="127.0.0.1:0" && automatic.proxy.socksBind=="127.0.0.1:0",
         "automatic browser coexistence gets independent loopback ports even with local HTTP disabled");
     mode->setCurrentIndex(1);
-    check(SavedConnectionService::load(editor.settingsValues()).proxy.httpBind.isEmpty() && localPort->value()==32081,
+    check(SavedConnectionService::load(editor.networkValues()).proxy.httpBind.isEmpty() && localPort->value()==32081,
         "returning to local mode preserves disabled HTTP and the user's SOCKS port");
     httpPort->setValue(32082);
     extraRoutes->setPlainText("192.0.2.18:22");
-    auto local=SavedConnectionService::load(editor.settingsValues());
+    auto local=SavedConnectionService::load(editor.networkValues());
     check(local.routingMode==RoutingMode::LocalProxy && local.proxy.socksBind=="127.0.0.1:32081"
         && local.proxy.httpBind=="127.0.0.1:32082",
         "local settings preserve the configured SOCKS and HTTP ports");
@@ -268,7 +268,7 @@ assert.deepEqual(existingScript({}).rules.slice(-2), ["DOMAIN,keep.example,DIREC
     check(rules->isVisibleTo(&editor) && !dnsHelp->text().contains("Clash"),
         "automatic routing keeps domain DNS editable without Clash guidance");
     allowNodes->setChecked(true);
-    const auto nodePolicy=SavedConnectionService::load(editor.settingsValues());
+    const auto nodePolicy=SavedConnectionService::load(editor.networkValues());
     check(nodePolicy.tls.verify && nodePolicy.tls.allowUnverifiedNodes && !nodeWarning->isHidden() && warning->isHidden(),"node exception is explicit and leaves authentication verification enabled");
     verify->setChecked(false); ca->setPlainText("explicit private CA");
     check(!warning->isHidden(),"explicit unsafe choice shows an identity-protection warning");
@@ -281,12 +281,14 @@ assert.deepEqual(existingScript({}).rules.slice(-2), ["DOMAIN,keep.example,DIREC
         "custom endpoint changes notify and preserve the edited values");
     QSettings unchanged(path,QSettings::IniFormat);
     check(unchanged.value("JustConnect/ServerAddress")=="custom.example.edu" && unchanged.value("JustConnect/ServerPort")==8443,"editing and cancelling do not save");
-    if (!SavedConnectionService::writePublic(settings,editor.settingsValues())) return 1;
+    auto values=editor.endpointValues();
+    values.insert(editor.networkValues());
+    if (!SavedConnectionService::writePublic(settings,values)) return 1;
     QSettings saved(path,QSettings::IniFormat);
     editor.load(saved);
     check(SavedConnectionService::load(saved).dns.domainDnsRules=="service.custom.example 192.0.2.53","custom DNS rules survive save and reload");
     check(allowNodes->isChecked() && !nodeWarning->isHidden(),"explicit node policy and warning survive save and reload");
-    check(!editor.settingsValues().value("JustConnect/TLSVerify").toBool() && editor.settingsValues().value("JustConnect/TLSCAPEM").toString()=="explicit private CA" && !warning->isHidden(),"explicit TLS policy survives save and reload");
+    check(!editor.networkValues().value("JustConnect/TLSVerify").toBool() && editor.networkValues().value("JustConnect/TLSCAPEM").toString()=="explicit private CA" && !warning->isHidden(),"explicit TLS policy survives save and reload");
     app.processEvents();
     auto *caLabel=editor.findChild<QLabel *>("serverCaLabel");
     check(caLabel && caLabel->buddy()==ca && caLabel->x()==ca->x() && ca->x()==rules->x()

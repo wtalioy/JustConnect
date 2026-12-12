@@ -50,8 +50,9 @@ private:
     void cancelQuery();
     void finishQueryPresentation(bool letProgressSettle=true);
     void showQueriedMethods();
+    QVariantMap signInChanges() const;
     QVariantMap publicChanges() const;
-    ConnectionOptions currentOptions() const;
+    ConnectionOptions currentOptions(const QVariantMap &changes) const;
     Ui::SettingWindow *ui;
     DraftPublisher publishDraft;
     QSettings settings;

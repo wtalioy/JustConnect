@@ -17,7 +17,8 @@ public:
     explicit ServerSettingsWidget(QFormLayout *endpointForm, QWidget *parent = nullptr);
     void setQueryActive(bool active);
     void load(const QSettings &settings);
-    QVariantMap settingsValues() const;
+    QVariantMap endpointValues() const;
+    QVariantMap networkValues() const;
     QString serverAddress() const;
     int serverPort() const;
     bool isBuiltIn() const;

@@ -518,11 +518,17 @@ static void exerciseSettings(QApplication &app,const QTemporaryDir &directory) {
     capture(window,"temporary-credentials");
     store->sessionOnly=false;
     auto *username=window->findChild<QLineEdit *>("usernameLineEdit");
+    auto *draftRules=window->findChild<QPlainTextEdit *>("domainDnsRulesEdit");
+    const auto unsavedRules=QStringLiteral("draft.example.invalid 192.0.2.1");
+    draftRules->setPlainText(unsavedRules);
     username->setText("other-user");
     check(lifetime->isHidden(),"a new draft does not inherit another account's storage notice");
     check(!clear->isEnabled() && !clear->toolTip().isEmpty(),"a different draft account cannot clear the saved account");
     username->setText("fixture-user");
-    check(clear->isEnabled(),"returning to the saved account restores explicit cleanup");
+    check(clear->isEnabled() && draftRules->toPlainText()==unsavedRules,
+        "returning to the saved account restores cleanup without replacing unsaved network settings");
+    window->findChild<QLineEdit *>("serverAddressLineEdit")->setText("other.example.invalid");
+    check(!clear->isEnabled(),"changing the server detaches the saved credentials");
     window->reject();ready();window=open();
     std::cerr<<"Settings: clear one account\n";
     expectedText=QCoreApplication::translate("SettingWindow","Clear saved passwords and authenticator keys for %1? Other accounts are unaffected.").arg("fixture-user");confirmAction=true;
