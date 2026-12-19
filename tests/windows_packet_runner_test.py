@@ -99,6 +99,11 @@ class WindowsPacketRunnerTest(unittest.TestCase):
     def test_early_dns_check_publishes_only_complete_successful_native_reads(self):
         facts = {'interfaces': [], 'clients': [], 'global': {}, 'nrpt': [], 'doh_supported': False, 'doh': [],
                  'nrpt_sources': [], 'configured_encryption': [], 'adapters': [], 'native_global': {'Status': 87, 'Value': None}}
+        retry = b'JCDNS phase=nrpt_retry elapsed_ms=16\n'
+        checks = [subprocess.CompletedProcess([], 0),
+                  subprocess.CompletedProcess([], 0, json.dumps(facts).encode(), retry),
+                  subprocess.CompletedProcess([], 1, b'', retry + b'Native DNS provider failed with code 1;'),
+                  subprocess.CompletedProcess([], 1, b'', b'Native DNS provider failed with code 2: permission denied;')]
         for result in (subprocess.CompletedProcess([], 1, b'', b'provider denied'),
                        subprocess.CompletedProcess([], 0, b'{}', b''),
                        subprocess.CompletedProcess([], 0, json.dumps(facts).encode(), b'')):
@@ -108,7 +113,7 @@ class WindowsPacketRunnerTest(unittest.TestCase):
                 report = folder / 'windows-native-dns.json'
                 valid = result.returncode == 0 and result.stdout != b'{}'
                 with patch.dict(os.environ, {'GITHUB_SHA': 'checked-source'}), \
-                        patch.object(runner.subprocess, 'run', side_effect=[subprocess.CompletedProcess([], 0), result]):
+                        patch.object(runner.subprocess, 'run', side_effect=[*checks, result]):
                     if valid:
                         runner.verify_native_dns(folder, folder, 'arm64')
                         data = json.loads(report.read_text())
