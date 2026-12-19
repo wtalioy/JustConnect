@@ -3,10 +3,8 @@
 #include "infrastructure/dns/dnssnapshot.h"
 #include "infrastructure/dns/dnsdomains.h"
 #include <QDeadlineTimer>
-#include <QDebug>
 #include <QJsonObject>
 #include <QRegularExpression>
-#include <QSet>
 #include <QThread>
 #include <limits>
 #include <utility>
@@ -142,21 +140,21 @@ bool macDnsResolverUsesPeer(const QJsonObject &row,const QString &peer,quint32 i
     return row["scope"] == "unscoped" && flags.contains("Supplemental") && !flags.contains("Scoped") && !row["interface_index"].toInteger();
 }
 
-bool macDnsResolverMatches(const QString &configuration,const QString &peer,const QStringList &domains)
+QString macDnsResolverMismatch(const QString &configuration,const QString &peer,const QSet<QString> &wanted)
 {
-    if (peer.isEmpty() || domains.isEmpty()) return false;
+    if (peer.isEmpty() || wanted.isEmpty()) return QStringLiteral("invalid_target");
     const auto resolvers = parseMacDnsResolvers(configuration);
-    if (!resolvers) return false;
-    const QSet<QString> wanted(domains.begin(),domains.end());
+    if (!resolvers) return QStringLiteral("invalid_snapshot");
     QSet<QString> ready;
     for (const auto &value : *resolvers) {
         const auto row = value.toObject(); const auto flags = row["flags"].toArray();
         const auto domain = row["domain"].toString();
         if (row["scope"] != "unscoped" || !flags.contains("Supplemental") || !wanted.contains(domain)) continue;
-        if (!macDnsResolverUsesPeer(row,peer)) return false;
+        if (!macDnsResolverUsesPeer(row,peer)) return QStringLiteral("conflicting_resolver");
         ready.insert(domain);
     }
-    return ready == wanted;
+    if (ready.size() == wanted.size()) return {};
+    return QStringLiteral("matched=%1 expected=%2").arg(ready.size()).arg(wanted.size());
 }
 
 PlatformOperationResult waitForMacDnsResolver(const QString &peer,const QStringList &domains,PlatformCommandRunner run)
@@ -164,17 +162,19 @@ PlatformOperationResult waitForMacDnsResolver(const QString &peer,const QStringL
     using Status = PlatformOperationResult::Status;
     constexpr int ActivationTimeoutMs = 5000,PublicationPollMs = 50;
     QDeadlineTimer deadline(ActivationTimeoutMs);
-    QString lastConfiguration;
+    const QSet<QString> wanted(domains.begin(),domains.end());
+    QString mismatch;
+    int attempts = 0;
     if (!run) run = [&deadline](const QString &program,const QStringList &arguments) {
         return runPlatformCommand(program,arguments,int(deadline.remainingTime()));
     };
     while (!deadline.hasExpired()) {
+        ++attempts;
         const auto current = run(QStringLiteral("/usr/sbin/scutil"),{QStringLiteral("--dns")});
         if (!current.result.succeeded()) return current.result;
-        if (macDnsResolverMatches(current.output,peer,domains)) return {};
-        lastConfiguration = current.output;
+        mismatch = macDnsResolverMismatch(current.output,peer,wanted);
+        if (mismatch.isEmpty()) return {};
         QThread::msleep(PublicationPollMs);
     }
-    qWarning().noquote() << "DNS activation timeout; expected" << peer << domains << '\n' << lastConfiguration;
-    return {Status::TimedOut,QStringLiteral("Owned supplemental DNS resolver did not become effective.")};
+    return {Status::TimedOut,QStringLiteral("Supplemental DNS activation timed out (%1 attempts=%2).").arg(mismatch).arg(attempts)};
 }

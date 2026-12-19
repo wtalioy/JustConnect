@@ -12,11 +12,13 @@ int main() try
 {
     const QStringList domains{"campus.test","services.test"};
     const auto first=resolver(domains.first()),second=resolver(domains.last());
-    const auto matches=[&](const QString &text){return macDnsResolverMatches(text,"198.18.0.2",domains);};
+    const QSet<QString> wanted(domains.begin(),domains.end());
+    const auto mismatch=[&](const QString &text){return macDnsResolverMismatch(text,"198.18.0.2",wanted);};
+    const auto matches=[&](const QString &text){return mismatch(text).isEmpty();};
     check(matches("DNS configuration\n"+first+second),"complete owned resolvers were not recognized");
-    check(!matches(first),"partial namespace publication was ready");
-    check(!matches((first+second).replace("resolver #1\n","")),"headerless fields were accepted as active resolvers");
-    check(!matches(first+resolver(domains.last(),"192.0.2.53")),"foreign DNS server was ready");
+    check(mismatch(first)=="matched=1 expected=2","partial publication must report only the counts");
+    check(mismatch((first+second).replace("resolver #1\n",""))=="invalid_snapshot","headerless fields were accepted as active resolvers");
+    check(mismatch(first+resolver(domains.last(),"192.0.2.53"))=="conflicting_resolver","foreign DNS server was ready");
     check(!matches(first+resolver(domains.last(),"198.18.0.2",13)),"old interface resolver was ready");
     check(!matches(first+resolver(domains.last(),"198.18.0.2",13,"Scoped, Request A records")),"ordinary scoped resolver stood in for supplemental routing");
     check(!matches(first+resolver(domains.last(),"198.18.0.2",0,"Supplemental, Scoped")),"scoped flags without an interface were accepted");
