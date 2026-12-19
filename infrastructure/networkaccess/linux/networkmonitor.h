@@ -3,12 +3,8 @@
 #include <QFileSystemWatcher>
 #include <QSocketNotifier>
 #include <QTimer>
-#include <memory>
 
-// Event-driven signals that the original network may have changed: kernel
-// link, address and route notifications over one netlink socket, plus edits
-// to the resolver files. This replaces periodic full-snapshot polling, so an
-// unchanged connection never triggers a refresh and every real change does.
+// Normally event driven. A failed kernel or file watch falls back to periodic observation.
 class LinuxNetworkMonitor final : public QObject
 {
     Q_OBJECT
@@ -24,16 +20,14 @@ signals:
     void networkChanged();
 
 private:
+    void fallback(const char *stage, int error);
+    void closeSocket();
+    void drain();
     void schedule();
     void rearmResolverWatch();
 
-    // Created only after the netlink socket is up; absent when kernel
-    // notifications are unavailable.
-    std::unique_ptr<QSocketNotifier> notifier;
+    QSocketNotifier notifier{QSocketNotifier::Read};
     QTimer coalesce;
-    QTimer watchRetry;
     QFileSystemWatcher files;
-    // The intended watch list: QFileSystemWatcher drops a replaced file from
-    // files(), so re-arming must consult this list, not the watcher itself.
     QStringList watchPaths;
 };

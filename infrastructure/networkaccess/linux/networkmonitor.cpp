@@ -1,113 +1,108 @@
 #include "infrastructure/networkaccess/linux/networkmonitor.h"
-#include <QDir>
+#include <QFileInfo>
 #include <linux/netlink.h>
 #include <linux/rtnetlink.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <cerrno>
-#include <memory>
 
 namespace {
-// Groups that cover everything the protection checks observe: the default
-// exit (routes, interfaces, addresses) and the resolver snapshot (file edits
-// surface through the file watcher; a resolv.conf replacement also shows up
-// as filesystem activity).
 constexpr unsigned NetlinkGroups = RTMGRP_LINK
     | RTMGRP_IPV4_IFADDR | RTMGRP_IPV4_ROUTE
     | RTMGRP_IPV6_IFADDR | RTMGRP_IPV6_ROUTE;
-
-// Coalesce a burst of kernel events (a DHCP renew, a link flap) into one
-// refresh request.
 constexpr int CoalesceMs = 250;
-
-QStringList watchedResolverPaths()
-{
-    QStringList paths;
-    for (const auto &path : {QStringLiteral("/etc/resolv.conf"),
-                             QStringLiteral("/run/systemd/resolve/resolv.conf"),
-                             QStringLiteral("/run/systemd/resolve/stub-resolv.conf")}) {
-        const QFileInfo info(path);
-        if (info.exists() || info.isSymLink()) paths.append(path);
-    }
-    if (QDir(QStringLiteral("/run/systemd/resolve")).exists()) paths.append(QStringLiteral("/run/systemd/resolve"));
-    // The parent directory catches the recreation half of a resolver swap
-    // (write to a temporary file, rename over the watched path), which the
-    // per-file watch reports only as a removal.
-    if (paths.contains(QStringLiteral("/etc/resolv.conf"))) paths.append(QStringLiteral("/etc"));
-    return paths;
-}
+constexpr int FallbackMs = 2000;
 }
 
 LinuxNetworkMonitor::LinuxNetworkMonitor(int monitorFd, QObject *parent, const QStringList &resolverPaths)
-    : QObject(parent)
+    : QObject(parent), watchPaths(resolverPaths)
 {
+    coalesce.setSingleShot(true);
+    coalesce.setInterval(CoalesceMs);
+    connect(&coalesce, &QTimer::timeout, this, [this] {
+        if (coalesce.isSingleShot()) rearmResolverWatch();
+        emit networkChanged();
+    });
+
     int fd = monitorFd;
     if (fd < 0) {
         fd = ::socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE);
-        if (fd < 0) return; // Without kernel notifications the session simply stops auto-refreshing.
+        if (fd < 0) { fallback("socket", errno); return; }
         sockaddr_nl address{};
         address.nl_family = AF_NETLINK;
         address.nl_groups = NetlinkGroups;
         if (::bind(fd, reinterpret_cast<const sockaddr *>(&address), sizeof(address)) != 0) {
+            const int error = errno;
             ::close(fd);
-            return;
+            fallback("bind", error); return;
         }
     }
-    notifier = std::make_unique<QSocketNotifier>(fd, QSocketNotifier::Type::Read, this);
-    notifier->setEnabled(true);
-    connect(notifier.get(), &QSocketNotifier::activated, this, [this] { schedule(); });
+    notifier.setSocket(fd);
+    notifier.setEnabled(true);
+    connect(&notifier, &QSocketNotifier::activated, this, &LinuxNetworkMonitor::drain);
 
-    coalesce.setSingleShot(true);
-    coalesce.setInterval(CoalesceMs);
-    connect(&coalesce, &QTimer::timeout, this, &LinuxNetworkMonitor::networkChanged);
-
-    const auto paths = resolverPaths.isEmpty() ? watchedResolverPaths() : resolverPaths;
-    if (!paths.isEmpty()) {
-        watchPaths = paths;
-        connect(&files, &QFileSystemWatcher::fileChanged, this, [this](const QString &) {
-            schedule();
-            rearmResolverWatch();
-            // The replacement may land after this removal event; one retry
-            // re-arms a file that reappears without a directory event.
-            watchRetry.start();
-        });
-        connect(&files, &QFileSystemWatcher::directoryChanged, this, [this](const QString &) {
-            schedule();
-            rearmResolverWatch();
-        });
-        files.addPaths(paths);
-        watchRetry.setSingleShot(true);
-        watchRetry.setInterval(CoalesceMs);
-        connect(&watchRetry, &QTimer::timeout, this, [this] { rearmResolverWatch(); });
-    }
+    // Directory watches catch delayed replacement of a removed resolver file.
+    if (watchPaths.isEmpty())
+        watchPaths = {"/etc/resolv.conf", "/etc", "/run/systemd/resolve/resolv.conf",
+                      "/run/systemd/resolve/stub-resolv.conf", "/run/systemd/resolve"};
+    connect(&files, &QFileSystemWatcher::fileChanged, this, &LinuxNetworkMonitor::schedule);
+    connect(&files, &QFileSystemWatcher::directoryChanged, this, [this] {
+        // Replacing a symlink leaves the file watch attached to the old target.
+        const auto watched = files.files();
+        if (!watched.isEmpty()) files.removePaths(watched);
+        schedule();
+    });
+    rearmResolverWatch();
 }
 
 LinuxNetworkMonitor::~LinuxNetworkMonitor()
 {
-    const int fd = notifier ? notifier->socket() : -1;
-    if (fd >= 0) ::close(fd);
+    closeSocket();
+}
+
+void LinuxNetworkMonitor::closeSocket()
+{
+    if (notifier.isValid()) {
+        const int fd = notifier.socket();
+        notifier.setEnabled(false);
+        notifier.setSocket(-1);
+        ::close(fd);
+    }
+}
+
+void LinuxNetworkMonitor::fallback(const char *stage, int error)
+{
+    closeSocket();
+    if (error) qWarning("linux_network_monitor stage=%s errno=%d fallback_ms=%d", stage, error, FallbackMs);
+    else qWarning("linux_network_monitor stage=%s fallback_ms=%d", stage, FallbackMs);
+    coalesce.setSingleShot(false);
+    coalesce.start(FallbackMs);
+}
+
+void LinuxNetworkMonitor::drain()
+{
+    // Bound work per activation so a busy route socket cannot starve the UI.
+    char byte;
+    for (int count = 0; count < 64; ++count) {
+        const auto n = ::recv(notifier.socket(), &byte, 1, MSG_DONTWAIT | MSG_TRUNC);
+        if (n > 0 || (n < 0 && errno == EINTR)) continue;
+        if (n < 0 && (errno == EAGAIN || errno == ENOBUFS)) break;
+        if (n == 0) return fallback("eof", 0);
+        return fallback("receive", errno);
+    }
+    schedule();
 }
 
 void LinuxNetworkMonitor::schedule()
 {
-    // Drain the socket so the notifier stops firing while the coalescer runs.
-    const int socket = notifier ? notifier->socket() : -1;
-    if (socket >= 0) {
-        char buffer[8192];
-        while (::recv(socket, buffer, sizeof(buffer), MSG_DONTWAIT) > 0) {
-        }
-    }
-    coalesce.start();
+    // Anchor the delay to the first event, even during continuous route changes.
+    if (!coalesce.isActive()) coalesce.start();
 }
 
 void LinuxNetworkMonitor::rearmResolverWatch()
 {
-    // QFileSystemWatcher silently stops watching a file that is replaced (the
-    // resolver swap deletes the watched inode and creates a new one), so a
-    // resolver substitution would otherwise end auto-refreshing. Re-arm every
-    // intended watch that is back on disk; addPath on a still-watched path is
-    // a no-op, and a path not yet recreated is caught by its directory watch
-    // or the retry timer.
-    for (const auto &candidate : watchPaths)
-        if (QFileInfo::exists(candidate)) files.addPath(candidate);
+    const auto watched = files.files() + files.directories();
+    for (const auto &path : watchPaths)
+        if (!watched.contains(path) && QFileInfo::exists(path) && !files.addPath(path) && QFileInfo::exists(path))
+            return fallback("resolver_watch", 0);
 }
