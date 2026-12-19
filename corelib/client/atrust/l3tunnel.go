@@ -2,6 +2,7 @@ package atrust
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -160,8 +161,9 @@ func (t *L3Tunnel) Close() {
 		t.conntrackMgrs = make(map[string]*conntrackMgr)
 		t.connsMu.Unlock()
 
-		for _, conn := range conns {
-			_ = conn.Close()
+		timedOut := closeTunnels(conns, func(conn *l3TunnelConn) *tls.Conn { return conn.tlsConn })
+		if timedOut && t.client != nil && t.client.diagnostic != nil {
+			t.client.diagnostic("l3_close_timeout")
 		}
 		t.workers.Wait()
 		for _, conn := range conns {

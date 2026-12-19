@@ -658,6 +658,7 @@ void EmbeddedCoreEngine::deliver(quint64 id, const QJsonObject &event, const QJs
     if (type == "terminal") {
         active = false;
         const auto status = event["status"].toInt(JC_INTERNAL);
+        for (const auto &warning : event["cleanup"].toArray()) emit diagnostic(warning.toString());
         emit finished(connectionError(status));
         return;
     }

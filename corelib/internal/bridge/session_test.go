@@ -190,6 +190,7 @@ func TestBoundedQueuePreservesAuthenticationAndTerminal(t *testing.T) {
 		}
 		close(full)
 		_, status := s.Authenticate(ctx, Challenge{Kind: "sms"})
+		s.Diagnostic("tcp_close_timeout")
 		return status
 	})
 	h := create(t, e)
@@ -220,7 +221,7 @@ func TestBoundedQueuePreservesAuthenticationAndTerminal(t *testing.T) {
 		var ev event
 		json.Unmarshal(data, &ev)
 		auth = auth || ev.Type == "authentication"
-		terminal = terminal || ev.Type == "terminal"
+		terminal = terminal || ev.Type == "terminal" && ev.Status == Cancelled && strings.Join(ev.Cleanup, ",") == "tcp_close_timeout"
 	}
 	if !auth || !terminal {
 		t.Fatal("terminal lost")
@@ -403,8 +404,14 @@ func TestPanicRedactionAndLimits(t *testing.T) {
 }
 
 func TestStopPreservesCleanupFailure(t *testing.T) {
-	e := New(func(ctx context.Context, _ Config, _ *Session) Status {
+	e := New(func(ctx context.Context, _ Config, s *Session) Status {
 		<-ctx.Done()
+		if s.generation == 1 {
+			s.Diagnostic("tcp_close_timeout")
+			s.Diagnostic("tcp_close_timeout")
+			s.Diagnostic("l3_close_timeout")
+			s.Diagnostic("private-password")
+		}
 		return Internal
 	})
 	h := create(t, e)
@@ -413,8 +420,13 @@ func TestStopPreservesCleanupFailure(t *testing.T) {
 	if e.Stop(h, 1000) != OK {
 		t.Fatal("stop failed")
 	}
-	if ev := read(t, e, h); ev.Status != Internal {
+	if ev := read(t, e, h); ev.Status != Internal || strings.Join(ev.Cleanup, ",") != "tcp_close_timeout,l3_close_timeout" {
 		t.Fatal("cleanup failure hidden", ev)
+	}
+	e.Start(h, []byte(configJSON))
+	read(t, e, h)
+	if e.Stop(h, 1000) != OK || len(read(t, e, h).Cleanup) != 0 {
+		t.Fatal("cleanup warnings leaked across generations")
 	}
 }
 

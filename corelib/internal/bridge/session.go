@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -38,6 +39,7 @@ type event struct {
 	State         string               `json:"state,omitempty"`
 	Status        Status               `json:"status"`
 	Message       string               `json:"message,omitempty"`
+	Cleanup       []string             `json:"cleanup,omitempty"`
 	Code          string               `json:"code,omitempty"`
 	RequestID     uint64               `json:"request_id,omitempty,string"`
 	Challenge     *Challenge           `json:"challenge,omitempty"`
@@ -94,6 +96,7 @@ type Session struct {
 	readWake          chan struct{}
 	queue             []queued
 	diagnostics       int
+	cleanup           []string
 	auth              *pending
 	policy            *policy.ProtectionPolicy
 	policyRevision    uint64
@@ -182,6 +185,7 @@ func (e *Engine) Start(handle uint64, input []byte) (uint64, Status) {
 	s.policy, s.policyRevision, s.captureOperation = config.initialPolicy, 0, s.resourceOperation && !config.LocalProxy
 	s.resources, s.resourcesStatus = nil, Busy
 	s.coexistence = nil
+	s.cleanup = nil
 	s.push(event{Type: "state", State: "starting"})
 	e.active = s
 	go e.execute(ctx, config, s)
@@ -211,7 +215,7 @@ func (e *Engine) execute(ctx context.Context, config Config, s *Session) {
 		s.cancel()
 		s.running = false
 		s.resources = nil
-		s.push(event{Type: "terminal", Status: status, Message: status.Message()})
+		s.push(event{Type: "terminal", Status: status, Message: status.Message(), Cleanup: s.cleanup})
 		e.active = nil
 		close(s.done)
 	}()
@@ -301,6 +305,17 @@ func (s *Session) Observe(stage, result string) Status {
 // Diagnostic accepts stable codes, never arbitrary server responses or credentials.
 func (s *Session) Diagnostic(code string) Status {
 	switch code {
+	case "tcp_close_timeout", "l3_close_timeout":
+		// The terminal event survives cancellation and a full diagnostics queue.
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if !s.running {
+			return Cancelled
+		}
+		if !slices.Contains(s.cleanup, code) {
+			s.cleanup = append(s.cleanup, code)
+		}
+		return OK
 	case "local_controller_real_dns", "local_controller_unavailable", "local_controller_ambiguous",
 		"socks_dns_failed", "socks_destination_denied", "socks_tunnel_node_unreachable", "socks_campus_dial_failed",
 		"http_dns_failed", "http_destination_denied", "http_tunnel_node_unreachable", "http_dial_failed",

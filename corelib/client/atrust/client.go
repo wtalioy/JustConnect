@@ -148,8 +148,12 @@ func (c *Client) Close() {
 			connections = append(connections, conn)
 		}
 		c.tcpMu.Unlock()
-		for _, conn := range connections {
-			_ = conn.Close()
+		timedOut := closeTunnels(connections, func(conn *tcpTunnelConn) *tls.Conn {
+			secure, _ := conn.tlsConn.(*tls.Conn)
+			return secure
+		})
+		if timedOut && c.diagnostic != nil {
+			c.diagnostic("tcp_close_timeout")
 		}
 		if c.authSession != nil {
 			c.authSession.Close()
