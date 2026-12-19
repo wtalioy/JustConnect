@@ -4,10 +4,7 @@
 #include "infrastructure/systemproxy/proxychanges.h"
 #include "infrastructure/process/command.h"
 #include <QLocalSocket>
-#include <QNetworkAccessManager>
-#include <QNetworkProxy>
-#include <QNetworkReply>
-#include <QNetworkRequest>
+#include "coexistence_http.h"
 #include <QRegularExpression>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -86,21 +83,8 @@ public:
                 "actual service browser endpoint belongs to the published frontend");
             else check(port == 0,"OFF remains disabled in actual network preferences");
             browser.setProxy(enabled ? QNetworkProxy(QNetworkProxy::HttpProxy,"127.0.0.1",quint16(port)) : QNetworkProxy(QNetworkProxy::NoProxy));
-            QNetworkRequest request{QUrl(url)}; request.setTransferTimeout(5000);
-            request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
-            request.setRawHeader("Connection","close");
-            // Each exit assertion needs a new TCP flow, not a cached connection from the previous TUN state.
-            if (url == runtime["ordinary_url"].toString()) {
-                request.setRawHeader("Host",runtime["ordinary_host"].toString().toLatin1());
-                request.setAttribute(QNetworkRequest::ConnectionCacheExpiryTimeoutSecondsAttribute,-1);
-            }
-            auto *reply = browser.get(request); until([&] { return reply->isFinished(); });
-            const auto code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            const auto body = reply->readAll();
-            const bool okay = reply->error() == QNetworkReply::NoError && code >= 200 && code < 400;
-            if (!okay) std::cerr << "CHECK: macOS HTTP " << url.toStdString() << " proxy=" << enabled
-                << " status=" << code << " error=" << int(reply->error()) << " " << reply->errorString().toStdString() << '\n';
-            reply->deleteLater(); return qMakePair(okay,body);
+            const auto host = url == runtime["ordinary_url"].toString() ? runtime["ordinary_host"].toString().toLatin1() : QByteArray{};
+            return browserGet(browser, url, host);
         };
         systemProxy(false);
         until([&] { return !proxy.isBusy() && !proxy.needsCleanup(); });
