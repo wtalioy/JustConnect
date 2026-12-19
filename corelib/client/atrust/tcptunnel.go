@@ -291,23 +291,24 @@ func (c *tcpTunnelConn) Read(b []byte) (int, error) {
 			if length == 0 {
 				continue
 			}
-			if length <= len(b) {
-				if _, err := io.ReadFull(c.reader, b[:length]); err != nil {
-					return 0, err
-				}
-				return length, nil
-			}
-
-			if cap(c.readBuf) < length {
-				c.readBuf = make([]byte, length)
-			}
-			c.readBuf = c.readBuf[:length]
-			if _, err := io.ReadFull(c.reader, c.readBuf); err != nil {
+			n := min(length, len(b))
+			if _, err := io.ReadFull(c.reader, b[:n]); err != nil {
 				return 0, err
 			}
-
-			n := copy(b, c.readBuf)
-			c.readPending = length - n
+			// Retain only the overflow, but publish nothing until the frame is complete.
+			if rest := length - n; rest > 0 {
+				if cap(c.readBuf) < rest {
+					c.readBuf = make([]byte, rest)
+				}
+				c.readBuf = c.readBuf[:rest]
+				if _, err := io.ReadFull(c.reader, c.readBuf); err != nil {
+					if err == io.EOF {
+						err = io.ErrUnexpectedEOF
+					}
+					return 0, err
+				}
+				c.readPending = rest
+			}
 			return n, nil
 		case header[0] == 0x01 && header[1] == 0x01:
 			return 0, io.EOF

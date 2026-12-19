@@ -63,7 +63,7 @@ func BenchmarkTCPTunnelRead(b *testing.B) {
 }
 
 func TestTCPTunnelReadDecodesDownstreamFramesAcrossBufferSizes(t *testing.T) {
-	for _, bufferSize := range []int{2, 5, 16} {
+	for _, bufferSize := range []int{2, 3, 5, 16} {
 		t.Run(fmt.Sprintf("buffer_%d", bufferSize), func(t *testing.T) {
 			frames := []byte("\x01\x00\x00\x05hello\x01\x00\x00\x01!\x01\x00\x00\x05world")
 			frames = append(frames, []byte("\x01\x00\x00\x05bad")...)
@@ -82,6 +82,9 @@ func TestTCPTunnelReadDecodesDownstreamFramesAcrossBufferSizes(t *testing.T) {
 			}
 			if string(got) != "hello!world" {
 				t.Fatalf("Read() payload = %q, want %q", got, "hello!world")
+			}
+			if n, err := conn.Read(buf); n != 0 || !errors.Is(err, io.EOF) {
+				t.Fatalf("bytes remained after truncated frame: %d, %v", n, err)
 			}
 		})
 	}
