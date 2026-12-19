@@ -208,6 +208,7 @@ bool WindowsNetworkAccess::updateOriginalView()
 void WindowsNetworkAccess::fail(Result result)
 {
     if(stage==Stage::Idle)return;
+    result.mayHaveChanged |= mutationPossible;
     const auto previous=stage;stage=Stage::Prepared;observation.stop();pendingFailure=result;
     policy->setNetworkBusy(generation,false);
     if(previous==Stage::Preparing)emit prepared(attempt,result);

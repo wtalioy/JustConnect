@@ -607,9 +607,19 @@ bool dohSupported(Session &session, const wchar_t *name)
     return true;
 }
 struct NrptResult {std::string json;Namespaces names;};
+#ifdef JC_DNS_READER_TESTING
+int injectedNrptFailures = 0;
+#endif
 NrptResult nrpt(Session &session, const wchar_t *name, bool emptyFixture)
 {
     trace("nrpt");
+#ifdef JC_DNS_READER_TESTING
+    if (injectedNrptFailures < 0) require(MI_RESULT_ACCESS_DENIED);
+    if (injectedNrptFailures > 0) {
+        --injectedNrptFailures;
+        require(MI_RESULT_FAILED);
+    }
+#endif
     MI_Instance *parameters = nullptr;
     require(MI_Application_NewInstance(&session.application, L"Parameters", nullptr, &parameters));
     struct Release { MI_Instance *instance; ~Release() { MI_Instance_Delete(instance); } } release{parameters};
@@ -653,11 +663,21 @@ std::string snapshot(const wchar_t *nrptClass, const wchar_t *dohClass, bool emp
     Session session;
     session.open();
     NrptResult policies;PolicyRecords records;
+    bool retried = false;
     for(;;){
         if(GetTickCount64()-started>=WindowsDNS::SnapshotTimeoutMs)throw std::runtime_error("native NRPT source convergence timeout");
         PolicyRecords beforeRecords,afterRecords;
         const auto before=policySources(&beforeRecords);
-        policies=nrpt(session,nrptClass,emptyFixture);
+        try {
+            policies=nrpt(session,nrptClass,emptyFixture);
+        } catch (const ProviderFailure &failure) {
+            // Effective NRPT can briefly fail after a policy change. Recheck both sources too.
+            if (retried || failure.code != MI_RESULT_FAILED) throw;
+            retried = true;
+            trace("nrpt_retry");
+            Sleep(WindowsDNS::ConsistencyPollMs);
+            continue;
+        }
         const auto after=policySources(&afterRecords);
         // The effective provider can lag deletion; do not adopt an unbacked scope as original policy.
         if(before==after && beforeRecords==afterRecords && backedBySources(policies.names,after)){records=std::move(afterRecords);break;}
@@ -772,6 +792,11 @@ int main(int argc, char **argv) try
     if (argc == 2 && std::strcmp(argv[1], "--missing-doh") == 0) dohClass = L"JustConnectMissingDnsClass";
     else if (argc == 2 && std::strcmp(argv[1], "--missing-nrpt") == 0) nrptClass = L"JustConnectMissingDnsClass";
     else if (argc == 2 && std::strcmp(argv[1], "--empty-nrpt") == 0) emptyFixture = true;
+#ifdef _WIN32
+    else if (argc == 2 && std::strcmp(argv[1], "--transient-nrpt") == 0) injectedNrptFailures = 1;
+    else if (argc == 2 && std::strcmp(argv[1], "--failed-nrpt") == 0) injectedNrptFailures = 2;
+    else if (argc == 2 && std::strcmp(argv[1], "--denied-nrpt") == 0) injectedNrptFailures = -1;
+#endif
     else
 #endif
     if (argc != 1) throw std::runtime_error("arguments");

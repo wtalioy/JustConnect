@@ -6,6 +6,7 @@
 #include <QRegularExpression>
 #include <QCoreApplication>
 #include <QDir>
+#include <QDebug>
 #include <QHostAddress>
 #include <QUuid>
 #include <QSet>
@@ -149,11 +150,12 @@ DnsSnapshot readWindowsDnsSnapshot(const PlatformCommandRunner &runner)
 #endif
     const QStringList arguments;
     const auto command = runner ? runner(program, arguments) : runPlatformCommand(program, arguments, WindowsDNS::SnapshotTimeoutMs);
+    const bool retried = command.standardError.contains("JCDNS phase=nrpt_retry ");
     if (!command.result.succeeded()) {
         auto result = command.result;
         const QRegularExpression phase(QStringLiteral("^JCDNS phase=([A-Za-z0-9_]{1,64}) elapsed_ms=([0-9]{1,8})$"));
         const QRegularExpression provider(QStringLiteral("^Native DNS provider failed with code ([0-9]{1,10})(?:: permission denied)?; no partial snapshot published\\.$"));
-        const QStringList stages{"native", "local_session", "nrpt_sources", "nrpt", "nrpt_rows", "nrpt_consistency", "doh_class", "adapter_dns", "global_dns", "serialize",
+        const QStringList stages{"native", "local_session", "nrpt_sources", "nrpt", "nrpt_rows", "nrpt_consistency", "nrpt_retry", "doh_class", "adapter_dns", "global_dns", "serialize",
             "MSFT_DNSClientDohServerAddress", "MSFT_DNSClientServerAddress", "MSFT_DNSClient", "MSFT_DNSClientGlobalSetting"};
         QString last, providerCode;
         for (const auto &line : command.standardError.split('\n')) {
@@ -165,6 +167,7 @@ DnsSnapshot readWindowsDnsSnapshot(const PlatformCommandRunner &runner)
             if (failure.hasMatch()) providerCode = failure.captured(1);
         }
         result.detail += last;
+        if (retried) result.detail += QStringLiteral(" (NRPT retry after provider code 1)");
         if (!providerCode.isEmpty()) result.detail += QStringLiteral(" (DNS provider code %1)").arg(providerCode);
         return {result, {}};
     }
@@ -174,5 +177,6 @@ DnsSnapshot readWindowsDnsSnapshot(const PlatformCommandRunner &runner)
     const auto document = QJsonDocument::fromJson(bytes, &error);
     if (error.error != QJsonParseError::NoError || !document.isObject() || !valid(document.object()))
         return {{Status::Failed, "Invalid system resolver snapshot"}, {}};
+    if (retried) qInfo("Windows DNS: NRPT read recovered after provider code 1");
     return {{}, document.object()};
 }
