@@ -7,6 +7,7 @@
 #include <QHash>
 #include <QMenu>
 #include <QSettings>
+#include <QStyle>
 #include <QTimer>
 
 #include "application/applicationconstants.h"
@@ -391,7 +392,14 @@ void MainWindow::updateConnectionState(ConnectionState state)
 
     const bool primary = state == ConnectionState::Disconnected || state == ConnectionState::Failed
         || state == ConnectionState::Interrupted || (state == ConnectionState::Stopping && recoveryFailed);
-    PresentationHelpers::setButtonStyleFlag(ui->connectButton,"primaryAction",primary);
+    auto *button=ui->connectButton;
+    if (button->property("primaryAction")==QVariant(primary)) return;
+    button->setProperty("primaryAction",primary);
+    if (button->testAttribute(Qt::WA_WState_Polished)) {
+        button->style()->unpolish(button);
+        button->style()->polish(button);
+        button->update();
+    }
 }
 
 void MainWindow::updateMaintenanceDetails()

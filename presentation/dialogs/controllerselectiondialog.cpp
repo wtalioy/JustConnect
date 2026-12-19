@@ -19,7 +19,10 @@ ControllerSelectionDialog::ControllerSelectionDialog(QWidget *parent,bool settin
     setFixedWidth(qMin(520,screen()->availableGeometry().width()-32));
     auto *layout=new QVBoxLayout(this);
     layout->setContentsMargins(24,24,24,24);
-    layout->setSpacing(8);
+    layout->setSpacing(12);
+    hint=new QLabel(this);
+    hint->setWordWrap(true);
+    layout->addWidget(hint);
 
     choices=new QComboBox(this);
     choices->setObjectName("controllerChoices");
@@ -32,13 +35,10 @@ ControllerSelectionDialog::ControllerSelectionDialog(QWidget *parent,bool settin
     retry->setAutoDefault(false);
     PresentationHelpers::setButtonIcon(retry,":/resource/refresh.svg");
     auto *selector=new QHBoxLayout;
+    selector->setSpacing(8);
     selector->addWidget(choices,1);
     selector->addWidget(retry);
     layout->addLayout(selector);
-    hint=new QLabel(this);
-    hint->setWordWrap(true);
-    hint->setProperty("secondary",true);
-    layout->addWidget(hint);
 
     address=new QLineEdit(this);
     address->setObjectName("controllerAddress");
@@ -53,11 +53,8 @@ ControllerSelectionDialog::ControllerSelectionDialog(QWidget *parent,bool settin
     layout->addWidget(error);
 
     auto *buttons=new LocalizedButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,this);
-    buttons->setTranslation([buttons,settings] {
-        PresentationHelpers::setSubmitText(buttons,settings ? tr("Save") : tr("Use controller"));
-    });
     submit=buttons->button(QDialogButtonBox::Ok);
-    layout->addSpacing(12);
+    buttons->setTranslation([this]{submit->setText(this->settings ? tr("Save") : tr("Use controller"));});
     layout->addWidget(buttons);
     connect(buttons,&QDialogButtonBox::rejected,this,&QDialog::reject);
     connect(buttons,&QDialogButtonBox::accepted,this,[this] {
@@ -146,7 +143,7 @@ void ControllerSelectionDialog::translate()
     address->setPlaceholderText(tr("A loopback HTTP(S), unix:// or pipe:// address"));
     if (!retry->isEnabled()) hint->setText(tr("Looking for local controllers…"));
     else if (!available) hint->setText(tr("Automatic discovery is unavailable. Retry or enter a local controller address."));
-    else hint->setText(settings ? tr("Changes apply to the next connection.") : tr("Select an instance or enter its local address."));
+    else hint->setText(settings ? tr("Choose the local controller to use. Changes apply to the next connection.") : tr("Select an instance or enter its local address."));
     showError(problem);
 }
 

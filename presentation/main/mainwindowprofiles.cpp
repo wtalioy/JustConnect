@@ -51,7 +51,6 @@ std::optional<QString> MainWindow::requestConnectionName(const QString &initial,
     label->setObjectName("connectionNameLabel");
     auto *name=new QLineEdit(initial,&dialog);
     name->setObjectName("connectionNameEdit");
-    if (adding) name->setPlaceholderText(tr("Automatic name"));
     label->setBuddy(name);
     auto *hint=new QLabel(&dialog);
     hint->setObjectName("connectionNameHint");
@@ -99,9 +98,10 @@ std::optional<QString> MainWindow::requestConnectionName(const QString &initial,
         const auto text=name->text().trimmed();
         const auto id=savedConnections->normalizeConnectionId(text);
         const bool automatic=adding && text.isEmpty();
+        name->setToolTip(automatic ? tr("Automatic name") : QString());
         const bool taken=id!=initial && existing.contains(id);
         primary->setEnabled(automatic || (!id.isEmpty() && id!=initial && (adding || !taken)));
-        QString help=tr("Use A–Z, a–z, 0–9, underscores or hyphens.");
+        QString help=tr("Use letters, numbers, underscores or hyphens.");
         if (!automatic && id.isEmpty()) help=tr("Enter a letter A–Z, a digit or a hyphen.");
         else if (taken) help=adding ? tr("A number will be added to keep both names.") : tr("This name is already in use.");
         else if (text!=id) help=tr("Will be saved as “%1”.").arg(id);

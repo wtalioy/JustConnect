@@ -10,7 +10,6 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QLineEdit>
-#include "presentation/presentationhelpers.h"
 #include <QPushButton>
 
 GraphCaptchaWindow::GraphCaptchaWindow(QWidget *parent) : QDialog(parent), ui(new Ui::GraphCaptchaWindow)
@@ -22,7 +21,7 @@ GraphCaptchaWindow::GraphCaptchaWindow(QWidget *parent) : QDialog(parent), ui(ne
     auto *reset=ui->buttonBox->button(QDialogButtonBox::Reset);
     reset->setAutoDefault(false);
     ui->buttonBox->setTranslation([this,reset] {
-        PresentationHelpers::setSubmitText(ui->buttonBox,tr("Verify"));
+        ui->buttonBox->button(QDialogButtonBox::Ok)->setText(tr("Verify"));
         reset->setText(tr("Clear points"));
     });
     connect(ui->codeEdit, &QLineEdit::textChanged, this, &GraphCaptchaWindow::validate);

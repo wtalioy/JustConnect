@@ -8,7 +8,6 @@
 #include <QClipboard>
 #include <QDate>
 #include <QDialog>
-#include <QDialogButtonBox>
 #include <QEvent>
 #include <QFormLayout>
 #include <QLabel>
@@ -295,25 +294,6 @@ bool PresentationHelpers::setTreeRows(QTreeWidget *tree,const QList<QStringList>
         }
     }
     return changed;
-}
-
-void PresentationHelpers::setButtonStyleFlag(QAbstractButton *button,const char *property,bool enabled)
-{
-    if (button->property(property)==QVariant(enabled)) return;
-    button->setProperty(property,enabled);
-    if (button->testAttribute(Qt::WA_WState_Polished)) {
-        button->style()->unpolish(button);
-        button->style()->polish(button);
-        button->update();
-    }
-}
-
-void PresentationHelpers::setSubmitText(QDialogButtonBox *buttons,const QString &text)
-{
-    auto *submit=buttons->button(QDialogButtonBox::Ok);
-    submit->setText(text);
-    for (auto *button : buttons->buttons())
-        setButtonStyleFlag(button,"promptPrimary",button==submit);
 }
 
 void PresentationHelpers::setButtonIcon(QAbstractButton *button,const QString &path)

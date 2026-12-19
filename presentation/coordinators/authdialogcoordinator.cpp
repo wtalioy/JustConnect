@@ -102,8 +102,8 @@ void AuthDialogCoordinator::requestPhoneNumber(
     layout->addWidget(saveCheckBox);
 
     auto *buttonBox = new LocalizedButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,dialog);
-    buttonBox->setTranslation([buttonBox]{PresentationHelpers::setSubmitText(buttonBox,tr("Continue"));});
     auto *submit=buttonBox->button(QDialogButtonBox::Ok);
+    buttonBox->setTranslation([submit]{submit->setText(tr("Continue"));});
     const auto validate=[submit,countryCodeEdit,phoneNumberEdit] {
         submit->setEnabled(!countryCodeEdit->text().trimmed().isEmpty() && !phoneNumberEdit->text().trimmed().isEmpty());
     };
@@ -196,8 +196,8 @@ void AuthDialogCoordinator::requestAuthentication(const QJsonObject &request, co
         skip->setVisible(canSkip);
         layout->addWidget(skip);
         auto *buttons = new LocalizedButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dialog);
-        buttons->setTranslation([buttons]{PresentationHelpers::setSubmitText(buttons,tr("Verify"));});
         auto *ok = buttons->button(QDialogButtonBox::Ok);
+        buttons->setTranslation([ok]{ok->setText(tr("Verify"));});
         layout->addWidget(buttons);
         const auto submittedCode = [code,kind] {
             // RADIUS can accept a passphrase with significant spaces.

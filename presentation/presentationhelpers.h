@@ -13,7 +13,6 @@ class QWidget;
 class QLineEdit;
 class QAction;
 class QAbstractButton;
-class QDialogButtonBox;
 class QBoxLayout;
 class QLabel;
 class QProgressBar;
@@ -80,8 +79,6 @@ void showMessage(QWidget *parent,const QString &title,const QString &body,
 QAction *passwordVisibilityAction(QLineEdit *field);
 void setButtonIcon(QAbstractButton *button,const QString &path);
 std::function<void(const QString &)> copyWithFeedback(QAbstractButton *button);
-void setButtonStyleFlag(QAbstractButton *button,const char *property,bool enabled);
-void setSubmitText(QDialogButtonBox *buttons,const QString &text);
 void alignFormLabels(QWidget *page);
 bool setTreeRows(QTreeWidget *tree,const QList<QStringList> &rows);
 }

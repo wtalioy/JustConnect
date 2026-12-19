@@ -687,9 +687,10 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
                 "add explains its next step and shows naming rules as a secondary field hint");
             if (!report.isEmpty()) check(dialog->grab().save(QDir(report).filePath(reuse ? "add-same-server.png" : "add-connection-prompt.png")),
                 "save the native connection name dialog");
-            check(next->isEnabled() && !name->placeholderText().isEmpty(),"blank names explicitly use automatic naming");
+            check(next->isEnabled() && name->placeholderText().isEmpty() && name->toolTip()=="Automatic name",
+                "the empty field describes automatic naming on hover without showing a draft");
             name->setText(QString::fromUtf8("中文 / __"));
-            check(!next->isEnabled() && hint->text().contains("Enter"),"unusable names cannot silently become an automatic profile");
+            check(!next->isEnabled() && name->toolTip().isEmpty() && hint->text().contains("Enter"),"unusable names cannot silently become an automatic profile");
             name->setText(profile);
             check(next->isEnabled() && hint->text().contains("number"),"adding a duplicate explains automatic numbering");
             name->setText("  Work / _ lab ");

@@ -1193,10 +1193,6 @@ The account stays linked. To use another account, add a connection.</source>
         <translation>Clash 共存</translation>
     </message>
     <message>
-        <source>Changes apply to the next connection.</source>
-        <translation>更改将在下次连接时生效。</translation>
-    </message>
-    <message>
         <source>Automatic discovery is unavailable. Retry or enter a local controller address.</source>
         <translation>自动发现不可用，请重试或输入本地控制地址。</translation>
     </message>
@@ -1251,6 +1247,11 @@ The account stays linked. To use another account, add a connection.</source>
     <message>
         <source>Looking for local controllers…</source>
         <translation>正在查找本地控制接口…</translation>
+    </message>
+    <message>
+        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="64"/>
+        <source>Choose the local controller to use. Changes apply to the next connection.</source>
+        <translation>选择本地控制接口，下次连接时生效。</translation>
     </message>
 </context>
 <context>
@@ -1921,10 +1922,6 @@ Complete the legacy credential migration first, or add a new connection.</source
         <translation>留空自动命名</translation>
     </message>
     <message>
-        <source>Use A–Z, a–z, 0–9, underscores or hyphens.</source>
-        <translation>可使用英文字母、数字、下划线或连字符。</translation>
-    </message>
-    <message>
         <source>Enter a letter A–Z, a digit or a hyphen.</source>
         <translation>请至少输入一个英文字母、数字或连字符。</translation>
     </message>
@@ -2343,6 +2340,10 @@ Complete the legacy credential migration first, or add a new connection.</source
     <message>
         <source>Update cancelled</source>
         <translation>已取消更新</translation>
+    </message>
+    <message>
+        <source>Use letters, numbers, underscores or hyphens.</source>
+        <translation>可使用字母、数字、下划线或连字符。</translation>
     </message>
 </context>
 <context>
