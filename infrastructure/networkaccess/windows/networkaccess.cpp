@@ -268,7 +268,7 @@ void WindowsNetworkAccess::observeModel()
     const auto prefixes=updatedWindowsCapturePrefixes(model["resources"].toObject(),policy->confirmedProtection(),helper.ownedConfiguration(),originalSources);
     if(!prefixes){fail({Status::Failed,"Cannot confirm current campus capture scope.",true});return;}
     QStringList actual;for(const auto &item:helper.ownedConfiguration()["capture_prefixes"].toArray())actual.append(item.toString());actual.sort();auto expected=*prefixes;expected.sort();
-    if(actual!=expected){qCDebug(windowsNetworkAccessLog)<<"reconcile captures"<<actual<<"to"<<expected;helper.reconcile(*prefixes);return;}
+    if(actual!=expected){qCDebug(windowsNetworkAccessLog)<<"reconcile capture count"<<actual.size()<<"to"<<expected.size();helper.reconcile(*prefixes);return;}
     automaticPolicy=true;const auto status=policy->synchronizeProtection();
     if(status==CoreEngine::RequestStatus::Pending)return;
     automaticPolicy=false;
@@ -276,7 +276,8 @@ void WindowsNetworkAccess::observeModel()
 }
 void WindowsNetworkAccess::applyPolicy(const QJsonObject &value)
 {
-    qCDebug(windowsNetworkAccessLog)<<"apply policy"<<value;
+    qCDebug(windowsNetworkAccessLog)<<"apply policy, protected prefixes"<<value["protected"].toArray().size()
+                                   <<"names"<<value["protected_names"].toArray().size();
     const auto prefixes=updatedWindowsCapturePrefixes(policy->model()["resources"].toObject(),value,helper.ownedConfiguration(),originalSources);
     if(stage!=Stage::Ready || helper.state()!=HelperState::Active || !prefixes){
         const bool automatic=std::exchange(automaticPolicy,false);
