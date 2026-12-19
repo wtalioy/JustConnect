@@ -26,11 +26,11 @@ ApplicationPreferencesWidget::ApplicationPreferencesWidget(QWidget *parent) : QW
     behaviorGroup=new QGroupBox(this);
     layout->addWidget(behaviorGroup);
     auto *form=new QFormLayout(behaviorGroup);
+    form->setSizeConstraint(QLayout::SetMinimumSize);
     form->setContentsMargins(0,0,0,0);
     form->setVerticalSpacing(8);
     form->setFormAlignment(Qt::AlignLeft|Qt::AlignTop);
     form->setLabelAlignment(Qt::AlignLeft|Qt::AlignVCenter);
-    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
     form->setFieldGrowthPolicy(QFormLayout::FieldsStayAtSizeHint);
     const auto choice=[this,form](const char *name, QLabel *&label) {
         auto *combo=new QComboBox(behaviorGroup);
@@ -179,7 +179,11 @@ void ApplicationPreferencesWidget::fitChoices() {
     behavior->setMaximumWidth(behavior->sizeHint().width());
     const bool stacked=available<languageLabel->minimumWidth()+qMax(language->sizeHint().width(),behavior->sizeHint().width());
     auto *form=qobject_cast<QFormLayout *>(behaviorGroup->layout());
-    form->setRowWrapPolicy(stacked ? QFormLayout::WrapAllRows : QFormLayout::WrapLongRows);
+    const auto policy=stacked ? QFormLayout::WrapAllRows : QFormLayout::WrapLongRows;
+    if (form->rowWrapPolicy()==policy) return;
+    form->setRowWrapPolicy(policy);
+    // A scrollbar can change the width again before the next layout pass.
+    form->activate();
 }
 void ApplicationPreferencesWidget::resizeEvent(QResizeEvent *event) {
     QWidget::resizeEvent(event);

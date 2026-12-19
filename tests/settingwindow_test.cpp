@@ -370,9 +370,17 @@ static void exerciseSettings(QApplication &app,const QTemporaryDir &directory) {
     const auto savedController=QStringLiteral("http://127.0.0.1:31002");
     check(SavedConnectionStore().setControllerAddress(savedController),"seed the saved controller choice");
     ApplicationPreferencesWidget preferences(nullptr);
-    // Use the content's preferred width to exercise side-by-side rows; narrow wrapping has separate coverage.
     preferences.resize(preferences.sizeHint().expandedTo(QSize(540,560)));preferences.show();app.processEvents();
     check(checkFormRows(&preferences)==2,"check both global preference dropdown rows");
+    const auto *language=preferences.findChild<QComboBox *>("languageComboBox");
+    const auto *behavior=preferences.findChild<QComboBox *>("closeBehaviorComboBox");
+    const int wide=preferences.width();
+    preferences.resize(behavior->geometry().right(),preferences.height());
+    check(language->x()==behavior->x() && checkFormRows(&preferences)==0
+        && behavior->parentWidget()->contentsRect().contains(behavior->geometry()),
+        "both preference rows wrap in the same resize when the longer field misses by one pixel");
+    preferences.resize(wide,preferences.height());
+    check(checkFormRows(&preferences)==2,"both preference rows return to the same column immediately");
     const auto *chooser=preferences.findChild<QPushButton *>("controllerSettingsButton");
     for (auto *label:preferences.findChildren<QLabel *>())
         check(!label->text().contains(savedController),"settings do not expose the controller address on the overview");
