@@ -189,11 +189,8 @@ MainWindow::MainWindow(
         emit shutdownSettled(true);
         QMetaObject::invokeMethod(qApp, &QCoreApplication::quit, Qt::QueuedConnection);
     });
-    connect(connectionUiController,&ConnectionUiController::quitFailed,this,[this](const QString &code) {
+    connect(connectionUiController,&ConnectionUiController::quitFailed,this,[this] {
         emit shutdownSettled(false);
-        qWarning() << code << "core_active" << connectionSession->isActive()
-            << "proxy_busy" << systemProxySession->isBusy() << "proxy_unrestored" << systemProxySession->needsCleanup()
-            << "credential_work" << coordinator->credentials()->isBusy();
         if (property("systemShutdown").toBool()) return;
         PresentationHelpers::activateWindow(this);
         auto *message=new PresentationHelpers::PromptDialog(this,tr("Exit incomplete"),

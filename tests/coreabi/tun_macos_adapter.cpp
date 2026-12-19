@@ -209,7 +209,7 @@ int main(int argc,char **argv)
         publish(".authorizing"); until([&] { return QFileInfo::exists(marker+".cancel"); });
         if (exitAuthorization) {
             SystemProxySession proxy(std::make_unique<ProxyRecoveryBackend>());
-            ApplicationShutdown shutdown(&session,&proxy,[] { return false; });
+            ApplicationShutdown shutdown(&session,&proxy);
             bool closed = false;
             QObject::connect(&shutdown,&ApplicationShutdown::ready,&app,[&] { closed = true; app.quit(); });
             QObject::connect(&shutdown,&ApplicationShutdown::failed,[](const QString &) { check(false,"Pending authorization cannot block ordered application exit"); });

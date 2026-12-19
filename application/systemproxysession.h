@@ -3,6 +3,7 @@
 
 #include <memory>
 
+#include <QElapsedTimer>
 #include <QFutureWatcher>
 #include <QObject>
 
@@ -46,6 +47,7 @@ private:
 
     std::unique_ptr<SystemProxyBackend> backend;
     QFutureWatcher<OperationResult> operationWatcher;
+    QElapsedTimer operationTime;
     Operation currentOperation = Operation::None;
     bool enabled = false;
     bool uncertain = false;

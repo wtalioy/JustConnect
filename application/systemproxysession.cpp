@@ -72,6 +72,7 @@ bool SystemProxySession::startOperation(Operation operation, const SystemProxyCo
     if (isBusy() && !continuing) return false;
 
     currentOperation = operation;
+    operationTime.start();
     if (!continuing) emit busyChanged(true);
 
     SystemProxyBackend *proxyBackend = backend.get();
@@ -103,6 +104,13 @@ bool SystemProxySession::startOperation(Operation operation, const SystemProxyCo
 void SystemProxySession::handleOperationFinished()
 {
     const OperationResult result = operationWatcher.result();
+    const auto elapsed = operationTime.elapsed();
+    if (!result.result.succeeded() || elapsed >= 3000) {
+        qWarning().noquote() << "system_proxy=" + operationName()
+                             << "status=" + QString::fromLatin1(result.result.statusName())
+                             << "elapsed_ms=" + QString::number(elapsed)
+                             << "changes_possible=" + QString::number(result.result.mayHaveChanged);
+    }
     const bool wasEnabled = enabled, wasUncertain = uncertain;
     updateState(result.operation, result.result);
     const bool stateChanged = enabled != wasEnabled || uncertain != wasUncertain;

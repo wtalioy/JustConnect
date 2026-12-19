@@ -71,13 +71,16 @@ ConnectionUiController::ConnectionUiController(
         });
     authenticationCache=new AuthenticationCacheCoordinator(connectionSession,credentials,this->credentialSourceProvider,this);
     controllerSelection=new ControllerSelectionCoordinator(parentWidget,this);
-    shutdown=new ApplicationShutdown(connectionSession,systemProxySession, [this] {
-        if (this->credentials->isBusy() || authenticationCache->isBinding() || controllerSelection->isReading()) return true;
-        if (this->networkPolicy && this->networkPolicy->isBusy()) return true;
-        for (auto *query:this->parentWidget->findChildren<AuthMethodsQuery *>()) if (query->isActive()) return true;
+    shutdown=new ApplicationShutdown(connectionSession,systemProxySession, [this]() -> QString {
+        if (this->credentials->isBusy()) return QStringLiteral("credentials");
+        if (authenticationCache->isBinding()) return QStringLiteral("authentication_cache");
+        if (controllerSelection->isReading()) return QStringLiteral("controller_selection");
+        if (this->networkPolicy && this->networkPolicy->isBusy()) return QStringLiteral("network_policy");
+        for (auto *query:this->parentWidget->findChildren<AuthMethodsQuery *>())
+            if (query->isActive()) return QStringLiteral("authentication_methods");
         for (auto *preferences : this->parentWidget->findChildren<ApplicationPreferencesWidget *>())
-            if (preferences->isSavingStartup()) return true;
-        return false;
+            if (preferences->isSavingStartup()) return QStringLiteral("startup_preferences");
+        return {};
     },this);
     connect(shutdown,&ApplicationShutdown::ready,this,&ConnectionUiController::readyToQuit);
     connect(shutdown,&ApplicationShutdown::failed,this,&ConnectionUiController::quitFailed);
