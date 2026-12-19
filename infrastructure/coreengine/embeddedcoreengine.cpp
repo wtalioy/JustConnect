@@ -21,11 +21,10 @@
 #include <QCoreApplication>
 #include <QJsonDocument>
 #include <QLibrary>
-#include <QTimer>
 
 namespace {
 #define CORE_FUNCTIONS(X) X(jc_abi_version) X(jc_build_info) X(jc_config_validate) X(jc_session_create) X(jc_session_start) \
-    X(jc_session_read) X(jc_session_respond) X(jc_session_stop) X(jc_session_destroy)
+    X(jc_session_read) X(jc_session_wake_read) X(jc_session_respond) X(jc_session_stop) X(jc_session_destroy)
 #define CORE_EXTENSIONS(X) X(jc_session_update_policy) X(jc_network_snapshot) X(jc_controller_snapshot) X(jc_controller_validate) X(jc_session_resources) X(jc_session_describe_route) X(jc_session_attach_tun) X(jc_session_attach_tun_dns) X(jc_session_attach_windows_pipe) X(jc_session_ack_dns_routes) X(jc_session_prepare_original_dns) X(jc_session_update_coexistence) X(jc_session_coexistence)
 struct Library {
 #define MEMBER(name) decltype(&::name) name = nullptr;
@@ -259,6 +258,11 @@ public:
         cancelled.store(true);
         if (const auto current=handle.load()) library().jc_session_stop(current,0);
     }
+    template<class Task> void post(Task task) {
+        // Queue first so the worker cannot resume its blocking read ahead of the request.
+        QMetaObject::invokeMethod(this, std::move(task), Qt::QueuedConnection);
+        if (const auto current = handle.load()) library().jc_session_wake_read(current);
+    }
     void respond(QByteArray response) {
         const auto status = library().jc_session_respond(handle,
             reinterpret_cast<const uint8_t *>(response.constData()), uint32_t(response.size()));
@@ -373,10 +377,12 @@ public:
         if (!active || QThread::currentThread()->isInterruptionRequested()) return;
         buffer.resizeForOverwrite(JC_MAX_OUTPUT);
         uint32_t length = 0;
-        const int status = library().jc_session_read(handle, 100,
+        const int status = library().jc_session_read(handle, JC_MAX_WAIT_MS,
             reinterpret_cast<uint8_t *>(buffer.data()), uint32_t(buffer.size()), &length);
         if (status == JC_TIMEOUT || status == JC_CANCELLED) {
-            QTimer::singleShot(status == JC_CANCELLED ? 10 : 0, this, &CoreEventPump::poll);
+            // Cancellation wakes the reader before cleanup publishes the terminal event.
+            if (status == JC_CANCELLED) library().jc_session_stop(handle, JC_MAX_WAIT_MS);
+            QMetaObject::invokeMethod(this, &CoreEventPump::poll, Qt::QueuedConnection);
             return;
         }
         const auto event = status == JC_OK ? coreObject(buffer, length) : QJsonObject{};
@@ -520,9 +526,9 @@ void EmbeddedCoreEngine::respond(const QJsonObject &response) {
     if (!active || stopping) return;
     auto bytes = QJsonDocument(response).toJson(QJsonDocument::Compact);
     if (bytes.size() > JC_MAX_INPUT) bytes.clear();
-    QMetaObject::invokeMethod(pump, [this, bytes=std::move(bytes)]() mutable {
+    pump->post([this, bytes=std::move(bytes)]() mutable {
         pump->respond(std::move(bytes));
-    }, Qt::QueuedConnection);
+    });
 }
 void EmbeddedCoreEngine::updatePolicy(const QJsonObject &policy) {
     const auto generation = policy["generation"].toString(), revision = policy["revision"].toString();
@@ -530,9 +536,9 @@ void EmbeddedCoreEngine::updatePolicy(const QJsonObject &policy) {
     auto bytes = QJsonDocument(policy).toJson(QJsonDocument::Compact);
     if (bytes.size() > JC_MAX_INPUT) bytes.clear();
     const auto id = serial;
-    QMetaObject::invokeMethod(pump, [this, id, bytes=std::move(bytes), generation, revision]() mutable {
+    pump->post([this, id, bytes=std::move(bytes), generation, revision]() mutable {
         pump->updatePolicy(id, std::move(bytes), generation, revision);
-    }, Qt::QueuedConnection);
+    });
 }
 void EmbeddedCoreEngine::updateCoexistence(const QString &generation,const QStringList &endpoints,bool managed) {
     if (!active || stopping) { emit coexistenceUpdated(generation,RequestStatus::Stale);return; }
@@ -543,12 +549,12 @@ void EmbeddedCoreEngine::updateCoexistence(const QString &generation,const QStri
         {"system_proxy_endpoints",QJsonArray::fromStringList(endpoints)},{"system_proxy_managed",managed}}).toJson(QJsonDocument::Compact);
     if (bytes.size()>JC_MAX_INPUT) bytes.clear();
     const auto id=serial;
-    QMetaObject::invokeMethod(pump,[this,id,generation,bytes] {pump->updateCoexistence(id,bytes,generation);},Qt::QueuedConnection);
+    pump->post([this,id,generation,bytes] {pump->updateCoexistence(id,bytes,generation);});
 }
 void EmbeddedCoreEngine::readSnapshot(Snapshot kind, const QString &generation) {
     if (!active || stopping) { emit snapshotReady(kind, generation, {}, RequestStatus::Stale); return; }
     const auto id = serial;
-    QMetaObject::invokeMethod(pump, [this, id, kind, generation] { pump->readSnapshot(id, kind, generation); }, Qt::QueuedConnection);
+    pump->post([this, id, kind, generation] { pump->readSnapshot(id, kind, generation); });
 }
 void EmbeddedCoreEngine::describeRoute(const QString &generation, quint64 request, const QString &host, const QString &protocol, quint16 port) {
     if (!active || stopping) { emit routeDescribed(generation, request, {}, RequestStatus::Stale); return; }
@@ -560,9 +566,9 @@ void EmbeddedCoreEngine::describeRoute(const QString &generation, quint64 reques
         {"host", host}, {"protocol", protocol}, {"port", port}}).toJson(QJsonDocument::Compact);
     if (bytes.size() > JC_MAX_INPUT) { emit routeDescribed(generation, request, {}, RequestStatus::Limit); return; }
     const auto id = serial;
-    QMetaObject::invokeMethod(pump, [this, id, generation, request, bytes=std::move(bytes)]() mutable {
+    pump->post([this, id, generation, request, bytes=std::move(bytes)]() mutable {
         pump->describeRoute(id, generation, request, std::move(bytes));
-    }, Qt::QueuedConnection);
+    });
 }
 void EmbeddedCoreEngine::prepareOriginalDNS(const QString &generation, const QJsonArray &sources, bool replaceFallbacks) {
     if (!active || stopping) { emit originalDNSPrepared(generation, {}, RequestStatus::Stale); return; }
@@ -581,9 +587,9 @@ void EmbeddedCoreEngine::prepareOriginalDNS(const QString &generation, const QJs
     auto bytes = QJsonDocument(request).toJson(QJsonDocument::Compact);
     if (bytes.size() > JC_MAX_INPUT) bytes.clear();
     const auto id = serial;
-    QMetaObject::invokeMethod(pump, [this, id, generation, bytes=std::move(bytes)]() mutable {
+    pump->post([this, id, generation, bytes=std::move(bytes)]() mutable {
         pump->prepareOriginalDNS(id, generation, std::move(bytes));
-    }, Qt::QueuedConnection);
+    });
 }
 void EmbeddedCoreEngine::attachTUN(const QString &generation, qint32 descriptor, quint32 mtu, bool publishDNSRoutes) {
     if (!active || stopping) { emit tunAttached(generation, RequestStatus::Stale); return; }
@@ -597,11 +603,11 @@ void EmbeddedCoreEngine::attachTUN(const QString &generation, qint32 descriptor,
     if (copied < 0) { emit tunAttached(generation, RequestStatus::Invalid); return; }
     auto held = std::shared_ptr<int>(new int(copied), [](int *value) { ::close(*value); delete value; });
     const auto id = serial;
-    QMetaObject::invokeMethod(pump, [this, id, generation, held=std::move(held), mtu, publishDNSRoutes]() mutable {
+    pump->post([this, id, generation, held=std::move(held), mtu, publishDNSRoutes]() mutable {
         const auto status=pump->attachTUN(id, generation, *held, mtu, publishDNSRoutes);
         held.reset(); // Publish completion only after the queue's borrowed descriptor is released.
         emit pump->tunResult(id, generation, status);
-    }, Qt::QueuedConnection);
+    });
 #else
     Q_UNUSED(descriptor); Q_UNUSED(mtu); Q_UNUSED(publishDNSRoutes);
     emit tunAttached(generation, RequestStatus::Unavailable);
@@ -628,11 +634,11 @@ void EmbeddedCoreEngine::attachWindowsPipe(const QString &generation, quint64 ha
     }
     auto held = std::shared_ptr<void>(copied, [](void *value) { ::CloseHandle(value); });
     const auto id = serial;
-    QMetaObject::invokeMethod(pump, [this, id, generation, held=std::move(held), helperPID, mtu, sourceValue, peerValue, publishDNSRoutes]() mutable {
+    pump->post([this, id, generation, held=std::move(held), helperPID, mtu, sourceValue, peerValue, publishDNSRoutes]() mutable {
         const auto status=pump->attachWindowsPipe(id, generation, quint64(reinterpret_cast<quintptr>(held.get())), helperPID, mtu, sourceValue, peerValue, publishDNSRoutes);
         held.reset();
         emit pump->tunResult(id, generation, status);
-    }, Qt::QueuedConnection);
+    });
 #else
     Q_UNUSED(handle); Q_UNUSED(helperPID); Q_UNUSED(mtu); Q_UNUSED(source); Q_UNUSED(peer); Q_UNUSED(publishDNSRoutes);
     emit tunAttached(generation, RequestStatus::Unavailable);
@@ -642,9 +648,9 @@ void EmbeddedCoreEngine::acknowledgeDNSRoutes(const QString &generation, const Q
     if (!active || stopping) { emit dnsRoutesAcknowledged(generation, request, RequestStatus::Stale); return; }
     if (!library().jc_session_ack_dns_routes) { emit dnsRoutesAcknowledged(generation, request, RequestStatus::Unavailable); return; }
     const auto id = serial;
-    QMetaObject::invokeMethod(pump, [this, id, generation, request, applied] {
+    pump->post([this, id, generation, request, applied] {
         pump->acknowledgeDNSRoutes(id, generation, request, applied);
-    }, Qt::QueuedConnection);
+    });
 }
 void EmbeddedCoreEngine::deliver(quint64 id, const QJsonObject &event, const QJsonObject &initialPolicy) {
     if (!active || id != serial) return;

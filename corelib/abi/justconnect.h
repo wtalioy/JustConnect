@@ -41,6 +41,9 @@ JC_API int32_t jc_session_start(uint64_t handle, const uint8_t *config, uint32_t
  * and no events remain. Stop wakes blocked readers and keeps terminal events.
  */
 JC_API int32_t jc_session_read(uint64_t handle, uint32_t wait_ms, uint8_t *output, uint32_t capacity, uint32_t *length);
+/* Coalesce host work notifications for the active session. One current or next
+ * blocking read can return JC_TIMEOUT early without consuming an event. */
+JC_API int32_t jc_session_wake_read(uint64_t handle);
 /* Respond only to a matching, already read request in the current generation. */
 JC_API int32_t jc_session_respond(uint64_t handle, const uint8_t *response, uint32_t length);
 /* Atomically replace protection rules for new connections; output the applied generation. */

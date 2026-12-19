@@ -91,6 +91,7 @@ type Session struct {
 	cancel            context.CancelFunc
 	done              chan struct{}
 	changed           chan struct{}
+	readWake          chan struct{}
 	queue             []queued
 	diagnostics       int
 	auth              *pending
@@ -103,9 +104,18 @@ type Session struct {
 	resourcesStatus   Status
 }
 
+func (s *Session) changes() <-chan struct{} {
+	if s.changed == nil {
+		s.changed = make(chan struct{})
+	}
+	return s.changed
+}
+
 func (s *Session) notify() {
-	close(s.changed)
-	s.changed = make(chan struct{})
+	if s.changed != nil {
+		close(s.changed)
+		s.changed = nil
+	}
 }
 
 // State, authentication, terminal and at most two cache events use reserved slots.
@@ -132,7 +142,7 @@ func (e *Engine) Create(abi uint32) (uint64, Status) {
 		return 0, Limit
 	}
 	e.next++
-	e.handles[e.next] = &Session{changed: make(chan struct{}), dnsRouteGate: make(chan struct{}, 1)}
+	e.handles[e.next] = &Session{dnsRouteGate: make(chan struct{}, 1)}
 	return e.next, OK
 }
 
@@ -166,6 +176,7 @@ func (e *Engine) Start(handle uint64, input []byte) (uint64, Status) {
 	s.sequence = 0
 	s.running, s.ready, s.stopping = true, false, false
 	s.ctx, s.cancel, s.done = ctx, cancel, make(chan struct{})
+	s.readWake = make(chan struct{}, 1)
 	s.auth = nil
 	s.resourceOperation = config.Operation != "auth_methods"
 	s.policy, s.policyRevision, s.captureOperation = config.initialPolicy, 0, s.resourceOperation && !config.LocalProxy
@@ -408,6 +419,24 @@ func (e *Engine) Respond(handle uint64, input []byte) Status {
 	return OK
 }
 
+// WakeRead must not wait behind a snapshot or device handoff holding s.mu.
+func (e *Engine) WakeRead(handle uint64) Status {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	s := e.handles[handle]
+	if s == nil {
+		return InvalidHandle
+	}
+	if s != e.active {
+		return StaleRequest
+	}
+	select {
+	case s.readWake <- struct{}{}:
+	default:
+	}
+	return OK
+}
+
 func (e *Engine) Read(handle uint64, capacity uint32, waitMS uint32) ([]byte, uint32, Status) {
 	if capacity > MaxOutput || waitMS > MaxWaitMS {
 		return nil, 0, InvalidArgument
@@ -416,8 +445,7 @@ func (e *Engine) Read(handle uint64, capacity uint32, waitMS uint32) ([]byte, ui
 	if s == nil {
 		return nil, 0, InvalidHandle
 	}
-	timer := time.NewTimer(time.Duration(waitMS) * time.Millisecond)
-	defer timer.Stop()
+	var timeout <-chan time.Time
 	for {
 		s.mu.Lock()
 		if s.destroyed {
@@ -432,7 +460,11 @@ func (e *Engine) Read(handle uint64, capacity uint32, waitMS uint32) ([]byte, ui
 				return nil, length, BufferTooSmall
 			}
 			s.queue[0] = queued{}
-			s.queue = s.queue[1:]
+			if len(s.queue) == 1 {
+				s.queue = s.queue[:0]
+			} else {
+				s.queue = s.queue[1:]
+			}
 			if item.diagnostic {
 				s.diagnostics--
 			}
@@ -456,11 +488,20 @@ func (e *Engine) Read(handle uint64, capacity uint32, waitMS uint32) ([]byte, ui
 			s.mu.Unlock()
 			return nil, 0, End
 		}
-		changed := s.changed
+		if waitMS == 0 {
+			s.mu.Unlock()
+			return nil, 0, Timeout
+		}
+		changed, wake := s.changes(), s.readWake
 		s.mu.Unlock()
+		if timeout == nil {
+			timeout = time.After(time.Duration(waitMS) * time.Millisecond)
+		}
 		select {
 		case <-changed:
-		case <-timer.C:
+		case <-wake:
+			waitMS = 0 // Check queued events and terminal state before returning timeout.
+		case <-timeout:
 			return nil, 0, Timeout
 		}
 	}
@@ -493,14 +534,15 @@ func (e *Engine) stop(handle uint64, waitMS uint32, destroy bool) Status {
 	s.mu.Unlock()
 	e.mu.Unlock()
 	if done != nil {
-		timer := time.NewTimer(time.Duration(waitMS) * time.Millisecond)
-		defer timer.Stop()
 		select {
 		case <-done:
 		default:
+			if waitMS == 0 {
+				return Timeout
+			}
 			select {
 			case <-done:
-			case <-timer.C:
+			case <-time.After(time.Duration(waitMS) * time.Millisecond):
 				return Timeout
 			}
 		}

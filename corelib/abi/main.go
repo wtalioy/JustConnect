@@ -296,6 +296,11 @@ func jc_go_session_read(handle C.uint64_t, wait C.uint32_t, output *C.uint8_t, c
 	return writeOutput(data, output, capacity, length)
 }
 
+//export jc_go_session_wake_read
+func jc_go_session_wake_read(handle C.uint64_t) C.int32_t {
+	return C.int32_t(engine.WakeRead(uint64(handle)))
+}
+
 //export jc_go_session_respond
 func jc_go_session_respond(handle C.uint64_t, input *C.uint8_t, length C.uint32_t) C.int32_t {
 	data, ok := inputBytes(input, length)

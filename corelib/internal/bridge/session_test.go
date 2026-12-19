@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -151,6 +152,25 @@ func TestConcurrentStarts(t *testing.T) {
 	}
 }
 
+func waitForChallenge(t *testing.T, s *Session) {
+	t.Helper()
+	deadline := time.After(time.Second)
+	for {
+		s.mu.Lock()
+		pending := s.auth != nil
+		changed := s.changes()
+		s.mu.Unlock()
+		if pending {
+			break
+		}
+		select {
+		case <-changed:
+		case <-deadline:
+			t.Fatal("authentication not queued")
+		}
+	}
+}
+
 func TestBoundedQueuePreservesAuthenticationAndTerminal(t *testing.T) {
 	full := make(chan struct{})
 	e := New(func(ctx context.Context, _ Config, s *Session) Status {
@@ -176,21 +196,7 @@ func TestBoundedQueuePreservesAuthenticationAndTerminal(t *testing.T) {
 	e.Start(h, []byte(configJSON))
 	<-full
 	s := e.lookup(h)
-	deadline := time.After(time.Second)
-	for {
-		s.mu.Lock()
-		pending := s.auth != nil
-		changed := s.changed
-		s.mu.Unlock()
-		if pending {
-			break
-		}
-		select {
-		case <-changed:
-		case <-deadline:
-			t.Fatal("authentication not queued")
-		}
-	}
+	waitForChallenge(t, s)
 	s.mu.Lock()
 	if len(s.queue) > MaxDiagnostics+3 || s.diagnostics != MaxDiagnostics {
 		t.Error("unbounded queue", len(s.queue))
@@ -265,6 +271,48 @@ func TestAuthenticationOwnershipAndStaleResponses(t *testing.T) {
 	if ev := read(t, e, h); ev.Type != "terminal" || ev.Status != Cancelled {
 		t.Fatal(ev)
 	}
+}
+
+func TestWakeRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := New(func(ctx context.Context, _ Config, _ *Session) Status {
+			<-ctx.Done()
+			return Cancelled
+		})
+		h := create(t, e)
+		if e.WakeRead(0) != InvalidHandle || e.WakeRead(h) != StaleRequest {
+			t.Fatal("wake accepted without an active session")
+		}
+		start := func() {
+			if _, status := e.Start(h, []byte(configJSON)); status != OK || read(t, e, h).State != "starting" {
+				t.Fatal("start failed", status)
+			}
+		}
+		wait := func(want time.Duration) {
+			before := time.Now()
+			data, n, status := e.Read(h, MaxOutput, 1000)
+			if elapsed := time.Since(before); status != Timeout || n != 0 || data != nil || elapsed != want {
+				t.Fatalf("read returned %v after %v, want timeout after %v", status, elapsed, want)
+			}
+		}
+		start()
+		if e.WakeRead(h) != OK || e.WakeRead(h) != OK {
+			t.Fatal("wake failed")
+		}
+		wait(0)
+		wait(time.Second)
+		go func() {
+			time.Sleep(time.Millisecond)
+			e.WakeRead(h)
+		}()
+		wait(time.Millisecond)
+		e.WakeRead(h)
+		if e.Stop(h, 1000) != OK || read(t, e, h).Status != Cancelled {
+			t.Fatal("wake lost terminal event")
+		}
+		start()
+		wait(time.Second)
+	})
 }
 
 func TestSlowCleanupRetainsBusyAndWakesReaders(t *testing.T) {
@@ -389,21 +437,7 @@ func TestExpiredChallengeCannotAcceptOrAccumulateReplies(t *testing.T) {
 	e.Start(h, []byte(configJSON))
 	read(t, e, h)
 	s := e.lookup(h)
-	deadline := time.After(time.Second)
-	for {
-		s.mu.Lock()
-		queued := s.auth != nil
-		changed := s.changed
-		s.mu.Unlock()
-		if queued {
-			break
-		}
-		select {
-		case <-changed:
-		case <-deadline:
-			t.Fatal("challenge not queued")
-		}
-	}
+	waitForChallenge(t, s)
 	cancel()
 	if status := <-expired; status != Cancelled {
 		t.Fatal(status)
