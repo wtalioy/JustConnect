@@ -88,22 +88,18 @@ func applyDNS(ownership *dnsOwnership) error {
 	if ownership.Mode != dnsModeResolved {
 		return fmt.Errorf("unsupported DNS mode %q", ownership.Mode)
 	}
-	if err := runCommand("resolvectl", "default-route", ownership.Iface, "false"); err != nil {
+	if err := runResolvectl("default-route", ownership.Iface, "false"); err != nil {
 		return fmt.Errorf("exclude the campus resolver from ordinary DNS: %w", err)
 	}
-	if err := runCommand("resolvectl", "dns", ownership.Iface, ownership.Peer); err != nil {
+	if err := runResolvectl("dns", ownership.Iface, ownership.Peer); err != nil {
 		return fmt.Errorf("set per-link DNS server: %w", err)
 	}
 	args := []string{"domain", ownership.Iface}
 	for _, domain := range ownership.Domains {
 		args = append(args, "~"+domain)
 	}
-	if err := runCommand("resolvectl", args...); err != nil {
-		// Withdraw the half-applied per-link settings.
-		_ = runCommand("resolvectl", "revert", ownership.Iface)
-		return fmt.Errorf("set per-link routing domains: %w", err)
-	}
-	return nil
+	// The session owns rollback and retains the recovery record if it fails.
+	return runResolvectl(args...)
 }
 
 // planDNS computes the complete ownership record without mutating anything.
@@ -129,7 +125,7 @@ func withdrawDNS(ownership *dnsOwnership) error {
 	if ownership.Mode != dnsModeResolved {
 		return fmt.Errorf("unsupported DNS mode %q", ownership.Mode)
 	}
-	if err := runCommand("resolvectl", "revert", ownership.Iface); err != nil {
+	if err := runResolvectl("revert", ownership.Iface); err != nil {
 		if ifaceExists(ownership.Iface) {
 			return fmt.Errorf("revert per-link DNS: %w", err)
 		}
@@ -142,13 +138,15 @@ func ifaceExists(name string) bool {
 	return err == nil
 }
 
-func runCommand(name string, args ...string) error {
+func runResolvectl(args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, name, args...)
-	if output, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "),
-			err, strings.TrimSpace(string(output)))
+	// Arguments and diagnostic output may include the entire list of private domains.
+	if err := exec.CommandContext(ctx, "resolvectl", args...).Run(); err != nil {
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		return fmt.Errorf("resolvectl %s: %w", args[0], err)
 	}
 	return nil
 }
