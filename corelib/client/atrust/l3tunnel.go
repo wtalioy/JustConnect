@@ -291,14 +291,13 @@ func (t *L3Tunnel) evictStaleConns(bestNodes map[string]string, majorNodeGroup s
 }
 
 func (t *L3Tunnel) forwardFromConn(nodeGroupID string, conn *l3TunnelConn) {
+forward:
 	for {
 		var pkt *inboundFrame
 		select {
 		case pkt = <-conn.incoming:
 		case <-conn.closeCh:
-			t.evictConn(nodeGroupID, conn)
-			t.startReconnect(nodeGroupID)
-			return
+			break forward
 		}
 		select {
 		case t.dataChan <- pkt:
@@ -307,9 +306,11 @@ func (t *L3Tunnel) forwardFromConn(nodeGroupID string, conn *l3TunnelConn) {
 			return
 		case <-conn.closeCh:
 			pkt.release()
-			return
+			break forward
 		}
 	}
+	t.evictConn(nodeGroupID, conn)
+	t.startReconnect(nodeGroupID)
 }
 
 func (t *L3Tunnel) startReconnect(nodeGroupID string) {

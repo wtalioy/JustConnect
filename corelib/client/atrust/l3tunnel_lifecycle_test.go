@@ -399,6 +399,15 @@ func TestTunnelRecoversFromReadAndHeartbeatFailures(t *testing.T) {
 			},
 		},
 		{
+			name: "closed with a full receive queue",
+			start: func(conn *l3TunnelConn) {
+				// The second packet is held by the forwarder until the connection closes.
+				conn.incoming <- &inboundFrame{payload: makeUDPPacket(12345, 53)}
+				conn.incoming <- &inboundFrame{payload: makeUDPPacket(12346, 53)}
+				_ = conn.Close()
+			},
+		},
+		{
 			name: "blocked heartbeat writer lock",
 			start: func(conn *l3TunnelConn) {
 				conn.heartbeatInterval = time.Millisecond
