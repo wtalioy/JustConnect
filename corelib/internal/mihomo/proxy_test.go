@@ -183,6 +183,7 @@ func TestOfficialProxyUsesActualListenersAndSelectedMode(t *testing.T) {
 						_, port, _ := net.SplitHostPort(address)
 						address = net.JoinHostPort(host, port)
 						ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+						deadline, _ := ctx.Deadline()
 						conn, err := upstream.DialContext(ctx, network, address)
 						cancel()
 						if err != nil {
@@ -191,7 +192,14 @@ func TestOfficialProxyUsesActualListenersAndSelectedMode(t *testing.T) {
 							}
 							t.Fatalf("%s/%s/%s did not use the owned upstream: %v", mode, network, address, err)
 						}
-						conn.SetDeadline(time.Now().Add(time.Second))
+						// SOCKS success can precede upstream dialing. Share its budget with the echo.
+						if mode == "global" {
+							deadline = time.Now().Add(time.Second)
+						}
+						if err := conn.SetDeadline(deadline); err != nil {
+							conn.Close()
+							t.Fatal(err)
+						}
 						payloads := [][]byte{[]byte("owned " + network + " exit"), bytes.Repeat([]byte("x"), 16384)}
 						if network == "udp" {
 							packet, err := statute.NewDatagram(address, nil)
