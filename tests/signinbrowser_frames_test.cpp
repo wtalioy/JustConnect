@@ -16,6 +16,7 @@
 #include <QTcpSocket>
 #include <QUrl>
 #include <algorithm>
+#include <atomic>
 #include <functional>
 #include <iostream>
 #include <memory>
@@ -94,7 +95,6 @@ private:
     {
         const auto query = target.indexOf('?');
         const auto path = query >= 0 ? target.left(query) : target;
-        std::cerr << "SERVER req " << target.constData() << "\n";
         if (path == "/start") return redirect(socket, "/cb?ticket=TOP");
         if (path == "/jump") return redirect(socket, "/cb?ticket=NESTED");
         if (path == "/frame-host")
@@ -222,6 +222,19 @@ int run(int argc, char *argv[])
 
     CallbackServer server;
     const auto callback = server.url("/cb");
+    // WebKit can finish a main document successfully even for an HTTP error page.
+    static std::atomic_bool sawStatus, exposed;
+    const auto previous = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &context, const QString &line) {
+        if (type != QtWarningMsg || qstrcmp(context.category, "justconnect.signin") != 0) return;
+        if (line.contains("http=404")) sawStatus = true;
+        if (line.contains("127.0.0.1") || line.contains("private-marker")) exposed = true;
+    });
+    runScenario(callback, server.url("/missing?ticket=private-marker"), [](const Run &) { return sawStatus.load(); });
+    qInstallMessageHandler(previous);
+    if (exposed) {
+        std::cerr << "FAIL: navigation diagnostics exposed the sign-in URL\n";
+        return 1;
+    }
     const auto callbackLoads = [](const Run &run, const QUrl &callback) {
         QList<Navigation> hits;
         for (const auto &nav : run.navigations)

@@ -4,14 +4,11 @@
 #include <QGuiApplication>
 #include <QDialog>
 #include <QHostAddress>
-#include <QJsonArray>
 #include <QJsonDocument>
-#include <QJsonObject>
 #include <QLabel>
 #include <QLoggingCategory>
 #include <QPointer>
 #include <QPushButton>
-#include <QRegularExpression>
 #include <QResizeEvent>
 #include <QScopeGuard>
 #include <QSslCertificate>
@@ -88,7 +85,6 @@ struct SignInBrowser::Native {
             window = nullptr;
         }
         if (trap) gdk_x11_display_error_trap_pop_ignored(display);
-        if (filterStore) g_object_unref(filterStore);
         if (context) g_object_unref(context);
     }
 
@@ -97,7 +93,6 @@ struct SignInBrowser::Native {
     std::function<bool(const QUrl &, bool)> navigation;
     WebKitWebContext *context = nullptr;
     WebKitWebView *view = nullptr;
-    WebKitUserContentFilterStore *filterStore = nullptr;
     GtkWindow *anchor = nullptr; // Unmapped toplevel anchoring the view for X11 realization.
     GtkWindow *window = nullptr; // Separate-window fallback when embedding is unavailable.
     QLabel *hint = nullptr;
@@ -107,7 +102,7 @@ struct SignInBrowser::Native {
         hint->setText(SignInBrowser::tr("Use the separate window to sign in. Closing it cancels sign-in."));
         showWindow->setText(SignInBrowser::tr("Show sign-in window"));
     }
-    QTemporaryDir rulesDirectory;
+    std::shared_ptr<QTemporaryDir> rulesDirectory;
     QUrl current, pending, topLoad;
     QString html;
     bool ready = false, failed = false, htmlPending = false, embedded = false, tlsExceptionRetried = false;
@@ -226,13 +221,15 @@ QList<QSslCertificate> tlsChain(GTlsCertificate *certificate)
     return chain;
 }
 
-void initializeFailed(SignInBrowser *self)
+void initializeFailed(SignInBrowser *self, const char *stage, int code = 0)
 {
     auto *native = SignInBrowser::nativeOf(self);
     if (!native || native->failed) return;
     native->failed = true;
+    qCWarning(browserLog).nospace() << "webkitgtk stage=" << stage << " code=" << code;
+    const QPointer<SignInBrowser> guard(self);
     emit self->initializationFailed();
-    emit self->loadFinished(false);
+    if (guard) emit self->loadFinished(false);
 }
 
 void flushPending(SignInBrowser *self)
@@ -251,17 +248,12 @@ namespace {
 struct FilterJob {
     QPointer<SignInBrowser> self;
     WebKitUserContentManager *manager = nullptr; // owned by the view
-    WebKitUserContentFilterStore *store = nullptr;
+    std::shared_ptr<QTemporaryDir> directory;
 };
 
 void onFilterSaved(GObject *source, GAsyncResult *asyncResult, gpointer userData)
 {
     const std::unique_ptr<FilterJob> job(static_cast<FilterJob *>(userData));
-    // The job owns its own store reference (see compileScopeRules), so this
-    // release is safe however teardown interleaves with the async save.
-    g_object_unref(job->store);
-    const auto self = job->self;
-    if (!self) return;
     GError *error = nullptr;
     WebKitUserContentFilter *filter = webkit_user_content_filter_store_save_finish(
         WEBKIT_USER_CONTENT_FILTER_STORE(source), asyncResult, &error);
@@ -269,10 +261,12 @@ void onFilterSaved(GObject *source, GAsyncResult *asyncResult, gpointer userData
     const auto release = qScopeGuard([&] {
         if (error) g_error_free(error);
         if (filter) webkit_user_content_filter_unref(filter);
+        g_object_unref(source);
     });
+    const auto self = job->self;
+    if (!self) return;
     if (!filter) {
-        qCDebug(browserLog) << "scope rules rejected" << (error ? error->message : "unknown");
-        initializeFailed(self.data());
+        initializeFailed(self.data(), "certificate_scope", error ? error->code : -1);
         return;
     }
     webkit_user_content_manager_add_filter(job->manager, filter);
@@ -282,31 +276,17 @@ void onFilterSaved(GObject *source, GAsyncResult *asyncResult, gpointer userData
 void compileScopeRules(SignInBrowser *self)
 {
     auto *native = SignInBrowser::nativeOf(self);
-    const auto &callback = native->callback;
-    const auto hostname = callback.host().contains(':') ? "[" + callback.host() + "]"
-        : QString::fromLatin1(QUrl::toAce(callback.host()));
-    const auto hostPattern = QRegularExpression::escape(hostname);
-    const auto prefix = "^" + callback.scheme() + "://([^/]*@)?" + hostPattern;
-    const int defaultPort = callback.scheme() == "https" ? 443 : 80;
-    const int port = callback.port(defaultPort);
-    // Content filters exclude regex alternation; canonical HTTP URLs include the path slash.
-    const auto allowed = prefix + (port == defaultPort ? "(:" + QString::number(port) + ")?"
-        : ":" + QString::number(port)) + "/";
-    const QJsonArray rules{
-        QJsonObject{{"trigger", QJsonObject{{"url-filter", "^https?://([^/]*@)?" + hostPattern + "[:/]"}}},
-            {"action", QJsonObject{{"type", "block"}}}},
-        QJsonObject{{"trigger", QJsonObject{{"url-filter", allowed}}},
-            {"action", QJsonObject{{"type", "ignore-previous-rules"}}}}
-    };
-    auto *store = webkit_user_content_filter_store_new(
-        native->rulesDirectory.path().toUtf8().constData());
-    native->filterStore = store;
-    const auto json = QJsonDocument(rules).toJson(QJsonDocument::Compact);
-    auto *source = g_bytes_new_take(g_memdup2(json.constData(), json.size()), json.size());
-    // The job holds its own store reference: the Native's reference covers the
-    // dialog lifetime, the callback's covers the async save, independently.
-    auto *job = new FilterJob{self, webkit_web_view_get_user_content_manager(native->view),
-        static_cast<WebKitUserContentFilterStore *>(g_object_ref(store))};
+    auto directory = std::make_shared<QTemporaryDir>();
+    if (!directory->isValid()) {
+        initializeFailed(self, "temporary_storage");
+        return;
+    }
+    native->rulesDirectory = directory;
+    auto *store = webkit_user_content_filter_store_new(directory->path().toUtf8().constData());
+    const auto json = BrowserOrigin::webKitScopeRules(native->callback);
+    auto *source = g_bytes_new(json.constData(), json.size());
+    // Keep the directory alive even if the dialog closes before the save completes.
+    auto *job = new FilterJob{self, webkit_web_view_get_user_content_manager(native->view), directory};
     webkit_user_content_filter_store_save(store, "signin-certificate-scope", source, nullptr,
         &onFilterSaved, job);
     g_bytes_unref(source);
@@ -432,6 +412,10 @@ void onLoadChanged(WebKitWebView *view, WebKitLoadEvent event, gpointer data)
         break;
     }
     case WEBKIT_LOAD_COMMITTED: {
+        auto *resource = webkit_web_view_get_main_resource(view);
+        auto *response = resource ? webkit_web_resource_get_response(resource) : nullptr;
+        if (response && webkit_uri_response_get_status_code(response) >= 400)
+            qCWarning(browserLog).nospace() << "webkitgtk stage=navigation http=" << webkit_uri_response_get_status_code(response);
         const QUrl target(uriToUrl(webkit_web_view_get_uri(view)));
         native->current = target;
         native->tlsExceptionRetried = false;
@@ -448,7 +432,7 @@ void onLoadChanged(WebKitWebView *view, WebKitLoadEvent event, gpointer data)
     }
 }
 
-gboolean onLoadFailed(WebKitWebView *, WebKitLoadEvent, const gchar *failingUri, GError *error, gpointer data)
+gboolean onLoadFailed(WebKitWebView *, WebKitLoadEvent stage, const gchar *, GError *error, gpointer data)
 {
     auto *self = static_cast<SignInBrowser *>(data);
     if (!self) return FALSE;
@@ -456,12 +440,14 @@ gboolean onLoadFailed(WebKitWebView *, WebKitLoadEvent, const gchar *failingUri,
     // Policy interruptions and superseded navigations already have a decision.
     if (error && (g_error_matches(error, webkit_network_error_quark(), WEBKIT_NETWORK_ERROR_CANCELLED)
         || error->domain == webkit_policy_error_quark())) return TRUE;
+    qCWarning(browserLog).nospace() << "webkitgtk stage=navigation phase=" << int(stage)
+        << " domain=" << (error ? g_quark_to_string(error->domain) : "unknown") << " code=" << (error ? error->code : -1);
     emit self->loadFinished(false);
     return TRUE;
 }
 
 gboolean onLoadFailedWithTlsErrors(WebKitWebView *view, const gchar *failing_uri,
-    GTlsCertificate *certificate, GTlsCertificateFlags, gpointer data)
+    GTlsCertificate *certificate, GTlsCertificateFlags flags, gpointer data)
 {
     auto *self = static_cast<SignInBrowser *>(data);
     if (!self) return FALSE;
@@ -472,14 +458,13 @@ gboolean onLoadFailedWithTlsErrors(WebKitWebView *view, const gchar *failing_uri
     // a verified one only chains that verify against the campus CA anchors.
     const bool okay = !tls.verify ? BrowserOrigin::same(target, native->callback)
         : trusted(tlsChain(certificate), target.host(), tls.caPem);
-    // Callback redirects carry authorization tokens in their query; the log
-    // keeps the origin so failures stay diagnosable without leaking them.
-    qCDebug(browserLog) << "certificate error" << target.scheme() + "://" + target.host()
-        + ":" + QString::number(target.port(target.scheme() == "https" ? 443 : 80)) << okay;
     native->loadCommitted = false;
     if (!okay || native->tlsExceptionRetried) {
+        qCWarning(browserLog).nospace() << "webkitgtk stage=certificate flags=" << int(flags)
+            << " retried=" << native->tlsExceptionRetried;
+        const QPointer<SignInBrowser> guard(self);
         emit self->certificateRejected();
-        emit self->loadFinished(false);
+        if (guard) emit self->loadFinished(false);
         return TRUE;
     }
     // The exception is scoped to this host: nothing on other ports or schemes
@@ -492,14 +477,9 @@ gboolean onLoadFailedWithTlsErrors(WebKitWebView *view, const gchar *failing_uri
     return TRUE;
 }
 
-void onWebProcessTerminated(WebKitWebView *, WebKitWebProcessTerminationReason, gpointer data)
+void onWebProcessTerminated(WebKitWebView *, WebKitWebProcessTerminationReason reason, gpointer data)
 {
-    auto *self = static_cast<SignInBrowser *>(data);
-    auto *native = SignInBrowser::nativeOf(self);
-    if (!native || native->failed) return;
-    native->failed = true;
-    emit self->initializationFailed();
-    emit self->loadFinished(false);
+    initializeFailed(static_cast<SignInBrowser *>(data), "process_terminated", int(reason));
 }
 
 gboolean onKeyPress(GtkWidget *, GdkEventKey *event, gpointer data)
@@ -588,7 +568,7 @@ SignInBrowser::SignInBrowser(QWidget *parent, const QUrl &callbackUrl, const Tls
     // so the separate-window fallback can open. Must run before gtk_init_check.
     if (QGuiApplication::platformName() == "xcb") gdk_set_allowed_backends("x11");
     if (!gtk_init_check(nullptr, nullptr)) {
-        initializeFailed(this);
+        initializeFailed(this, "gtk_init");
         return;
     }
     // One off-the-record context per window: no disk storage and no cookie sharing between dialogs.
@@ -658,7 +638,7 @@ void SignInBrowser::runJavaScript(const QString &script, std::function<void(cons
             const std::unique_ptr<Call> call(static_cast<Call *>(data));
             GError *error = nullptr;
             JSCValue *value = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(source), asyncResult, &error);
-            if (error) qCDebug(browserLog) << "script error" << error->message;
+            if (error) qCDebug(browserLog).nospace() << "webkitgtk stage=script code=" << error->code;
             const QVariant out = value ? jscToVariant(value) : QVariant();
             if (error) g_error_free(error);
             if (value) g_object_unref(value);

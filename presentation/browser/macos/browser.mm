@@ -3,7 +3,7 @@
 
 #include <QDir>
 #include <QJsonArray>
-#include <QJsonObject>
+#include <QLoggingCategory>
 #include <QJsonDocument>
 #include <QPointer>
 #include <QSslCertificate>
@@ -14,6 +14,13 @@
 #import <WebKit/WebKit.h>
 
 namespace {
+Q_LOGGING_CATEGORY(browserLog,"justconnect.signin",QtWarningMsg)
+void reportFailure(const char *stage, NSError *error) {
+    const bool network = [error.domain isEqualToString:NSURLErrorDomain];
+    if (network && error.code == NSURLErrorCancelled) return;
+    qCWarning(browserLog).nospace() << "wkwebview stage=" << stage
+        << " domain=" << (network ? "NSURLError" : "WebKit") << " code=" << error.code;
+}
 QUrl url(NSURL *value) {return QUrl(QString::fromNSString(value.absoluteString));}
 
 bool trusted(SecTrustRef trust,const QString &pem,const QString &host) {
@@ -66,8 +73,16 @@ bool trusted(SecTrustRef trust,const QString &pem,const QString &host) {
     if (changed) changed(url(view.URL));
     if (finished) finished(true);
 }
-- (void)webView:(WKWebView *)view didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {if(finished) finished(false);}
-- (void)webView:(WKWebView *)view didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {if(finished) finished(false);}
+- (void)webView:(WKWebView *)view didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    reportFailure("provisional_navigation",error);if(finished) finished(false);
+}
+- (void)webView:(WKWebView *)view didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    reportFailure("navigation",error);if(finished) finished(false);
+}
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)view {
+    qCWarning(browserLog) << "wkwebview stage=process_terminated";
+    if(finished) finished(false);
+}
 - (void)webView:(WKWebView *)view didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition,NSURLCredential *))completion {
     if (![challenge.protectionSpace.authenticationMethod isEqualToString:NSURLAuthenticationMethodServerTrust]) {
         completion(NSURLSessionAuthChallengePerformDefaultHandling,nil);return;
@@ -121,36 +136,33 @@ SignInBrowser::SignInBrowser(QWidget *parent,const QUrl &callbackUrl,const TlsOp
                 }
             } else okay=trusted(trust,tls.caPem,origin.host());
         }
-        if (!okay && self) emit self->certificateRejected();
+        if (!okay && self) {
+            qCWarning(browserLog).nospace() << "wkwebview stage=certificate trust=" << int(status);
+            emit self->certificateRejected();
+        }
         return okay;
     };
     native->view.navigationDelegate=native->delegate;
     [host addSubview:native->view];
     if (tls.verify) {native->ready=true;return;}
-    // WebKit also caches host certificate exceptions across ports; block escaping resources before TLS.
-    auto hostname=callbackUrl.host().contains(':')?"["+callbackUrl.host()+"]":QString::fromLatin1(QUrl::toAce(callbackUrl.host()));
-    const auto hostPattern=QString::fromNSString([NSRegularExpression escapedPatternForString:hostname.toNSString()]);
-    const auto prefix="^"+callbackUrl.scheme()+"://([^/]*@)?"+hostPattern;
-    const int defaultPort=callbackUrl.scheme()=="https"?443:80;
-    const int port=callbackUrl.port(defaultPort);
-    // Content blockers exclude regex alternation; canonical HTTP URLs include the path slash.
-    const auto allowed=prefix+(port==defaultPort?"(:"+QString::number(port)+")?":":"+QString::number(port))+"/";
-    const QJsonArray rules{
-        QJsonObject{{"trigger",QJsonObject{{"url-filter","^https?://([^/]*@)?"+hostPattern+"[:/]"}}},{"action",QJsonObject{{"type","block"}}}},
-        QJsonObject{{"trigger",QJsonObject{{"url-filter",allowed}}},{"action",QJsonObject{{"type","ignore-previous-rules"}}}}
-    };
     auto directory=std::make_shared<QTemporaryDir>(QDir::tempPath()+"/JustConnect-signin-rules-XXXXXX");
     if (!directory->isValid()) {
+        qCWarning(browserLog) << "wkwebview stage=temporary_storage";
         native->failed=true;QTimer::singleShot(0,this,[this]{emit initializationFailed();emit loadFinished(false);});return;
     }
     native->rulesDirectory=directory;
     native->rulesStore=[WKContentRuleListStore storeWithURL:[NSURL fileURLWithPath:directory->path().toNSString() isDirectory:YES]];
-    const auto encoded=QString::fromUtf8(QJsonDocument(rules).toJson(QJsonDocument::Compact));
+    const auto encoded=QString::fromUtf8(BrowserOrigin::webKitScopeRules(callbackUrl));
     [native->rulesStore compileContentRuleListForIdentifier:@"signin-certificate-scope" encodedContentRuleList:encoded.toNSString()
         completionHandler:^(WKContentRuleList *list,NSError *error) {
             Q_UNUSED(directory);
             if (!self) return;
-            if (error || !list) {self->native->failed=true;emit self->initializationFailed();emit self->loadFinished(false);return;}
+            if (error || !list) {
+                reportFailure("certificate_scope",error);
+                self->native->failed=true;emit self->initializationFailed();
+                if (self) emit self->loadFinished(false);
+                return;
+            }
             [self->native->view.configuration.userContentController addContentRuleList:list];
             self->native->ready=true;
             if(self->native->htmlPending)self->setHtml(self->native->html);
