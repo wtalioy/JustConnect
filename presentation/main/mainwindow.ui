@@ -135,7 +135,7 @@
         <verstretch>0</verstretch>
        </sizepolicy>
       </property>
-      <layout class="QVBoxLayout" name="homeBodyLayout">
+      <layout class="QVBoxLayout" name="homeBodyLayout" stretch="4,0,0,0,0,0,3,0,1">
        <property name="leftMargin">
         <number>0</number>
        </property>
@@ -156,10 +156,13 @@
          <property name="orientation">
           <enum>Qt::Vertical</enum>
          </property>
+         <property name="sizeType">
+          <enum>QSizePolicy::MinimumExpanding</enum>
+         </property>
          <property name="sizeHint">
           <size>
            <width>0</width>
-           <height>16</height>
+           <height>8</height>
           </size>
          </property>
         </spacer>
@@ -224,10 +227,13 @@
          <property name="orientation">
           <enum>Qt::Vertical</enum>
          </property>
+         <property name="sizeType">
+          <enum>QSizePolicy::MinimumExpanding</enum>
+         </property>
          <property name="sizeHint">
           <size>
            <width>0</width>
-           <height>16</height>
+           <height>8</height>
           </size>
          </property>
         </spacer>
@@ -264,6 +270,19 @@
           <bool>false</bool>
          </property>
         </widget>
+       </item>
+       <item>
+        <spacer name="footerSpacer">
+         <property name="orientation">
+          <enum>Qt::Vertical</enum>
+         </property>
+         <property name="sizeHint">
+          <size>
+           <width>0</width>
+           <height>0</height>
+          </size>
+         </property>
+        </spacer>
        </item>
       </layout>
      </widget>

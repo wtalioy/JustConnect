@@ -1605,6 +1605,9 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
             && detailsRect.height()>=36 && detailsRect.width()>=detailsButton->sizeHint().width()
             && qAbs(detailsRect.center().x()-center)<=1,
             "Details has its own centered target below the main action");
+        if (window.height()>=460)
+            check(window.rect().bottom()-detailsRect.bottom()>=28,
+                "Details leaves breathing room at the bottom of a full-height window");
     };
     checkActions();
     // Exercise the 267px width before another Cocoa resize rounds 400.5 physical pixels at 150%.
