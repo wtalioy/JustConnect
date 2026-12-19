@@ -364,16 +364,14 @@
     </widget>
    </item>
    <item>
-    <layout class="QFormLayout" name="footerLayout">
-     <property name="rowWrapPolicy"><enum>QFormLayout::WrapLongRows</enum></property>
-     <property name="fieldGrowthPolicy"><enum>QFormLayout::AllNonFixedFieldsGrow</enum></property>
-     <property name="labelAlignment"><set>Qt::AlignLeft|Qt::AlignVCenter</set></property>
-     <property name="horizontalSpacing"><number>0</number></property>
-     <property name="verticalSpacing"><number>8</number></property>
+    <layout class="QVBoxLayout" name="footerLayout">
+     <property name="spacing">
+      <number>8</number>
+     </property>
      <property name="rightMargin">
       <number>16</number>
      </property>
-     <item row="0" column="0">
+     <item>
       <widget class="QWidget" name="profileGroup">
        <layout class="QHBoxLayout" name="profileActions">
         <item>
@@ -430,20 +428,26 @@
         <property name="topMargin">
          <number>0</number>
         </property>
-        <!-- WrapLongRows measures the groups without the form's horizontal spacing. -->
         <property name="rightMargin">
-         <number>24</number>
+         <number>0</number>
         </property>
         <property name="bottomMargin">
          <number>0</number>
         </property>
+        <item>
+         <spacer name="fileActionsSpacer">
+          <property name="orientation">
+           <enum>Qt::Horizontal</enum>
+          </property>
+         </spacer>
+        </item>
         <property name="spacing">
          <number>8</number>
         </property>
        </layout>
       </widget>
      </item>
-     <item row="0" column="1">
+     <item>
       <widget class="QDialogButtonBox" name="buttonBox">
        <property name="standardButtons">
         <set>QDialogButtonBox::NoButton</set>

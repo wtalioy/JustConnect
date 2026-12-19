@@ -68,13 +68,8 @@ ServerSettingsWidget::ServerSettingsWidget(QFormLayout *endpointForm, QWidget *p
     port->setRange(1,65535); port->setValue(443);
     addressLabel=labelFor(address);
     portLabel=labelFor(port);
-    auto *endpoint=new QHBoxLayout;
-    endpoint->setSpacing(8);
-    endpoint->addWidget(address,1);
-    endpoint->addSpacing(8);
-    endpoint->addWidget(portLabel);
-    endpoint->addWidget(port);
-    endpointForm->insertRow(0,addressLabel,endpoint);
+    endpointForm->insertRow(0,addressLabel,address);
+    endpointForm->insertRow(1,portLabel,port);
 
     routingMode=new QComboBox(this);
     routingMode->setObjectName("routingModeComboBox");
@@ -92,7 +87,6 @@ ServerSettingsWidget::ServerSettingsWidget(QFormLayout *endpointForm, QWidget *p
     routingHelp=new QLabel(this);
     routingHelp->setObjectName("routingModeHelp");
     routingHelp->setWordWrap(true);
-    routingHelp->setProperty("secondary",true);
     connect(routingMode,&QComboBox::currentIndexChanged,this,&ServerSettingsWidget::updateRoutingFields);
     for(auto *field:QList<QWidget *>{routingMode,socksPort,httpPort}) {
         form->addRow(labelFor(field),field);

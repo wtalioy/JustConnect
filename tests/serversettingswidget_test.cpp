@@ -34,6 +34,7 @@ int main(int argc,char **argv) {
     QWidget server;
     auto *sections=new QVBoxLayout(&server);
     auto *endpointForm=new QFormLayout;
+    endpointForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     sections->addLayout(endpointForm);
     ServerSettingsWidget editor(endpointForm,&server);
     sections->addWidget(&editor);
@@ -63,9 +64,8 @@ int main(int argc,char **argv) {
         check(label && label->buddy()==field && std::abs(label->geometry().center().y()-field->geometry().center().y())<=1,
             "server address and port labels are centered beside their styled fields");
     }
-    check(address->geometry().center().y()==port->geometry().center().y()
-        && address->width()>port->width() && address->geometry().right()<port->x(),
-        "the server address and compact port share one row");
+    check(address->geometry().bottom()<port->y() && address->x()==port->x()
+        && address->width()==port->width(),"address and port occupy separate full-width rows");
     check(mode->currentIndex()==0 && mode->mapTo(&server,QPoint()).y()>port->geometry().bottom() && mode->y()<verify->y()
         && localPort->isHidden() && httpPort->isHidden() && extraRoutes->isHidden(),"mode is near the top and only local mode shows proxy fields");
     auto *routingWarning=editor.findChild<QLabel *>("routingModeWarningLabel");

@@ -72,8 +72,7 @@ QLineEdit QAbstractButton { min-height: 0; min-width: 0; padding: 0; border: non
 QLineEdit QAbstractButton:hover { background: #e4e7ec; }
 /* Qt 6.8 subtracts the step buttons from the content width in addition to padding. */
 QSpinBox { padding-left: 10px; padding-right: 4px; }
-QLineEdit#serverAddressLineEdit { min-width: 10em; }
-QSpinBox#routePort, QSpinBox#serverPortSpinBox { min-width: 5.5em; max-width: 5.5em; }
+QSpinBox#routePort { min-width: 5.5em; max-width: 5.5em; }
 QSpinBox::up-button { subcontrol-origin: border; subcontrol-position: top right; width: 32px; height: 17px; border: none; background: transparent; }
 QSpinBox::down-button { subcontrol-origin: border; subcontrol-position: bottom right; width: 32px; height: 17px; border: none; background: transparent; }
 QSpinBox::up-arrow { image: url(:/resource/chevron-up.svg); width: 12px; height: 12px; }
@@ -125,7 +124,7 @@ QLabel#statusTitleLabel { font-size: 18pt; font-weight: 600; }
 QLabel#networkPolicyStatus { font-size: 11.5pt; font-weight: 600; }
 QLabel#aboutAppName { font-size: 18pt; font-weight: 600; }
 QLabel#statusHintLabel { color: #535f73; font-size: 9.75pt; }
-QLabel#profileDetailLabel, QLabel#routeMessage, QLabel#credentialStatusLabel { color: #616b7c; }
+QLabel#profileDetailLabel, QLabel#routeMessage { color: #616b7c; }
 QPlainTextEdit#logPlainTextEdit { font-size: 9pt; background: #f3f5f9; border: 1px solid transparent; }
 QPushButton#controllerSettingsButton, QPushButton#clearCredentialButton,
 QWidget#profileGroup QPushButton { min-height: 34px; padding: 0 10px; }
@@ -139,9 +138,6 @@ QDialog#detailsDialog QTreeWidget { outline: none; border: 1px solid transparent
 
 QLabel[secondary="true"] { color: #616b7c; font-size: 9.75pt; }
 QLabel[warning="true"] { color: #835b1d; }
-QGroupBox#networkGroup QLabel[warning="true"] {
-    background: #fff3df; border-radius: 8px; padding: 8px 12px; font-size: 9.75pt;
-}
 QScrollBar:vertical { width: 11px; background: transparent; margin: 4px 3px 4px 2px; }
 QScrollBar:horizontal { height: 11px; background: transparent; margin: 2px 4px 3px 4px; }
 QScrollBar::handle { background: #c0c7d1; border-radius: 3px; }

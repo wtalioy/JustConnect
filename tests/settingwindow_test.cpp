@@ -142,20 +142,18 @@ static void exerciseSettings(QApplication &app,const QTemporaryDir &directory) {
               "labeled profile actions stay visible in the fixed footer");
       }
       auto *reset=initial->findChild<QPushButton *>("resetDefaultPushButton");
-      const auto resetCenter=[&] { return reset->mapTo(initial,reset->rect().center()).y(); };
       initial->resize(760,480);app.processEvents();
       const int wideViewport=scroll->viewport()->height();
       for (auto *button : footer->buttons())
-          check(button->height()==reset->height()
-              && std::abs(button->mapTo(initial,button->rect().center()).y()-resetCenter())<=1,
-              "save and cancel match the height and alignment of file actions across native button margins");
-      check(std::abs(resetCenter()-footer->geometry().center().y())<=1
-          && reset->mapTo(initial,reset->rect().topRight()).x()+12<footer->x(),
-          "a wide footer keeps file operations and the separated save group on one row");
+          check(button->height()==reset->height() && button->width()>=button->sizeHint().width(),
+              "save and cancel match the file actions in height and fit their captions");
+      check(reset->mapTo(initial,reset->rect().bottomRight()).y()<footer->y()
+          && initial->rect().contains(footer->geometry()),
+          "file operations stay separate from the save row in a wide window");
       initial->resize(460,480);app.processEvents();
       const auto *digits=port->findChild<QLineEdit *>();
       check(scroll->horizontalScrollBar()->maximum()==0 && address->width()>=address->sizeHint().width()
-          && address->y()==port->y() && port->value()==65535
+          && address->geometry().bottom()<port->y() && address->x()==port->x() && port->value()==65535
           && digits->rect().marginsRemoved(digits->textMargins()).width()>=digits->fontMetrics().horizontalAdvance(port->text())+4,
           "a narrow editor keeps the address and all five port digits usable without horizontal scrolling");
       QStyleOptionComboBox option;option.initFrom(method);
@@ -165,8 +163,8 @@ static void exerciseSettings(QApplication &app,const QTemporaryDir &directory) {
       scroll->verticalScrollBar()->setValue(0);
       capture(initial,"endpoint-compact");
       check(reset->mapTo(initial,reset->rect().bottomRight()).y()<footer->y()
-          && initial->rect().contains(footer->geometry()) && scroll->viewport()->height()<wideViewport,
-          "a short narrow window wraps the complete save group without covering file actions");
+          && initial->rect().contains(footer->geometry()) && scroll->viewport()->height()==wideViewport,
+          "narrow windows keep the same viewport height and both rows of actions visible");
       initial->resize(640,480);app.processEvents();
       check(method->currentText()=="Campus password" && method->count()==1 && load->isVisibleTo(initial)
           && load->height()==method->height() && !load->icon().isNull() && !load->text().isEmpty()
