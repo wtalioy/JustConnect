@@ -97,6 +97,7 @@ type Session struct {
 	queue             []queued
 	diagnostics       int
 	cleanup           []string
+	failureDetail     string
 	auth              *pending
 	policy            *policy.ProtectionPolicy
 	policyRevision    uint64
@@ -186,6 +187,7 @@ func (e *Engine) Start(handle uint64, input []byte) (uint64, Status) {
 	s.resources, s.resourcesStatus = nil, Busy
 	s.coexistence = nil
 	s.cleanup = nil
+	s.failureDetail = ""
 	s.push(event{Type: "state", State: "starting"})
 	e.active = s
 	go e.execute(ctx, config, s)
@@ -198,6 +200,7 @@ func (e *Engine) execute(ctx context.Context, config Config, s *Session) {
 		// Panic values may contain credentials, so only a fixed error crosses the ABI.
 		if recover() != nil {
 			status = Internal
+			s.failureDetail = "core_runner_panicked"
 		}
 		e.mu.Lock()
 		defer e.mu.Unlock()
@@ -215,7 +218,11 @@ func (e *Engine) execute(ctx context.Context, config Config, s *Session) {
 		s.cancel()
 		s.running = false
 		s.resources = nil
-		s.push(event{Type: "terminal", Status: status, Message: status.Message(), Cleanup: s.cleanup})
+		message := status.Message()
+		if status != Cancelled && status != OK && s.failureDetail != "" {
+			message += " (" + s.failureDetail + ")"
+		}
+		s.push(event{Type: "terminal", Status: status, Message: message, Cleanup: s.cleanup})
 		e.active = nil
 		close(s.done)
 	}()

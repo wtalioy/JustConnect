@@ -78,7 +78,7 @@ func (s *Session) sendSms(phone, loginDomain, graphCheckCode string) (int, error
 		if re.Data.GraphCheckCodeEnable == 1 {
 			return re.Data.GraphCheckCodeEnable, nil
 		}
-		return 0, fmt.Errorf("sendSms failed with code %d: %s", re.Code, re.Message)
+		return 0, gatewayCode("sendSms", re.Code, re.Message, nil)
 	}
 
 	return re.Data.GraphCheckCodeEnable, nil
@@ -111,7 +111,7 @@ func (s *Session) smsCheckCodeImpl(code, phone, loginDomain, graphCheckCode stri
 		if re.Data.GraphCheckCodeEnable == 1 {
 			return re.Data.GraphCheckCodeEnable, nil
 		}
-		return 0, fmt.Errorf("%w: SMS authentication failed with code %d: %s", ErrSignInRejected, re.Code, re.Message)
+		return 0, gatewayCode("SMS authentication", re.Code, re.Message, ErrSignInRejected)
 	}
 
 	if re.Data.Ticket == "" && re.Data.GraphCheckCodeEnable == 0 {

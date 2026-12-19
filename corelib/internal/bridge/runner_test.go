@@ -54,6 +54,9 @@ func TestGatewayRefusalReportsOnlyTheObservedSignInResult(t *testing.T) {
 			if !rejected || ev.Status != Internal {
 				t.Fatal("missing negative sign-in result", ev.Status)
 			}
+			if !strings.Contains(ev.Message, "setup_failed") || !strings.Contains(ev.Message, "code 42") {
+				t.Fatal("missing gateway failure detail", ev.Message)
+			}
 			return
 		}
 	}
@@ -792,8 +795,12 @@ func TestProtocolReportsTrustProtocolAndNetworkFailures(t *testing.T) {
 				t.Fatal(status)
 			}
 			next(t, e, h)
-			if ev := next(t, e, h); ev.Type != "terminal" || ev.Status != test.status {
+			ev := next(t, e, h)
+			if ev.Type != "terminal" || ev.Status != test.status {
 				t.Fatalf("event=%+v", ev)
+			}
+			if strings.Contains(ev.Message, address) || !strings.Contains(ev.Message, "auth_query_failed") {
+				t.Fatal("query failure should identify its stage without the gateway address", ev.Message)
 			}
 			if g.authCount.Load() != 0 {
 				t.Fatal("failure sent authentication")

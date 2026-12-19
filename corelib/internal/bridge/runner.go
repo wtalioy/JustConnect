@@ -101,6 +101,7 @@ func RunProtocol(ctx context.Context, config Config, host *Session) Status {
 	if errors.Is(err, context.Canceled) {
 		return Cancelled
 	}
+	host.failureDetail = corelib.FailureDiagnostic(err)
 	if errors.Is(err, corelib.ErrLocalProxyListen) {
 		return LocalProxyListen
 	}

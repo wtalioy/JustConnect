@@ -138,7 +138,7 @@ func NewSession(options Options) *Session {
 func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 	defer func() {
 		if recover() != nil {
-			err = errors.New("core_session_panicked")
+			err = &sessionError{stage: "core_session_panicked"}
 		}
 	}()
 	ctx, cancel := context.WithCancel(parent)
@@ -213,7 +213,7 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 		}
 		ownedUnderlay, err = underlay.New(options.Underlay)
 		if err != nil {
-			return fmt.Errorf("underlay_failed: %w", err)
+			return &sessionError{"underlay_failed", err}
 		}
 		clientOptions.UnderlayDialer = ownedUnderlay
 	}
@@ -221,7 +221,7 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 	if options.QueryAuthMethods {
 		methods, queryErr := vpn.GetAuthInfoList(ctx, options.Setup.ServerAddress, options.Setup.ServerPort)
 		if queryErr != nil {
-			return fmt.Errorf("auth_query_failed: %w", queryErr)
+			return &sessionError{"auth_query_failed", queryErr}
 		}
 		if observer.AuthMethods != nil {
 			return observer.AuthMethods(methods)
@@ -254,14 +254,14 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 		}
 	}
 	if _, err = vpn.SetupContext(ctx, options.Setup); err != nil {
-		return fmt.Errorf("setup_failed: %w", err)
+		return &sessionError{"setup_failed", err}
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	network, err = gvisor.NewStack(vpn)
 	if err != nil {
-		return fmt.Errorf("stack_failed: %w", err)
+		return &sessionError{"stack_failed", err}
 	}
 	domains, err := vpn.DomainResources()
 	if err != nil {
@@ -303,7 +303,7 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 		listeners, err = service.NewListeners(ctx, options.SOCKS, options.HTTP, dialer, resolver)
 	}
 	if err != nil {
-		return fmt.Errorf("listeners_failed: %w", err)
+		return &sessionError{"listeners_failed", err}
 	}
 	s.listeners.Store(listeners)
 	defer s.listeners.Store(nil)
@@ -356,9 +356,9 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 	case err = <-vpn.Errors():
 		return err
 	case err = <-network.Errors():
-		return fmt.Errorf("stack_failed: %w", err)
+		return &sessionError{"stack_failed", err}
 	case err = <-listeners.Errors():
-		return fmt.Errorf("listeners_failed: %w", err)
+		return &sessionError{"listeners_failed", err}
 	case <-ctx.Done():
 		return ctx.Err()
 	default:
@@ -377,8 +377,8 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 	case err = <-vpn.Errors():
 		return err
 	case err = <-network.Errors():
-		return fmt.Errorf("stack_failed: %w", err)
+		return &sessionError{"stack_failed", err}
 	case err = <-listeners.Errors():
-		return fmt.Errorf("listeners_failed: %w", err)
+		return &sessionError{"listeners_failed", err}
 	}
 }

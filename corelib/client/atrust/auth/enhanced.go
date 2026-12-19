@@ -91,7 +91,7 @@ func (s *Session) requestAuthStep(method string, step authStep, body []byte) (au
 		return authStep{}, err
 	}
 	if result.Code != 0 {
-		return authStep{}, fmt.Errorf("%w: %s failed with code %d: %s", ErrSignInRejected, step.Service, result.Code, result.Message)
+		return authStep{}, gatewayCode("enhanced authentication", result.Code, result.Message, ErrSignInRejected)
 	}
 	return authStepFromData(result.Data), nil
 }

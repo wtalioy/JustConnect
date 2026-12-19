@@ -19,6 +19,7 @@
 #endif
 
 #include <QCoreApplication>
+#include <QDebug>
 #include <QJsonDocument>
 #include <QLibrary>
 
@@ -658,6 +659,8 @@ void EmbeddedCoreEngine::deliver(quint64 id, const QJsonObject &event, const QJs
     if (type == "terminal") {
         active = false;
         const auto status = event["status"].toInt(JC_INTERNAL);
+        if (status != JC_OK && status != JC_CANCELLED)
+            qWarning().noquote() << "core_terminal status=" + QString::number(status) << event["message"].toString();
         for (const auto &warning : event["cleanup"].toArray()) emit diagnostic(warning.toString());
         emit finished(connectionError(status));
         return;

@@ -30,7 +30,7 @@ func (s *Session) ServerVersionInfo() ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("aTrust server manifest returned HTTP status %d", resp.StatusCode)
+		return nil, gatewayHTTP("server manifest", resp.StatusCode, nil)
 	}
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -76,10 +76,10 @@ func (s *Session) authConfigContext(ctx context.Context, mod, needTicket, refres
 
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return 0, nil, fmt.Errorf("%w: authConfig HTTP %d", ErrSessionInvalid, resp.StatusCode)
+		return 0, nil, gatewayHTTP("authConfig", resp.StatusCode, ErrSessionInvalid)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return 0, nil, fmt.Errorf("authConfig HTTP %d", resp.StatusCode)
+		return 0, nil, gatewayHTTP("authConfig", resp.StatusCode, nil)
 	}
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -107,9 +107,9 @@ func (s *Session) authConfigContext(ctx context.Context, mod, needTicket, refres
 	}
 	if re.Code != nil && *re.Code != 0 {
 		if *re.Code == 10000004 || *re.Code == 75500002 {
-			return 0, nil, fmt.Errorf("%w: authConfig code %d", ErrSessionInvalid, *re.Code)
+			return 0, nil, gatewayCode("authConfig", *re.Code, "", ErrSessionInvalid)
 		}
-		return 0, nil, fmt.Errorf("authConfig failed with code %d", *re.Code)
+		return 0, nil, gatewayCode("authConfig", *re.Code, "", nil)
 	}
 	if refresh && (re.Code == nil || re.Data.IsLogin == nil) {
 		return 0, nil, fmt.Errorf("authConfig response missing code or isLogin")
@@ -200,7 +200,7 @@ func (s *Session) performAntiMITMRequestContext(ctx context.Context, data antiMI
 		return fmt.Errorf("aTrust anti-MITM request failed: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("aTrust anti-MITM request failed with HTTP status %d", resp.StatusCode)
+		return gatewayHTTP("anti-MITM request", resp.StatusCode, nil)
 	}
 
 	var result struct {
@@ -281,7 +281,7 @@ func (s *Session) reportEnv() error {
 
 	if re.Code != 0 {
 
-		return fmt.Errorf("reportEnv failed with code %d", re.Code)
+		return gatewayCode("reportEnv", re.Code, "", nil)
 	}
 
 	return nil
@@ -394,7 +394,7 @@ func (s *Session) authCheck() (authStep, error) {
 	}
 
 	if ac.Code != 0 {
-		return authStep{}, fmt.Errorf("%w: authCheck failed with code %d: %s", ErrSignInRejected, ac.Code, ac.Message)
+		return authStep{}, gatewayCode("authCheck", ac.Code, ac.Message, ErrSignInRejected)
 	}
 
 	return authStepFromData(ac.Data), nil
@@ -434,7 +434,7 @@ func (s *Session) phoneNumber(authID string) ([]string, error) {
 		return nil, err
 	}
 	if re.Code != 0 {
-		return nil, fmt.Errorf("phoneNumber failed with code %d: %s", re.Code, re.Message)
+		return nil, gatewayCode("phoneNumber", re.Code, re.Message, nil)
 	}
 
 	phoneNumbers, err := parsePhoneNumbers(re.Data.PhoneNumber)
@@ -519,7 +519,7 @@ func (s *Session) authSms(step authStep) error {
 
 	if re.Code != 0 && re.Code != 75500401 {
 
-		return fmt.Errorf("authSms failed with code %d: %s", re.Code, re.Message)
+		return gatewayCode("authSms", re.Code, re.Message, nil)
 	}
 
 	return nil
@@ -601,7 +601,7 @@ func (s *Session) secondarySMSCheckCodeImpl(step authStep, code string, skipSeco
 
 	if re.Code != 0 {
 
-		return authStep{}, fmt.Errorf("%w: smsCheckCode failed with code %d: %s", ErrSignInRejected, re.Code, re.Message)
+		return authStep{}, gatewayCode("smsCheckCode", re.Code, re.Message, ErrSignInRejected)
 	}
 
 	return authStepFromData(re.Data), nil
@@ -621,7 +621,7 @@ func (s *Session) onlineInfo() (string, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("onlineInfo HTTP %d", resp.StatusCode)
+		return "", gatewayHTTP("onlineInfo", resp.StatusCode, nil)
 	}
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -641,7 +641,7 @@ func (s *Session) onlineInfo() (string, error) {
 	}
 
 	if re.Code != 0 {
-		return "", fmt.Errorf("onlineInfo failed with code %d", re.Code)
+		return "", gatewayCode("onlineInfo", re.Code, "", nil)
 	}
 	if re.Data.Username == "" {
 		return "", fmt.Errorf("onlineInfo response is missing the account name")
@@ -677,7 +677,7 @@ func (s *Session) ClientResource() ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("aTrust clientResource returned HTTP status %d", resp.StatusCode)
+		return nil, gatewayHTTP("clientResource", resp.StatusCode, nil)
 	}
 	return io.ReadAll(resp.Body)
 }

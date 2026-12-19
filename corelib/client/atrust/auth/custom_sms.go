@@ -73,7 +73,7 @@ func (s *Session) sendCustomSMS() error {
 		return err
 	}
 	if result.Code != 0 {
-		return fmt.Errorf("sendCustomSMS failed with code %d: %s", result.Code, result.Message)
+		return gatewayCode("sendCustomSMS", result.Code, result.Message, nil)
 	}
 
 	return nil
@@ -132,7 +132,7 @@ func (s *Session) customSMSCheckCode(code string, skipSecondaryAuth bool) (authS
 		return authStep{}, err
 	}
 	if result.Code != 0 {
-		return authStep{}, fmt.Errorf("%w: customSMSCheckCode failed with code %d: %s", ErrSignInRejected, result.Code, result.Message)
+		return authStep{}, gatewayCode("customSMSCheckCode", result.Code, result.Message, ErrSignInRejected)
 	}
 
 	return authStepFromData(result.Data), nil

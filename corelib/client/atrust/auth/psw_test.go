@@ -67,6 +67,9 @@ func TestPswImplReturnsAuthenticationError(t *testing.T) {
 	if !errors.Is(err, ErrSignInRejected) || !strings.Contains(err.Error(), "401: invalid credentials") {
 		t.Fatalf("expected authentication error, got %v", err)
 	}
+	if got := GatewayDiagnostic(err); got != "password authentication failed with code 401" {
+		t.Fatal("gateway message must stay private", got)
+	}
 }
 
 func TestPswImplPreservesCaptchaChallenge(t *testing.T) {

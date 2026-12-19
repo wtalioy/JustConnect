@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	mathrand "math/rand"
@@ -99,7 +98,7 @@ func ParseServerVersionInfo(data []byte) (ServerVersionInfo, error) {
 		return info, fmt.Errorf("failed to parse aTrust server manifest: %w", err)
 	}
 	if info.Code != 0 {
-		return info, fmt.Errorf("aTrust server manifest failed with code %d", info.Code)
+		return info, gatewayCode("aTrust server manifest", info.Code, "", nil)
 	}
 	return info, nil
 }
@@ -233,12 +232,6 @@ func (b *responseBody) Close() error {
 	defer b.release()
 	return b.ReadCloser.Close()
 }
-
-// An explicit negative gateway response says nothing about which input was wrong.
-var ErrSignInRejected = errors.New("gateway did not accept a sign-in step")
-
-var ErrAuthMethodChanged = errors.New("authentication identity is stale or ambiguous")
-var ErrCredentialsRequired = errors.New("password credentials are required")
 
 type AuthInfo struct {
 	AuthID      string `json:"authId"`
