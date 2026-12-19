@@ -71,40 +71,12 @@ ApplicationLogger::~ApplicationLogger()
     writeStandardOutput("=== Log ended at " + currentTimestamp() + " ===");
 }
 
-void ApplicationLogger::appendMessage(const QString &prefix, const QString &message)
-{
-    if (QThread::currentThread() != thread())
-    {
-        QMetaObject::invokeMethod(
-            this,
-            [this, prefix, message]() { appendMessage(prefix, message); },
-            Qt::QueuedConnection
-        );
-        return;
-    }
-
-    publishEntry(prefix + " " + currentTimestamp() + " " + message.trimmed());
-}
-
 void ApplicationLogger::appendCoreOutput(const QString &output)
 {
-    if (QThread::currentThread() != thread())
-    {
-        QMetaObject::invokeMethod(
-            this,
-            [this, output]() { appendCoreOutput(output); },
-            Qt::QueuedConnection
-        );
-        return;
-    }
-
     const auto prefix = "[CORE] " + currentTimestamp() + " ";
-    QStringList lines = output.split('\n', Qt::KeepEmptyParts);
-    for (QString &line : lines)
-    {
-        line.prepend(prefix);
-    }
-    publishEntry(lines.join('\n'));
+    auto entry = prefix + output;
+    if (output.contains(u'\n')) entry.replace(u'\n', "\n" + prefix);
+    publishEntry(entry);
 }
 
 void ApplicationLogger::qtMessageHandler(
@@ -118,17 +90,16 @@ void ApplicationLogger::qtMessageHandler(
     QMutexLocker locker(&messageHandlerMutex);
     if (messageHandlerTarget != nullptr)
     {
-        messageHandlerTarget->appendQtMessage(type, message);
+        messageHandlerTarget->publishEntry("[" + messageTypeName(type) + "] " + currentTimestamp() + " " + message.trimmed());
     }
-}
-
-void ApplicationLogger::appendQtMessage(QtMsgType type, const QString &message)
-{
-    appendMessage("[" + messageTypeName(type) + "]", message);
 }
 
 void ApplicationLogger::publishEntry(const QString &entry)
 {
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this, entry] { publishEntry(entry); }, Qt::QueuedConnection);
+        return;
+    }
     emit entryAdded(entry);
     writeStandardOutput(entry);
 }

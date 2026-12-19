@@ -109,6 +109,8 @@ While connected in either mode, open **Details → Access path**. Enter a hostna
 
 To [report a connection problem](https://github.com/wtalioy/JustConnect/issues/new?template=connection.md), open **Details → Overview** and choose **Copy diagnostics** or **Copy → Diagnostic summary**. Review the summary before posting. Keep raw logs, account details and sign-in links private.
 
+If disconnecting stalls, copy the diagnostic summary while the app is waiting. For local troubleshooting, **Details → Logs → Open log file** opens `justconnect.log`. On restart or when the log reaches 1 MiB, JustConnect keeps the last segment as `justconnect.log.previous` in the same folder. After a forced quit, check that file before restarting again. Match the `connection` value across entries to see which step was still pending.
+
 ## License and credits
 
 JustConnect’s own code is licensed under the [GNU General Public License v3.0](LICENSE).

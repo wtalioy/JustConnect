@@ -3,7 +3,6 @@
 
 #include <QFile>
 #include <QObject>
-#include <QTextStream>
 
 class ApplicationLogFile : public QObject
 {
@@ -13,14 +12,14 @@ public:
     explicit ApplicationLogFile(const QString &filePath, QObject *parent = nullptr);
     ~ApplicationLogFile() override;
 
-    QString filePath() const;
-    bool isOpen() const;
+    QString filePath() const { return file.fileName(); }
+    bool isOpen() const { return file.isOpen(); }
 
     void appendEntry(const QString &entry);
 
 private:
+    bool rotate();
     QFile file;
-    QTextStream stream;
 };
 
 #endif // APPLICATIONLOGFILE_H
