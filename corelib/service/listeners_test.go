@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -103,6 +104,8 @@ func TestProxyRejectsNonLoopbackListener(t *testing.T) {
 }
 
 func TestProxyHalfClosePreservesResponseAndAllowsShutdown(t *testing.T) {
+	// Pipeline data with each handshake and cross multiple relay buffers.
+	payload := strings.Repeat("request", 10000)
 	for _, test := range []struct {
 		name, protocol string
 		stop           bool
@@ -166,18 +169,14 @@ func TestProxyHalfClosePreservesResponseAndAllowsShutdown(t *testing.T) {
 				destination := target.Addr().(*net.TCPAddr)
 				request := append([]byte{5, 1, 0, 1}, destination.IP.To4()...)
 				request = append(request, byte(destination.Port>>8), byte(destination.Port))
-				if _, err := conn.Write(request); err != nil {
+				if _, err := conn.Write(append(request, payload...)); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := io.ReadFull(reader, make([]byte, 10)); err != nil {
 					t.Fatal(err)
 				}
-				if _, err := io.WriteString(conn, "request"); err != nil {
-					t.Fatal(err)
-				}
 			} else {
-				// The first tunnel bytes may already be buffered with CONNECT headers.
-				if _, err := fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\nrequest", target.Addr(), target.Addr()); err != nil {
+				if _, err := fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n%s", target.Addr(), target.Addr(), payload); err != nil {
 					t.Fatal(err)
 				}
 				status, err := reader.ReadString('\n')
@@ -199,8 +198,8 @@ func TestProxyHalfClosePreservesResponseAndAllowsShutdown(t *testing.T) {
 			}
 			select {
 			case request := <-requestRead:
-				if string(request) != "request" {
-					t.Fatalf("upstream half-close payload = %q", request)
+				if string(request) != payload {
+					t.Fatalf("wrong upstream half-close payload (%d bytes)", len(request))
 				}
 			case <-time.After(time.Second):
 				t.Fatal("upstream did not observe the half-close")
@@ -225,8 +224,8 @@ func TestProxyHalfClosePreservesResponseAndAllowsShutdown(t *testing.T) {
 			proceed <- struct{}{}
 			if !test.stop {
 				response, err := io.ReadAll(reader)
-				if err != nil || string(response) != "response:request" {
-					t.Fatalf("half-close response = %q, %v", response, err)
+				if err != nil || string(response) != "response:"+payload {
+					t.Fatalf("wrong half-close response (%d bytes): %v", len(response), err)
 				}
 			}
 			select {
