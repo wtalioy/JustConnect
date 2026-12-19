@@ -23,6 +23,7 @@
 #include <iostream>
 #include <optional>
 #include <stdexcept>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <thread>
@@ -39,6 +40,7 @@ struct FakeHelper final
     std::thread worker;
     QString stallOperation;  // hold the reply to exercise cancellation
     bool dropAfterApply = false; // close the channel right after the apply reply
+    bool omitDescriptor = false;
 
     FakeHelper() = default;
     FakeHelper(const FakeHelper &) = delete;
@@ -147,7 +149,7 @@ private:
             int descriptor = -1;
             const auto reply = respond(request, descriptor);
             const bool sent = sendFrame(fd, QJsonDocument(reply).toJson(QJsonDocument::Compact),
-                descriptor >= 0 ? &descriptor : nullptr);
+                descriptor >= 0 && !omitDescriptor ? &descriptor : nullptr);
             if (descriptor >= 0) ::close(descriptor);
             if (!sent || operation == "close" || (dropAfterApply && operation == "apply")) break;
         }
@@ -157,6 +159,7 @@ private:
 
 struct Step
 {
+    LinuxNetworkHelperClient::Operation operation = LinuxNetworkHelperClient::Operation::Inspect;
     std::optional<PlatformOperationResult> finished;
     std::optional<PlatformOperationResult> lost;
 };
@@ -169,7 +172,9 @@ Step awaitStep(LinuxNetworkHelperClient &helper, const char *label, std::functio
     Step step;
     QEventLoop loop;
     const auto finished = QObject::connect(&helper, &LinuxNetworkHelperClient::finished,
-        [&](LinuxNetworkHelperClient::Operation, const PlatformOperationResult &result) { step.finished = result; loop.quit(); });
+        [&](LinuxNetworkHelperClient::Operation op, const PlatformOperationResult &result) {
+            step.operation = op; step.finished = result; loop.quit();
+        });
     const auto lost = QObject::connect(&helper, &LinuxNetworkHelperClient::ownershipLost,
         [&](const PlatformOperationResult &result) { step.lost = result; loop.quit(); });
     QTimer watchdog;
@@ -616,15 +621,44 @@ static void clientScenarios()
             QStringLiteral("Close did not complete or lost ownership"));
         fake.join();
     }
+    {
+        bool launched = false;
+        LinuxNetworkHelperClient helper(nullptr, [&](QProcess *, const QStringList &) { launched = true; });
+        const auto step = awaitStep(helper, "socket exhaustion", [&] {
+            rlimit saved{};
+            check(::getrlimit(RLIMIT_NOFILE, &saved) == 0, "Read descriptor limit");
+            const rlimit exhausted{0, saved.rlim_max};
+            check(::setrlimit(RLIMIT_NOFILE, &exhausted) == 0, "Limit descriptors in this process");
+            helper.inspect(QUuid::createUuid());
+            check(::setrlimit(RLIMIT_NOFILE, &saved) == 0, "Restore descriptor limit");
+            if (launched) helper.cancel();
+        });
+        check(!launched && step.finished && !step.finished->succeeded()
+            && step.finished->detail.contains(QStringLiteral("errno=%1").arg(EMFILE)),
+            "A failed listener must finish immediately without starting authorization");
+    }
+    {
+        FakeHelper fake; fake.omitDescriptor = true;
+        LinuxNetworkHelperClient helper(nullptr, [&](QProcess *, const QStringList &arguments) {
+            fake.start(arguments.at(2).mid(1));
+        }, ::getuid());
+        const auto probe = awaitStep(helper, "probe", [&] { helper.inspect(QUuid::createUuid()); });
+        check(probe.finished && probe.finished->succeeded(), "Probe failed");
+        const auto apply = awaitStep(helper, "missing descriptor", [&] { helper.apply(QUuid::createUuid(), configuration); });
+        check(apply.operation == LinuxNetworkHelperClient::Operation::Apply
+            && apply.finished && !apply.finished->succeeded() && helper.restorationPending()
+            && helper.state() == LinuxNetworkHelperClient::State::Idle, "Accepted a device without a descriptor");
+    }
     // pkexec-style denial: exit status 126 maps to a permission failure.
     {
         LinuxNetworkHelperClient helper(nullptr, [](QProcess *process, const QStringList &) {
             process->setProgram(QStringLiteral("sh"));
-            process->setArguments({QStringLiteral("-c"), QStringLiteral("exit 126")});
+            process->setArguments({QStringLiteral("-c"), QStringLiteral("echo private-marker >&2; exit 126")});
             process->start();
         });
         const auto step = awaitStep(helper, "pkexec denial probe", [&] { helper.inspect(QUuid::createUuid()); });
-        check(step.finished && step.finished->status == PlatformOperationResult::Status::PermissionDenied,
+        check(step.finished && step.finished->status == PlatformOperationResult::Status::PermissionDenied
+            && step.finished->detail.contains("126") && !step.finished->detail.contains("private-marker"),
             QStringLiteral("Authorization refusal did not surface as a permission denial"));
     }
     // Every pending mutation must complete even if the channel is cancelled during disconnect.

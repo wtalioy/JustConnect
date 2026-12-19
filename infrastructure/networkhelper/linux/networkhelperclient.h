@@ -57,8 +57,7 @@ signals:
 
 private:
     void setState(State state);
-    void start(const QUuid &attempt);
-    void launchHelper();
+    void launchHelper(const QByteArray &socketName);
     void listenCompleted();
     void connectionReady();
     bool readFrame();
@@ -67,9 +66,7 @@ private:
     // finished result for pending ones. Safe to call repeatedly.
     void channelClosed(const QString &detail = {},
         PlatformOperationResult::Status status = PlatformOperationResult::Status::Failed);
-    void fail(Operation operation, const QString &detail,
-        PlatformOperationResult::Status status = PlatformOperationResult::Status::Failed);
-    bool send(const QJsonObject &packet);
+    void send(Operation operation, State state, const QJsonObject &packet);
 
     Launcher launcher;
     const int authorizedUid;
@@ -79,11 +76,9 @@ private:
     std::unique_ptr<QSocketNotifier> connectionNotifier;
     QProcess process;
     QTimer deadline;
-    QByteArray socketName;
-    QUuid attempt_, owner_, request_;
+    QUuid attempt_, owner_;
     State state_ = State::Idle;
     Operation currentOperation = Operation::Inspect;
-    bool helperAlive = false;
     bool closeRequested = false;
     bool restorationPending_ = false;
     // Frame reassembly: expected==0 collects the 4-byte big-endian length

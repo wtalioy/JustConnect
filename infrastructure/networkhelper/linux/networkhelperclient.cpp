@@ -20,12 +20,10 @@ QByteArray abstractSocketName()
     return QStringLiteral("justconnect-helper-%1").arg(random, 16, 16, QChar('0')).toUtf8();
 }
 
-bool closeFd(int &fd)
+void closeFd(int &fd)
 {
-    if (fd < 0) return false;
-    ::close(fd);
+    if (fd >= 0) ::close(fd);
     fd = -1;
-    return true;
 }
 
 bool writeAll(int fd, const QByteArray &frame)
@@ -37,6 +35,7 @@ bool writeAll(int fd, const QByteArray &frame)
             if (errno == EINTR) continue;
             return false;
         }
+        if (written == 0) { errno = EPIPE; return false; }
         offset += written;
     }
     return true;
@@ -47,32 +46,33 @@ LinuxNetworkHelperClient::LinuxNetworkHelperClient(QObject *parent, Launcher lau
     : QObject(parent), launcher(std::move(launcher_)), authorizedUid(authorizedUid_)
 {
     connect(&process, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus status) {
-        helperAlive = false;
-        const auto detail = QString::fromUtf8(process.readAllStandardError().trimmed());
+        const auto output = process.readAllStandardError().trimmed();
+        const auto code = (status == QProcess::NormalExit ? QStringLiteral("exit=%1") : QStringLiteral("signal=%1")).arg(exitCode);
         if (state_ == State::Authorizing && listenerFd >= 0) {
-            // The helper never dialed back: pkexec could not run it.
-            const bool denied = status == QProcess::ExitStatus::NormalExit
-                && (exitCode == 126 || exitCode == 127);
-            fail(Operation::Inspect,
-                denied ? QStringLiteral("Automatic routing was not authorized: %1.").arg(detail.isEmpty()
-                        ? QStringLiteral("the authorization dialog was dismissed")
-                        : detail)
-                    : QStringLiteral("Cannot start the privileged network helper: %1.").arg(detail.isEmpty()
-                        ? QString::number(exitCode) : detail),
-                denied ? PlatformOperationResult::Status::PermissionDenied : PlatformOperationResult::Status::Failed);
+            if (status == QProcess::NormalExit && (exitCode == 126 || exitCode == 127)) {
+                channelClosed(QStringLiteral("Automatic routing was not authorized (pkexec %1).").arg(code),
+                    PlatformOperationResult::Status::PermissionDenied);
+                return;
+            }
+            QString detail = QStringLiteral("Cannot start the privileged network helper (%1).").arg(code);
+            // Keep the helper's own failure, excluding unrelated pkexec or agent output.
+            if (output.startsWith("justconnect-network-helper: "))
+                detail += " " + QString::fromUtf8(output.left(512)).section('\n', 0, 0);
+            channelClosed(detail);
         } else if (state_ != State::Idle || connectionFd >= 0) {
-            channelClosed(QStringLiteral("The privileged network helper exited unexpectedly."));
+            channelClosed(QStringLiteral("The privileged network helper exited unexpectedly (%1).").arg(code));
         }
     });
     connect(&process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-        if (state_ == State::Authorizing && listenerFd >= 0)
-            fail(Operation::Inspect, QStringLiteral("Cannot launch pkexec (code %1).").arg(int(error)));
+        if (error != QProcess::Crashed && state_ == State::Authorizing && listenerFd >= 0)
+            channelClosed(QStringLiteral("Cannot launch pkexec (code %1).").arg(int(error)));
     });
     deadline.setSingleShot(true);
     connect(&deadline, &QTimer::timeout, this, [this] {
         const bool authorizing = state_ == State::Authorizing;
         const QString detail = authorizing ? QStringLiteral("The authorization dialog timed out.")
-            : QStringLiteral("The network helper did not answer in time; its session is withdrawn.");
+            : QStringLiteral("The network helper timed out (operation=%1 timeout_ms=%2).")
+                  .arg(pendingPacket["operation"].toString()).arg(deadline.interval());
         const auto status = authorizing ? PlatformOperationResult::Status::Cancelled
             : PlatformOperationResult::Status::TimedOut;
         // Closing the channel makes the helper restore everything it owns.
@@ -88,6 +88,7 @@ LinuxNetworkHelperClient::~LinuxNetworkHelperClient()
     closeFd(connectionFd);
     listenerNotifier.reset();
     closeFd(listenerFd);
+    closeFd(descriptor_);
     if (process.state() == QProcess::Running) {
         process.waitForFinished(3000);
         if (process.state() == QProcess::Running) process.kill();
@@ -105,97 +106,48 @@ void LinuxNetworkHelperClient::setState(State state)
     emit stateChanged(state);
 }
 
-void LinuxNetworkHelperClient::fail(Operation operation, const QString &detail,
-    PlatformOperationResult::Status status)
-{
-    deadline.stop();
-    closeFd(connectionFd);
-    connectionNotifier.reset();
-    closeFd(listenerFd);
-    listenerNotifier.reset();
-    closeFd(descriptor_);
-    helperAlive = false;
-    buffer.clear();
-    expected = 0;
-    ownedDevice_.reset();
-    ownedConfiguration_.reset();
-    dnsMode_.clear();
-    setState(State::Idle);
-    currentOperation = Operation::Inspect;
-    pendingPacket = {};
-    emit finished(operation, {status, detail, true});
-}
-
 void LinuxNetworkHelperClient::inspect(const QUuid &id)
 {
-    if (state_ != State::Idle || id.isNull()) {
+    if (state_ != State::Idle || closeRequested || id.isNull()) {
         emit finished(Operation::Inspect, {PlatformOperationResult::Status::Failed,
             QStringLiteral("Previous helper interaction is incomplete."), true});
         return;
     }
-    if (!helperAlive && process.state() != QProcess::NotRunning) {
+    if (connectionFd < 0 && process.state() != QProcess::NotRunning) {
         emit finished(Operation::Inspect, {PlatformOperationResult::Status::Failed,
             QStringLiteral("The previous network helper is still exiting. Retry recovery."), restorationPending_});
         return;
     }
     attempt_ = id;
-    if (helperAlive && connectionFd >= 0) {
-        // The authorized helper from a previous session still runs; probe it
-        // instead of prompting for authorization again.
+    if (connectionFd >= 0) {
         owner_ = id;
-        request_ = QUuid::createUuid();
-        currentOperation = Operation::Inspect;
-        setState(State::Inspecting);
-        deadline.start(LinuxHelperOperationTimeoutMs);
-        if (!send(linuxHelperRequest("probe", id, request_)))
-            fail(Operation::Inspect, QStringLiteral("Cannot talk to the network helper."));
+        send(Operation::Inspect, State::Inspecting, linuxHelperRequest("probe", id, QUuid::createUuid()));
         return;
     }
-    start(id);
-    setState(State::Authorizing);
-    deadline.start(LinuxHelperAuthorizationTimeoutMs);
-    launchHelper();
-}
-
-void LinuxNetworkHelperClient::start(const QUuid &id)
-{
-    attempt_ = id;
     owner_ = {};
-    request_ = {};
-    closeRequested = false;
-    helperAlive = false;
-    dnsMode_.clear();
-    closeFd(descriptor_);
-    ownedDevice_.reset();
-    ownedConfiguration_.reset();
-    buffer.clear();
-    expected = 0;
-    closeFd(connectionFd);
-    connectionNotifier.reset();
-    closeFd(listenerFd);
-    listenerNotifier.reset();
-
-    listenerFd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
-    if (listenerFd < 0) return;
+    const auto socketName = abstractSocketName();
     sockaddr_un address{};
     address.sun_family = AF_UNIX;
-    socketName = abstractSocketName();
-    // Abstract namespace: leading NUL, then the name; the address length
-    // carries the name, so no terminator is added. The name travels as raw
-    // bytes, so the member must stay a QByteArray: a QString would memcpy its
-    // UTF-16 representation and bind a name the helper can never dial.
+    // Linux abstract socket names start with a NUL and have no trailing terminator.
     std::memcpy(address.sun_path + 1, socketName.constData(), size_t(socketName.size()));
     const socklen_t length = socklen_t(offsetof(sockaddr_un, sun_path) + 1 + socketName.size());
-    if (::bind(listenerFd, reinterpret_cast<const sockaddr *>(&address), length) != 0
+    listenerFd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (listenerFd < 0 || ::bind(listenerFd, reinterpret_cast<const sockaddr *>(&address), length) != 0
         || ::listen(listenerFd, 1) != 0) {
+        const int error = errno;
         closeFd(listenerFd);
+        emit finished(Operation::Inspect, {PlatformOperationResult::Status::Failed,
+            QStringLiteral("Cannot listen for the network helper (errno=%1).").arg(error), restorationPending_});
         return;
     }
     listenerNotifier = std::make_unique<QSocketNotifier>(listenerFd, QSocketNotifier::Read);
-    connect(listenerNotifier.get(), &QSocketNotifier::activated, this, [this] { listenCompleted(); });
+    connect(listenerNotifier.get(), &QSocketNotifier::activated, this, &LinuxNetworkHelperClient::listenCompleted);
+    deadline.start(LinuxHelperAuthorizationTimeoutMs);
+    setState(State::Authorizing);
+    if (state_ == State::Authorizing) launchHelper(socketName);
 }
 
-void LinuxNetworkHelperClient::launchHelper()
+void LinuxNetworkHelperClient::launchHelper(const QByteArray &socketName)
 {
     const auto socketArgument = QStringLiteral("@") + QString::fromUtf8(socketName);
     if (launcher) {
@@ -206,7 +158,7 @@ void LinuxNetworkHelperClient::launchHelper()
     }
     const auto program = linuxNetworkHelperExecutable();
     if (program.isEmpty()) {
-        fail(Operation::Inspect, QStringLiteral("The network helper executable is unavailable."));
+        channelClosed(QStringLiteral("The network helper executable is unavailable."));
         return;
     }
     process.setProgram(QStringLiteral("pkexec"));
@@ -217,37 +169,30 @@ void LinuxNetworkHelperClient::launchHelper()
 
 void LinuxNetworkHelperClient::listenCompleted()
 {
-    if (listenerFd < 0) return;
+    if (listenerFd < 0 || state_ != State::Authorizing) return;
     connectionFd = ::accept4(listenerFd, nullptr, nullptr, SOCK_CLOEXEC | SOCK_NONBLOCK);
     if (connectionFd < 0) {
         if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return;
-        closeFd(listenerFd);
-        listenerNotifier.reset();
-        fail(Operation::Inspect, QStringLiteral("The network helper connection failed."));
+        channelClosed(QStringLiteral("Cannot accept the network helper connection (errno=%1).").arg(errno));
         return;
     }
     // Only the elevated helper may dial back.
     ucred credentials{};
     socklen_t size = sizeof(credentials);
-    if (::getsockopt(connectionFd, SOL_SOCKET, SO_PEERCRED, &credentials, &size) != 0 || credentials.uid != authorizedUid) {
+    if (::getsockopt(connectionFd, SOL_SOCKET, SO_PEERCRED, &credentials, &size) != 0) {
+        channelClosed(QStringLiteral("Cannot verify the network helper peer (errno=%1).").arg(errno));
+        return;
+    }
+    if (size != sizeof(credentials) || credentials.uid != authorizedUid) {
         channelClosed(QStringLiteral("An unexpected process answered the helper socket."));
         return;
     }
     closeFd(listenerFd);
     listenerNotifier.reset();
-    if (state_ != State::Authorizing) return; // Authorization already failed; the socket tears down.
-    deadline.stop();
-    setState(State::Inspecting);
     connectionNotifier = std::make_unique<QSocketNotifier>(connectionFd, QSocketNotifier::Read);
-    connect(connectionNotifier.get(), &QSocketNotifier::activated, this, [this] { connectionReady(); });
-    helperAlive = true;
+    connect(connectionNotifier.get(), &QSocketNotifier::activated, this, &LinuxNetworkHelperClient::connectionReady);
     owner_ = attempt_;
-    request_ = QUuid::createUuid();
-    currentOperation = Operation::Inspect;
-    pendingPacket = linuxHelperRequest("probe", attempt_, request_);
-    deadline.start(LinuxHelperOperationTimeoutMs);
-    if (!send(pendingPacket))
-        fail(Operation::Inspect, QStringLiteral("Cannot talk to the network helper."));
+    send(Operation::Inspect, State::Inspecting, linuxHelperRequest("probe", attempt_, QUuid::createUuid()));
 }
 
 void LinuxNetworkHelperClient::connectionReady()
@@ -259,7 +204,7 @@ void LinuxNetworkHelperClient::connectionReady()
 
 bool LinuxNetworkHelperClient::readFrame()
 {
-    char control[CMSG_SPACE(sizeof(int))];
+    alignas(cmsghdr) char control[CMSG_SPACE(sizeof(int))];
     for (;;) {
         // expected==0: collecting the 4-byte length header; otherwise the
         // whole frame (header + body) is reassembled into buffer.
@@ -278,11 +223,12 @@ bool LinuxNetworkHelperClient::readFrame()
                 expected = 4 + qint64(length);
                 continue;
             }
-            const QJsonDocument document = QJsonDocument::fromJson(buffer.mid(4));
+            QJsonParseError error;
+            const auto document = QJsonDocument::fromJson(QByteArray::fromRawData(buffer.constData() + 4, buffer.size() - 4), &error);
             buffer.clear();
             expected = 0;
             if (!document.isObject()) {
-                channelClosed(QStringLiteral("The network helper sent an unreadable reply."));
+                channelClosed(QStringLiteral("Invalid network helper JSON (code=%1 offset=%2).").arg(int(error.error)).arg(error.offset));
                 return false;
             }
             handleReply(document.object());
@@ -303,26 +249,26 @@ bool LinuxNetworkHelperClient::readFrame()
             return false;
         }
         if (received < 0) {
-            if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                buffer.resize(int(have));
-                return false; // Wait for the notifier.
-            }
-            if (errno == EINTR) continue;
-            channelClosed({});
+            const int error = errno;
+            buffer.resize(have);
+            if (error == EAGAIN || error == EWOULDBLOCK) return false;
+            if (error == EINTR) continue;
+            channelClosed(QStringLiteral("Cannot read the network helper reply (errno=%1).").arg(error));
             return false;
         }
-        if (message.msg_flags & MSG_CTRUNC) {
-            channelClosed(QStringLiteral("The network helper reply lost its descriptor."));
-            return false;
-        }
+        bool invalid = message.msg_flags & MSG_CTRUNC;
         for (auto header = CMSG_FIRSTHDR(&message); header; header = CMSG_NXTHDR(&message, header)) {
-            if (header->cmsg_level == SOL_SOCKET && header->cmsg_type == SCM_RIGHTS
-                && header->cmsg_len >= CMSG_LEN(sizeof(int))) {
-                int passed = -1;
-                std::memcpy(&passed, CMSG_DATA(header), sizeof(int));
-                if (descriptor_ >= 0) ::close(descriptor_);
-                descriptor_ = passed;
+            if (header->cmsg_level != SOL_SOCKET || header->cmsg_type != SCM_RIGHTS) continue;
+            for (size_t i = 0; CMSG_LEN(i + sizeof(int)) <= header->cmsg_len; i += sizeof(int)) {
+                int passed;
+                std::memcpy(&passed, CMSG_DATA(header) + i, sizeof(int));
+                if (state_ == State::Applying && descriptor_ < 0) descriptor_ = passed;
+                else { ::close(passed); invalid = true; }
             }
+        }
+        if (invalid) {
+            channelClosed(QStringLiteral("The network helper sent unexpected or truncated descriptors."));
+            return false;
         }
         if (received < need - have) buffer.resize(int(have + received));
     }
@@ -336,6 +282,13 @@ void LinuxNetworkHelperClient::handleReply(const QJsonObject &packet)
         channelClosed(QStringLiteral("The network helper reply is malformed."));
         return;
     }
+    if (state_ == State::Applying && result->succeeded()) {
+        ownedDevice_ = parseLinuxHelperDevice(packet);
+        if (!ownedDevice_ || descriptor_ < 0) {
+            channelClosed(QStringLiteral("The network helper device or descriptor is missing or invalid."));
+            return;
+        }
+    }
     pendingPacket = {};
     const auto operation = currentOperation;
     currentOperation = Operation::Inspect;
@@ -348,21 +301,14 @@ void LinuxNetworkHelperClient::handleReply(const QJsonObject &packet)
         return;
     case State::Applying:
         if (result->succeeded()) {
-            const auto device = parseLinuxHelperDevice(packet);
-            if (!device) {
-                // The helper configured the device but our envelope is wrong;
-                // tearing the channel down rolls the session back.
-                channelClosed(QStringLiteral("The network helper device envelope is invalid."));
-                return;
-            }
-            ownedDevice_ = *device;
-            ownedConfiguration_ = appliedConfiguration;
+            ownedConfiguration_ = std::move(appliedConfiguration);
             dnsMode_ = parseLinuxHelperDnsMode(packet);
             setState(State::Active);
         } else {
             // The helper rolled its partial session back; keep the channel so
             // a retry skips the polkit prompt.
             closeFd(descriptor_);
+            appliedConfiguration = {};
             setState(State::Idle);
         }
         emit finished(operation, *result);
@@ -404,41 +350,47 @@ void LinuxNetworkHelperClient::channelClosed(const QString &detail,
     closeFd(listenerFd);
     listenerNotifier.reset();
     closeFd(descriptor_);
-    helperAlive = false;
     closeRequested = false;
     buffer.clear();
     expected = 0;
     ownedDevice_.reset();
     ownedConfiguration_.reset();
+    appliedConfiguration = {};
     dnsMode_.clear();
-    setState(State::Idle);
     currentOperation = Operation::Inspect;
     pendingPacket = {};
-    const auto failure = [detail, status] {
-        return PlatformOperationResult{status, detail.isEmpty()
-            ? QStringLiteral("The network helper connection closed.") : detail, true};
-    };
-    // Pending updates also need a terminal reply to advance a concurrent stop.
-    if (state == State::Active) emit ownershipLost(failure());
-    else if (state != State::Idle) emit finished(operation, failure());
-    else if (process.state() == QProcess::Running && !closeRequested) process.kill();
+    setState(State::Idle);
+    const PlatformOperationResult failure{status, detail.isEmpty()
+        ? QStringLiteral("The network helper connection closed during %1.").arg(QVariant::fromValue(state).toString())
+        : detail, restorationPending_};
+    if (state == State::Active) emit ownershipLost(failure);
+    else if (state != State::Idle || operation == Operation::Close) emit finished(operation, failure);
 }
 
-bool LinuxNetworkHelperClient::send(const QJsonObject &packet)
+void LinuxNetworkHelperClient::send(Operation operation, State state, const QJsonObject &packet)
 {
-    const auto compact = QJsonDocument(packet).toJson(QJsonDocument::Compact);
-    if (compact.size() > LinuxHelperRequestBytes) return false;
-    QByteArray frame(4 + compact.size(), Qt::Uninitialized);
-    qToBigEndian<quint32>(quint32(compact.size()), frame.data());
-    std::memcpy(frame.data() + 4, compact.constData(), size_t(compact.size()));
-    if (!writeAll(connectionFd, frame)) return false;
+    currentOperation = operation;
     pendingPacket = packet;
-    return true;
+    deadline.start(LinuxHelperOperationTimeoutMs);
+    setState(state);
+    if (state_ != state || currentOperation != operation) return;
+    auto frame = QJsonDocument(packet).toJson(QJsonDocument::Compact);
+    if (frame.size() > LinuxHelperRequestBytes) {
+        channelClosed(QStringLiteral("The network helper request is too large (%1 bytes).").arg(frame.size()));
+        return;
+    }
+    const auto length = qToBigEndian(quint32(frame.size()));
+    frame.prepend(reinterpret_cast<const char *>(&length), sizeof(length));
+    if (!writeAll(connectionFd, frame)) {
+        const int error = errno;
+        channelClosed(QStringLiteral("Cannot send %1 to the network helper (errno=%2).")
+            .arg(packet["operation"].toString()).arg(error));
+    }
 }
 
 void LinuxNetworkHelperClient::apply(const QUuid &id, const LinuxHelperConfiguration &configuration)
 {
-    if (state_ != State::Idle || connectionFd < 0) {
+    if (state_ != State::Idle || connectionFd < 0 || closeRequested) {
         emit finished(Operation::Apply, {PlatformOperationResult::Status::Failed,
             QStringLiteral("Previous helper interaction is incomplete."), true});
         return;
@@ -446,12 +398,7 @@ void LinuxNetworkHelperClient::apply(const QUuid &id, const LinuxHelperConfigura
     appliedConfiguration = configuration;
     restorationPending_ = true;
     owner_ = id;
-    request_ = QUuid::createUuid();
-    currentOperation = Operation::Apply;
-    setState(State::Applying);
-    deadline.start(LinuxHelperOperationTimeoutMs);
-    if (!send(linuxHelperApplyRequest(id, request_, configuration)))
-        fail(Operation::Apply, QStringLiteral("Cannot talk to the network helper."));
+    send(Operation::Apply, State::Applying, linuxHelperApplyRequest(id, QUuid::createUuid(), configuration));
 }
 
 void LinuxNetworkHelperClient::extend(const QStringList &addresses)
@@ -461,12 +408,7 @@ void LinuxNetworkHelperClient::extend(const QStringList &addresses)
             QStringLiteral("No active network capture to extend."), true});
         return;
     }
-    request_ = QUuid::createUuid();
-    currentOperation = Operation::Extend;
-    setState(State::Extending);
-    deadline.start(LinuxHelperOperationTimeoutMs);
-    if (!send(linuxHelperExtendRequest(owner_, request_, addresses)))
-        fail(Operation::Extend, QStringLiteral("Cannot talk to the network helper."));
+    send(Operation::Extend, State::Extending, linuxHelperExtendRequest(owner_, QUuid::createUuid(), addresses));
 }
 
 void LinuxNetworkHelperClient::reconcile(const QStringList &prefixes)
@@ -476,12 +418,7 @@ void LinuxNetworkHelperClient::reconcile(const QStringList &prefixes)
             QStringLiteral("No active network capture to reconcile."), true});
         return;
     }
-    request_ = QUuid::createUuid();
-    currentOperation = Operation::Routes;
-    setState(State::Reconciling);
-    deadline.start(LinuxHelperOperationTimeoutMs);
-    if (!send(linuxHelperRoutesRequest(owner_, request_, prefixes)))
-        fail(Operation::Routes, QStringLiteral("Cannot talk to the network helper."));
+    send(Operation::Routes, State::Reconciling, linuxHelperRoutesRequest(owner_, QUuid::createUuid(), prefixes));
 }
 
 void LinuxNetworkHelperClient::restore()
@@ -491,23 +428,14 @@ void LinuxNetworkHelperClient::restore()
             QStringLiteral("No active network capture to restore."), true});
         return;
     }
-    request_ = QUuid::createUuid();
-    currentOperation = Operation::Restore;
-    setState(State::Restoring);
-    deadline.start(LinuxHelperOperationTimeoutMs);
-    if (!send(linuxHelperRequest("restore", owner_, request_)))
-        fail(Operation::Restore, QStringLiteral("Cannot talk to the network helper."));
+    send(Operation::Restore, State::Restoring, linuxHelperRequest("restore", owner_, QUuid::createUuid()));
 }
 
 void LinuxNetworkHelperClient::close()
 {
-    if (state_ != State::Idle || connectionFd < 0 || !helperAlive || closeRequested) return;
-    request_ = QUuid::createUuid();
-    currentOperation = Operation::Close;
+    if (state_ != State::Idle || connectionFd < 0 || closeRequested) return;
     closeRequested = true;
-    deadline.start(LinuxHelperOperationTimeoutMs);
-    if (!send(linuxHelperRequest("close", attempt_, request_)))
-        channelClosed({});
+    send(Operation::Close, State::Idle, linuxHelperRequest("close", attempt_, QUuid::createUuid()));
 }
 
 void LinuxNetworkHelperClient::cancel()
