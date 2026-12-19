@@ -491,9 +491,8 @@ func NewResolver(stack stack.Stack, remoteDNSServer, secondaryDNSServer string, 
 			},
 		}
 	} else {
-		resolver.secondaryResolver = &net.Resolver{
-			PreferGo: true,
-		}
+		// Let the OS follow live DNS changes when a proxy TUN comes and goes.
+		resolver.secondaryResolver = net.DefaultResolver
 	}
 	return resolver
 }

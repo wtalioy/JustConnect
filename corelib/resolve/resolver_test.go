@@ -58,10 +58,10 @@ func TestCampusDNSUsesOnlyItsTunnelEndpointEvenWhenTheOriginalNetworkOverlaps(t 
 		t.Fatal("wrong internal DNS endpoint", tunnel)
 	}
 	var public atomic.Int32
-	r.secondaryResolver.Dial = func(context.Context, string, string) (net.Conn, error) {
+	r.secondaryResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
 		public.Add(1)
 		return nil, errors.New("public escape")
-	}
+	}}
 	if _, ip, err := r.Resolve(t.Context(), "www.campus.test"); err == nil || ip != nil || public.Load() != 0 {
 		t.Fatal("campus DNS escaped", ip, err, public.Load())
 	}
@@ -115,6 +115,11 @@ func TestNativeNamespaceIgnoresCampusRecordsCacheAndDNSFallback(t *testing.T) {
 		return (&net.Dialer{}).DialContext(ctx, network, listener.LocalAddr().String())
 	}}
 	t.Cleanup(func() { net.DefaultResolver = previous; server.Shutdown(); listener.Close() })
+	ordinary := NewResolver(nil, "", "", 60, nil, nil, false)
+	defer ordinary.Close()
+	if _, ip, err := ordinary.Resolve(t.Context(), "ordinary.test"); err != nil || !ip.Equal(net.IPv4(127, 0, 0, 1)) || original.Swap(0) == 0 {
+		t.Fatal("unset backup DNS bypassed the system resolver", ip, err)
+	}
 	p, err := policy.NewProtectionPolicy(nil, nil, []policy.NameRule{{Kind: "suffix", Value: "mesh.test"}}, nil)
 	if err != nil {
 		t.Fatal(err)
