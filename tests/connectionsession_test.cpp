@@ -80,6 +80,46 @@ bool localProxyDoesNotUseNetworkOwnership()
         && network->preparations == 0 && network->activations == 0 && network->stops == 0;
 }
 
+bool cancellingStartupOnlyReleasesAcquiredResources()
+{
+    for (const auto mode : {RoutingMode::Automatic, RoutingMode::LocalProxy}) {
+        for (const bool onProgress : {false, true}) {
+            auto *engine = new FakeCoreEngine;
+            auto *network = new FakeNetworkAccess;
+            ConnectionSession session(engine, nullptr, network);
+            ConnectionOptions options;
+            options.routingMode = mode;
+            int finishes = 0;
+            QObject::connect(&session, &ConnectionSession::finished, [&] { ++finishes; });
+            const auto cancel = [&] { if (session.state() == ConnectionState::Starting) session.stop(); };
+            if (onProgress) QObject::connect(&session, &ConnectionSession::progressChanged, cancel);
+            else QObject::connect(&session, &ConnectionSession::stateChanged, cancel);
+            if (!session.start(options, {}) || session.state() != ConnectionState::Disconnected || finishes != 1
+                || network->preparations || network->stops || engine->startCalls || engine->stopCalls) return false;
+        }
+    }
+
+    for (const auto phase : {ConnectionPhase::Initializing, ConnectionPhase::NetworkPreparing}) {
+        auto *engine = new FakeCoreEngine;
+        auto *network = new FakeNetworkAccess;
+        ConnectionSession session(engine, nullptr, network);
+        QObject::connect(&session, &ConnectionSession::progressChanged, [&] {
+            if (session.phase() == phase) session.stop();
+        });
+        if (!session.start({}, {})) return false;
+        emit network->prepared(network->attempt, {});
+        const bool started = phase == ConnectionPhase::NetworkPreparing;
+        if (engine->startCalls != int(started)) return false;
+        if (started) engine->establishConnection();
+        if (network->stops != 1 || network->activations || session.state() != ConnectionState::Stopping) return false;
+        emit network->stopped(network->attempt, {});
+        if (engine->stopCalls != int(started)) return false;
+        if (started) engine->complete();
+        if (session.isActive()) return false;
+    }
+    return true;
+}
+
 bool ordersNetworkOwnershipAroundTheCore()
 {
     auto *engine = new FakeCoreEngine;
@@ -630,6 +670,7 @@ int main(int argc, char *argv[])
 {
     QCoreApplication application(argc, argv);
     return localProxyDoesNotUseNetworkOwnership()
+        && cancellingStartupOnlyReleasesAcquiredResources()
         && networkRestartWaitsForOwnedRecovery()
         && networkRestartDoesNotRetryPermissionOrAuthenticationFailures()
         && ordersNetworkOwnershipAroundTheCore()

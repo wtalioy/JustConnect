@@ -94,6 +94,7 @@ signals:
 private:
     void clearHistory();
     void startCore();
+    bool reportStarting(ConnectionPhase phase);
     void startEngine();
     void stopNetwork();
     void stopCore();

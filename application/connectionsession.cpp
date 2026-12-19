@@ -126,9 +126,7 @@ ConnectionSession::ConnectionSession(CoreEngine *coreEngine, QObject *parent, Ne
         emit authenticationCacheInvalidated();
     });
     connect(coreEngine, &CoreEngine::authenticationRequired, this, [this](const QJsonObject &request) {
-        if (sessionState.state() != ConnectionState::Starting) return;
-        currentPhase=ConnectionPhase::Authenticating;
-        emit progressChanged();
+        if (!coreActive || state() != ConnectionState::Starting || !reportStarting(ConnectionPhase::Authenticating)) return;
         sessionState.authenticationRequested();
         pendingAuthentication = request;
         responseAction.clear();
@@ -153,13 +151,10 @@ ConnectionSession::ConnectionSession(CoreEngine *coreEngine, QObject *parent, Ne
         }
     });
     connect(coreEngine, &CoreEngine::connectionEstablished, this, [this] {
+        if (!coreActive || state() != ConnectionState::Starting || currentPhase == ConnectionPhase::NetworkPreparing) return;
         clearAuthentication();
-        if (sessionState.state() != ConnectionState::Starting) return;
-        if (currentPhase == ConnectionPhase::NetworkPreparing) return;
         if (!networkStopped) {
-            currentPhase = ConnectionPhase::NetworkPreparing;
-            emit progressChanged();
-            this->network->activate(attempt, currentOptions);
+            if (reportStarting(ConnectionPhase::NetworkPreparing)) this->network->activate(attempt, currentOptions);
         } else becameReady(ConnectionPhase::TransportReady);
     });
     connect(coreEngine, &CoreEngine::finished, this, [this](ConnectionError error) {
@@ -244,7 +239,8 @@ void ConnectionSession::stop()
     if (engineNeedsStop) emit stateChanged(sessionState.state());
     if (state() != ConnectionState::Stopping || (waitingCoreStop && networkRestore != NetworkRestoreState::Failed)) return;
     if (!networkStopped) stopNetwork();
-    else stopCore();
+    else if (coreActive) stopCore();
+    else handleCoreFinished();
 }
 
 void ConnectionSession::forgetAuthenticationCache()
@@ -295,26 +291,38 @@ bool ConnectionSession::isActive() const
 
 void ConnectionSession::startCore()
 {
-    attempt = QUuid::createUuid();
-    networkStopped = !network || usesLocalProxy();
+    const auto id = QUuid::createUuid();
+    attempt = id;
+    const bool prepareNetwork = network && !usesLocalProxy();
+    networkStopped = true;
     networkRestore = NetworkRestoreState::Idle;
     networkLost = waitingCoreStop = false;
-    currentPhase = networkStopped ? ConnectionPhase::Initializing : ConnectionPhase::NetworkRecovering;
-    clearHistory();
+    currentPhase = prepareNetwork ? ConnectionPhase::NetworkRecovering : ConnectionPhase::Initializing;
     clearAuthentication();
     qInfo().noquote() << trace("start") << (usesLocalProxy() ? "mode=local_proxy" : "mode=automatic")
                       << "retry=" + QString::number(reconnectAttempt());
+    clearHistory();
+    if (id != attempt || state() != ConnectionState::Starting) return;
     emit stateChanged(state());
-    if (state() != ConnectionState::Starting) return;
+    if (id != attempt || state() != ConnectionState::Starting) return;
+    if (!prepareNetwork) { startEngine(); return; }
+    if (!reportStarting(ConnectionPhase::NetworkRecovering)) return;
+    networkStopped = false;
+    network->prepare(id);
+}
+
+bool ConnectionSession::reportStarting(ConnectionPhase phase)
+{
+    // A direct signal handler can stop this attempt and even start another one.
+    const auto id = attempt;
+    currentPhase = phase;
     emit progressChanged();
-    if (!networkStopped) network->prepare(attempt);
-    else startEngine();
+    return id == attempt && state() == ConnectionState::Starting;
 }
 
 void ConnectionSession::startEngine()
 {
-    currentPhase = ConnectionPhase::Initializing;
-    emit progressChanged();
+    if (!reportStarting(ConnectionPhase::Initializing)) return;
     qInfo().noquote() << trace("core.start");
     coreActive = true;
     if (!coreEngine->start(currentOptions) && coreActive) {
