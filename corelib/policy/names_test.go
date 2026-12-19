@@ -11,11 +11,16 @@ func TestNameMembershipSeparatesMalformedInputFromProtection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !rule.Matches("Host.ORIGINAL.test.") || rule.Matches("other.test") {
+	if !ParseDNSName("Host.ORIGINAL.test.").Matches(rule) || ParseDNSName("other.test").Matches(rule) {
 		t.Fatal("namespace membership changed canonical matching")
 	}
-	for _, host := range []string{"", ".", "bad..original.test", "-bad.original.test", "校园.original.test"} {
-		if rule.Matches(host) {
+	for _, host := range []string{"_service._tcp.original.test", "123.original.test", strings.Repeat("x", 63) + ".original.test"} {
+		if !ParseDNSName(host).Matches(rule) {
+			t.Fatal("valid namespace member rejected", host)
+		}
+	}
+	for _, host := range []string{"", ".", "bad..original.test", "-bad.original.test", "校园.original.test", "host.original.test.."} {
+		if ParseDNSName(host).Matches(rule) {
 			t.Fatal("malformed input selected a native scope", host)
 		}
 		if allowed, protected := p.CampusNameAllowed(host); allowed || !protected {

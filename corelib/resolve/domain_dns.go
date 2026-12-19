@@ -21,8 +21,7 @@ func ParseDomainDNSRules(text string) (map[string]string, error) {
 			continue
 		}
 		host := normalizeHostname(fields[0])
-		name := policy.NameRule{Kind: "exact", Value: host}
-		if len(fields) > 2 || !name.Matches(host) || !strings.Contains(host, ".") ||
+		if len(fields) > 2 || !policy.ValidDNSName(host) || !strings.Contains(host, ".") ||
 			strings.Contains(host, "_") || strings.HasSuffix(host, ".localhost") || len(rules) >= maxDNSCacheEntries {
 			return nil, ErrInvalidDNSQuestion
 		}

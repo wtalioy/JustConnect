@@ -78,12 +78,11 @@ func NewOriginalDNS(routes []OriginalDNSRoute) (*OriginalDNS, error) {
 		return nil, errors.New("too many original DNS routes")
 	}
 	compiled := make([]originalDNSRoute, 0, len(routes))
-	seen := make(map[policy.NameRule]map[string]bool)
+	seen := make(map[policy.NameRule]map[string]bool, len(routes))
 	servers := 0
 	for _, route := range routes {
-		_, err := policy.NewProtectionPolicy(nil, nil, []policy.NameRule{route.Name}, nil)
 		servers += len(route.Servers)
-		if err != nil || len(route.Servers) == 0 || servers > maxDNSCacheEntries {
+		if route.Name.Validate() != nil || len(route.Servers) == 0 || servers > maxDNSCacheEntries {
 			return nil, errors.New("invalid original DNS scope")
 		}
 		if strings.ContainsAny(route.Interface, "\x00\r\n") {
@@ -174,13 +173,14 @@ func (o *OriginalDNS) nativeRoute(source, host string) *originalDNSRoute {
 	if !found {
 		return nil
 	}
+	name := policy.ParseDNSName(host)
 	for _, index := range group.routes {
-		if o.routes[index].Name.Matches(host) {
+		if name.Matches(o.routes[index].Name) {
 			return &o.routes[index]
 		}
 	}
 	// Mixed server lists require a host-confirmed default for unmatched names/root queries.
-	if group.fallback < 0 || (host != "" && !(policy.NameRule{Kind: "exact", Value: host}).Matches(host)) {
+	if group.fallback < 0 || (host != "" && !policy.ValidDNSName(host)) {
 		return nil
 	}
 	return &o.routes[group.fallback]
@@ -188,7 +188,7 @@ func (o *OriginalDNS) nativeRoute(source, host string) *originalDNSRoute {
 
 func (r *Resolver) exchangeOriginal(ctx context.Context, request *dns.Msg, transport string,
 	publish func(context.Context, []netip.Addr, bool) error, supplemental bool) (*dns.Msg, error) {
-	host := normalizeHostname(request.Question[0].Name)
+	name := policy.ParseDNSName(strings.TrimSpace(request.Question[0].Name))
 	if r.OriginalDNS == nil {
 		return nil, ErrOriginalDNSRequired
 	}
@@ -199,7 +199,7 @@ func (r *Resolver) exchangeOriginal(ctx context.Context, request *dns.Msg, trans
 		}
 	}
 	for _, route := range routes {
-		if route.SupplementalFallback != supplemental || !route.Name.Matches(host) {
+		if route.SupplementalFallback != supplemental || !name.Matches(route.Name) {
 			continue
 		}
 		if route.requiresSource {
