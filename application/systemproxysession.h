@@ -13,6 +13,9 @@ class SystemProxySession : public QObject
 Q_OBJECT
 
 public:
+    enum class Operation { None, Inspect, Enable, Disable };
+    Q_ENUM(Operation)
+
     explicit SystemProxySession(std::unique_ptr<SystemProxyBackend> backend, QObject *parent = nullptr);
     ~SystemProxySession() override;
 
@@ -21,6 +24,7 @@ public:
     bool disable();
     bool isEnabled() const;
     bool isBusy() const;
+    QString operationName() const;
     bool needsCleanup() const;
 
 signals:
@@ -30,14 +34,6 @@ signals:
     void operationFinished(bool enabled, const PlatformOperationResult &result);
 
 private:
-    enum class Operation
-    {
-        None,
-        Inspect,
-        Enable,
-        Disable
-    };
-
     struct OperationResult
     {
         Operation operation;

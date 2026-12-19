@@ -46,6 +46,11 @@ bool SystemProxySession::isBusy() const
     return currentOperation != Operation::None;
 }
 
+QString SystemProxySession::operationName() const
+{
+    return QVariant::fromValue(currentOperation).toString();
+}
+
 bool SystemProxySession::needsCleanup() const { return enabled || uncertain; }
 
 void SystemProxySession::updateState(Operation operation, const PlatformOperationResult &result)

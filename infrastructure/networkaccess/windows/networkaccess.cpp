@@ -215,6 +215,13 @@ void WindowsNetworkAccess::fail(Result result)
     else if(previous==Stage::Stopping){pendingFailure.reset();emit lost(attempt,result);emit stopped(attempt,result);}
     else emit lost(attempt,result);
 }
+QString WindowsNetworkAccess::recoveryStep() const
+{
+    if (preparing) return QStringLiteral("network.prepare");
+    if (readingDNS) return QStringLiteral("dns.read");
+    return "helper." + QVariant::fromValue(helper.state()).toString();
+}
+
 void WindowsNetworkAccess::stop(const QUuid &id)
 {
     if(id!=attempt){emit stopped(id,{Status::Failed,"Recovery does not belong to this connection.",true});return;}

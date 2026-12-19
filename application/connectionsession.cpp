@@ -1,4 +1,31 @@
 #include "connectionsession.h"
+#include <QDebug>
+
+namespace {
+const char *errorName(ConnectionError error)
+{
+    switch (error) {
+    case ConnectionError::NONE: return "success";
+    case ConnectionError::INVALID_CONFIGURATION: return "invalid_configuration";
+    case ConnectionError::CORE_UNAVAILABLE: return "core_unavailable";
+    case ConnectionError::AUTHENTICATION_CHANGED: return "authentication_changed";
+    case ConnectionError::AUTHENTICATION_UNSUPPORTED: return "authentication_unsupported";
+    case ConnectionError::CREDENTIALS_REQUIRED: return "credentials_required";
+    case ConnectionError::SESSION_INVALID: return "session_invalid";
+    case ConnectionError::PERMISSION_DENIED: return "permission_denied";
+    case ConnectionError::TLS_TRUST: return "tls_trust";
+    case ConnectionError::TLS_PROTOCOL: return "tls_protocol";
+    case ConnectionError::NETWORK_FAILED: return "network_failed";
+    case ConnectionError::TIMED_OUT: return "timed_out";
+    case ConnectionError::CLIENT_FAILED: return "client_failed";
+    case ConnectionError::BACKGROUND_HELPER_UNAVAILABLE: return "background_helper_unavailable";
+    case ConnectionError::LOCAL_PROXY_LISTEN: return "local_proxy_listen";
+    case ConnectionError::LOCAL_HTTP_LISTEN: return "local_http_listen";
+    case ConnectionError::OTHER: return "other";
+    }
+    return "unknown";
+}
+}
 
 ConnectionSession::ConnectionSession(CoreEngine *coreEngine, QObject *parent, NetworkAccess *network)
     : QObject(parent),
@@ -10,28 +37,33 @@ ConnectionSession::ConnectionSession(CoreEngine *coreEngine, QObject *parent, Ne
         connect(network, &NetworkAccess::prepared, this, [this](const QUuid &id, PlatformOperationResult result) {
             if (id != attempt || state() != ConnectionState::Starting || networkRestore != NetworkRestoreState::Idle
                 || currentPhase != ConnectionPhase::NetworkRecovering || coreActive) return;
-            if (!result.succeeded()) { networkFailure(result); stop(); }
+            if (!result.succeeded()) { networkFailure("prepare", result); stop(); }
             else startEngine();
         });
         connect(network, &NetworkAccess::ready, this, [this](const QUuid &id, PlatformOperationResult result) {
             if (id != attempt || state() != ConnectionState::Starting || currentPhase != ConnectionPhase::NetworkPreparing) return;
-            if (!result.succeeded()) { networkFailure(result); stop(); }
+            if (!result.succeeded()) { networkFailure("activate", result); stop(); }
             else becameReady(ConnectionPhase::CampusReady);
         });
         connect(network, &NetworkAccess::quiesced, this, [this](const QUuid &id) {
-            if (id == attempt && networkRestore == NetworkRestoreState::Pending) stopCore();
+            if (id != attempt || networkRestore != NetworkRestoreState::Pending) return;
+            qInfo().noquote() << trace("network.quiesced");
+            stopCore();
         });
         connect(network, &NetworkAccess::stopped, this, [this](const QUuid &id, PlatformOperationResult result) {
             if (id != attempt || networkRestore != NetworkRestoreState::Pending) return;
             networkRestore = result.succeeded() ? NetworkRestoreState::Idle : NetworkRestoreState::Failed;
             if (!result.succeeded()) {
-                networkFailure(result);
+                recoveryWarning.stop();
+                recoveryError = QString::fromLatin1(result.statusName());
+                networkFailure("restore", result);
                 // A lost helper cannot keep the core's last device reference alive indefinitely.
                 if (networkLost) stopCore();
                 emit progressChanged();
                 return;
             }
             networkStopped = true;
+            qInfo().noquote() << trace("network.restored");
             if (coreActive) stopCore();
             else handleCoreFinished();
         });
@@ -47,10 +79,15 @@ ConnectionSession::ConnectionSession(CoreEngine *coreEngine, QObject *parent, Ne
         connect(network, &NetworkAccess::lost, this, [this](const QUuid &id, PlatformOperationResult result) {
             if (id != attempt || !isActive() || networkStopped || networkLost) return;
             networkLost = true;
-            networkFailure(result);
+            networkFailure("lost", result);
             stop();
         });
     }
+    recoveryWarning.setSingleShot(true);
+    connect(&recoveryWarning, &QTimer::timeout, this, [this] {
+        recoveryWarning.start(30000);
+        qWarning().noquote() << trace("disconnect.wait");
+    });
     reconnectTimer.setSingleShot(true);
     stableTimer.setSingleShot(true);
     stableTimer.setInterval(60000);
@@ -129,6 +166,8 @@ ConnectionSession::ConnectionSession(CoreEngine *coreEngine, QObject *parent, Ne
         if (!coreActive || !sessionState.isActive()) return;
         coreActive = false;
         waitingCoreStop = false;
+        if (error == ConnectionError::NONE) qInfo().noquote() << trace("core.finished");
+        else qWarning().noquote() << trace("core.failed") << "error=" + QString::fromLatin1(errorName(error));
         stableTimer.stop();
         clearAuthentication();
         if (error==ConnectionError::SESSION_INVALID) currentPhase=ConnectionPhase::ReauthenticationRequired;
@@ -263,6 +302,8 @@ void ConnectionSession::startCore()
     currentPhase = networkStopped ? ConnectionPhase::Initializing : ConnectionPhase::NetworkRecovering;
     clearHistory();
     clearAuthentication();
+    qInfo().noquote() << trace("start") << (usesLocalProxy() ? "mode=local_proxy" : "mode=automatic")
+                      << "retry=" + QString::number(reconnectAttempt());
     emit stateChanged(state());
     if (state() != ConnectionState::Starting) return;
     emit progressChanged();
@@ -274,8 +315,10 @@ void ConnectionSession::startEngine()
 {
     currentPhase = ConnectionPhase::Initializing;
     emit progressChanged();
+    qInfo().noquote() << trace("core.start");
     coreActive = true;
     if (!coreEngine->start(currentOptions) && coreActive) {
+        qWarning().noquote() << trace("core.start_rejected");
         coreActive = false;
         sessionState.recordError(ConnectionError::OTHER);
         if (!networkStopped) stopNetwork();
@@ -285,16 +328,44 @@ void ConnectionSession::startEngine()
 
 void ConnectionSession::becameReady(ConnectionPhase phase)
 {
+    qInfo().noquote() << trace("ready");
     currentPhase = phase;
     sessionState.connectionEstablished();
     stableTimer.start();
     emit stateChanged(sessionState.state());
 }
 
+QString ConnectionSession::trace(const QString &event) const
+{
+    QString line = "connection=" + attempt.toString(QUuid::WithoutBraces).left(8) + " event=" + event;
+    if (recoveryTime.isValid()) line += " " + recoveryDiagnostic();
+    return line;
+}
+
+QString ConnectionSession::recoveryDiagnostic() const
+{
+    if (!recoveryTime.isValid()) return {};
+    const auto networkStep = networkRecoveryFailed() ? "retry_required." + recoveryError
+        : networkStopped ? QStringLiteral("released") : network->recoveryStep();
+    const auto coreStep = waitingCoreStop ? "stopping" : coreActive ? "active" : "stopped";
+    return "network=" + networkStep + " core=" + coreStep
+        + " elapsed_ms=" + QString::number(recoveryTime.elapsed());
+}
+
+void ConnectionSession::beginRecovery()
+{
+    if (recoveryWarning.isActive() || networkRecoveryFailed()) return;
+    recoveryTime.start();
+    recoveryWarning.start(3000);
+}
+
 void ConnectionSession::stopNetwork()
 {
     if (networkRestore == NetworkRestoreState::Pending) return;
     networkRestore = NetworkRestoreState::Pending;
+    beginRecovery();
+    qInfo().noquote() << trace(recoveryError.isEmpty() ? "network.restore" : "network.retry");
+    recoveryError.clear();
     currentPhase = ConnectionPhase::NetworkRestoring;
     // Pause the owner's observation before UI observers can start browser restoration.
     network->stop(attempt);
@@ -305,6 +376,8 @@ void ConnectionSession::stopCore()
 {
     if (!coreActive || waitingCoreStop) return;
     waitingCoreStop = true;
+    beginRecovery();
+    qInfo().noquote() << trace("core.stop");
     coreEngine->stop();
 }
 
@@ -320,8 +393,11 @@ QString ConnectionSession::dnsConflictSource() const
     return {};
 }
 
-void ConnectionSession::networkFailure(const PlatformOperationResult &result)
+void ConnectionSession::networkFailure(const char *operation, const PlatformOperationResult &result)
 {
+    qWarning().noquote() << trace(QStringLiteral("network.") + operation)
+                         << "status=" + QString::fromLatin1(result.statusName())
+                         << (result.mayHaveChanged ? "changes_possible=true" : "changes_possible=false");
     // User-requested teardown failures remain retryable; confirmed recovery resolves that error.
     if (sessionState.wantsConnection() && result.status != PlatformOperationResult::Status::Cancelled)
     {
@@ -337,6 +413,9 @@ void ConnectionSession::networkFailure(const PlatformOperationResult &result)
 
 void ConnectionSession::handleCoreFinished()
 {
+    recoveryWarning.stop();
+    qInfo().noquote() << trace("released");
+    recoveryTime.invalidate();
     stableTimer.stop();
     // Both releases are confirmed here; real core/recovery errors keep their priority.
     if (networkLost && sessionState.wantsConnection()) sessionState.recordError(ConnectionError::NETWORK_FAILED);

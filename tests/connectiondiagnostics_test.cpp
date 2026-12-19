@@ -65,6 +65,7 @@ class Network final : public NetworkAccess
 {
   public:
     PlatformOperationResult activation;
+    bool holdRestore = false;
     std::optional<bool> hasDnsRule(const QString &name) const override { return name=="portal.example.edu"; }
     void prepare(const QUuid &id) override
     {
@@ -76,6 +77,7 @@ class Network final : public NetworkAccess
     }
     void stop(const QUuid &id) override
     {
+        if (holdRestore) return;
         emit quiesced(id);
         emit stopped(id, {});
     }
@@ -190,8 +192,19 @@ try
     for (int i = 0; i < 20; ++i)
         diagnostics.report();
     check(engine->reads == reads, "rendering diagnostics must not create network reads or polling");
+    network->holdRestore = true;
     connection.stop();
     report = diagnostics.report();
+    check(report.contains("network=restore core=active elapsed_ms=") && engine->reads == reads,
+          "a report during teardown describes the wait without querying the network");
+    emit network->stopped(connection.currentAttempt(), {PlatformOperationResult::Status::TimedOut, "private-scope", true});
+    report = diagnostics.report();
+    check(report.contains("network=retry_required.timed_out") && !report.contains("private-scope"),
+          "restoration failure exposes the retry state without private platform detail");
+    network->holdRestore = false;
+    connection.stop();
+    report = diagnostics.report();
+    check(!report.contains("retry_required") && !report.contains("elapsed_ms="), "confirmed recovery clears the wait");
     check(diagnostics.routeFields().isEmpty() && !connection.hasDnsRule("portal.example.edu"),
         "a disconnected profile cannot report old DNS ownership");
     check(report.contains("System capture: Not active") && !report.contains("HTTP 18080"),

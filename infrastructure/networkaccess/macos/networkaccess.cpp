@@ -249,6 +249,12 @@ void MacNetworkAccess::finishPolicy(CoreEngine::RequestStatus status)
         stage = Stage::Prepared; observation.stop(); emit restartRequired(attempt,QStringLiteral("Cannot confirm updated network protection; restoring before reconnecting."));
     }
 }
+QString MacNetworkAccess::recoveryStep() const
+{
+    if (preparing) return QStringLiteral("network.prepare");
+    return "helper." + QVariant::fromValue(helper.state()).toString();
+}
+
 void MacNetworkAccess::stop(const QUuid &id)
 {
     if (id != attempt) { emit stopped(id,{Status::Failed,QStringLiteral("Recovery request does not belong to the current connection."),true}); return; }

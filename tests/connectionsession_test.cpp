@@ -154,14 +154,19 @@ bool stagedNetworkReleaseWaitsForCoreAndFinalReceipt()
         if (engine->stopCalls) return false;
         emit network->quiesced(id); emit network->quiesced(id); session.stop();
         if (engine->stopCalls != 1 || network->stops != 1 || finishes || !session.isActive()) return false;
-        if (!synchronous) engine->complete();
+        if (!synchronous) {
+            if (!session.recoveryDiagnostic().contains("core=stopping")) return false;
+            engine->complete();
+        }
+        if (!session.recoveryDiagnostic().contains("core=stopped")) return false;
         if (finishes || !session.isActive() || session.start({},{})) return false;
         emit network->stopped(id,{PlatformOperationResult::Status::Failed,"receipt pending",true});
         if (finishes || !session.isActive()) return false;
+        if (!session.recoveryDiagnostic().contains("retry_required.failed") || session.recoveryDiagnostic().contains("receipt pending")) return false;
         session.stop();
         if (network->stops != 2) return false;
         emit network->stopped(id,{}); emit network->stopped(id,{}); emit network->quiesced(id);
-        if (finishes != 1 || session.isActive() || engine->stopCalls != 1) return false;
+        if (finishes != 1 || session.isActive() || engine->stopCalls != 1 || !session.recoveryDiagnostic().isEmpty()) return false;
     }
     return true;
 }

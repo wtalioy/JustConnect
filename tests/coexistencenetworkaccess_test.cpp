@@ -169,6 +169,7 @@ void pausesNetworkObservationBeforeBrowserRestore() {
     f.backend->blockClear = true;
     f.access.stop(f.attempt);
     until([&] { return f.backend->entered.tryAcquire(); });
+    check(f.access.recoveryStep() == "proxy.Disable", "waiting on proxy restoration must be distinguishable from native cleanup");
     const bool paused = f.policy.isBusy() && !f.policy.refresh() && f.core.networkReads == reads;
     f.backend->release.release();
     until([&] { return f.stopped == 1; });

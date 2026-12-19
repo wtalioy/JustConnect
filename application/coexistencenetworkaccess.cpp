@@ -134,6 +134,11 @@ void CoexistenceNetworkAccess::activate(const QUuid &id, const ConnectionOptions
     emit proxyObservationRequired(true);
     native->activate(id, connectionOptions);
 }
+QString CoexistenceNetworkAccess::recoveryStep() const {
+    if (proxy->isBusy()) return "proxy." + proxy->operationName();
+    if (proxy->needsCleanup()) return QStringLiteral("proxy.restore");
+    return nativeStopping ? native->recoveryStep() : QStringLiteral("restore");
+}
 void CoexistenceNetworkAccess::stop(const QUuid &id) {
     if (id != attempt || stage == Stage::Idle || (stage == Stage::Stopping && nativeStopping)) return;
     stage = Stage::Stopping;

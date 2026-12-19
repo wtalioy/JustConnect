@@ -258,6 +258,12 @@ void LinuxNetworkAccess::finishPolicy(CoreEngine::RequestStatus status)
     }
 }
 
+QString LinuxNetworkAccess::recoveryStep() const
+{
+    if (preparing) return QStringLiteral("network.prepare");
+    return "helper." + QVariant::fromValue(helper.state()).toString();
+}
+
 void LinuxNetworkAccess::stop(const QUuid &id)
 {
     if (id != attempt) { emit stopped(id, {Status::Failed, QStringLiteral("Recovery request does not belong to the current connection."), true}); return; }

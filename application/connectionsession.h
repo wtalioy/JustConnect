@@ -2,6 +2,7 @@
 #define CONNECTIONSESSION_H
 
 #include <QObject>
+#include <QElapsedTimer>
 #include <QTimer>
 #include <QUrl>
 #include <QMap>
@@ -26,6 +27,8 @@ public:
     virtual void prepare(const QUuid &attempt) = 0;
     virtual void activate(const QUuid &attempt, const ConnectionOptions &connectionOptions) = 0;
     virtual void stop(const QUuid &attempt) = 0;
+    // Only fixed operation names may enter the shareable diagnostics.
+    virtual QString recoveryStep() const { return QStringLiteral("restore"); }
     // Only confirmed, dedicated system DNS rules. An absent rule does not imply how an app resolves a name.
     virtual std::optional<bool> hasDnsRule(const QString &) const { return {}; }
 signals:
@@ -60,6 +63,7 @@ public:
     SessionObservation observation(const QString &stage) const { return observations.value(stage); }
     bool isActive() const;
     bool networkRecoveryFailed() const { return networkRestore == NetworkRestoreState::Failed; }
+    QString recoveryDiagnostic() const;
     bool usesLocalProxy() const { return currentOptions.routingMode == RoutingMode::LocalProxy; }
     bool localProxyReady() const { return usesLocalProxy() && state()==ConnectionState::Running && currentPhase==ConnectionPhase::TransportReady; }
     int reconnectAttempt() const { return sessionState.reconnectAttempt(); }
@@ -93,8 +97,10 @@ private:
     void startEngine();
     void stopNetwork();
     void stopCore();
+    QString trace(const QString &event) const;
+    void beginRecovery();
     void becameReady(ConnectionPhase phase);
-    void networkFailure(const PlatformOperationResult &result);
+    void networkFailure(const char *operation, const PlatformOperationResult &result);
     void handleCoreFinished();
     QUrl serverUrl() const;
     void clearAuthentication();
@@ -107,6 +113,9 @@ private:
     bool coreActive = false, networkStopped = true, waitingCoreStop = false, networkLost = false;
     QTimer reconnectTimer;
     QTimer stableTimer;
+    QTimer recoveryWarning;
+    QElapsedTimer recoveryTime;
+    QString recoveryError;
     ConnectionSessionState sessionState;
     ConnectionOptions currentOptions;
     ConnectionPhase currentPhase = ConnectionPhase::Initializing;

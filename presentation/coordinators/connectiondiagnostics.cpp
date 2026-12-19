@@ -326,6 +326,7 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields(bool forSharin
         append(disconnected ? tr("Last session step") : tr("Last step"),progress);
         append(tr("Latest notice"),warning);
     };
+    const auto recoveryCode = forSharing ? connection->recoveryDiagnostic() : QString();
     const auto inactiveExit=connection->isActive() ? unknown : tr("Not active");
     const auto localEntry=[](const QString &socks,const QString &http) {
         return http.isEmpty() ? tr("SOCKS5 %1").arg(socks) : tr("SOCKS5 %1 · HTTP %2").arg(socks,http);
@@ -335,6 +336,7 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields(bool forSharin
         const auto proxyOptions = localEndpoints();
         const auto entry = ready ? localEntry(proxyOptions.socksBind,proxyOptions.httpBind) : tr("Not active");
         QList<Field> result{{tr("Routing mode"),tr("Local proxy only")},{tr("Local entry"),entry}};
+        if (!recoveryCode.isEmpty()) result.append({tr("Recovery"), tr("In progress"), recoveryCode});
         appendEvents(result);
         result.append({tr("System capture"),tr("Off")});
         result.append({tr("Campus exit"),ready ? tr("Campus tunnel") : inactiveExit});
@@ -408,7 +410,7 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields(bool forSharin
                           : clashActive ? tr("Clash %1 · TUN %2").arg(mode, tun ? tr("On") : tr("Off"))
                                         : tr("System routing");
     result.append({tr("Ordinary exit"),ordinary});
-    result.insert(showRecoveryFirst ? afterConflict : result.size(),{tr("Recovery"),recovery});
+    result.insert(showRecoveryFirst ? afterConflict : result.size(),{tr("Recovery"),recovery,recoveryCode});
     return result;
 }
 
