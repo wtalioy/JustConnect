@@ -355,7 +355,11 @@ QString ConnectionSession::recoveryDiagnostic() const
     if (!recoveryTime.isValid()) return {};
     const auto networkStep = networkRecoveryFailed() ? "retry_required." + recoveryError
         : networkStopped ? QStringLiteral("released") : network->recoveryStep();
-    const auto coreStep = waitingCoreStop ? "stopping" : coreActive ? "active" : "stopped";
+    QString coreStep = waitingCoreStop ? "stopping" : coreActive ? "active" : "stopped";
+    if (waitingCoreStop) {
+        const auto step = coreEngine->stopStep();
+        if (!step.isEmpty()) coreStep += " core_step=" + step;
+    }
     return "network=" + networkStep + " core=" + coreStep
         + " elapsed_ms=" + QString::number(recoveryTime.elapsed());
 }

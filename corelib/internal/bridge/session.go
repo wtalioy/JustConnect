@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -97,6 +98,7 @@ type Session struct {
 	queue             []queued
 	diagnostics       int
 	cleanup           []string
+	cleanupStep       string
 	failureDetail     string
 	auth              *pending
 	policy            *policy.ProtectionPolicy
@@ -187,6 +189,7 @@ func (e *Engine) Start(handle uint64, input []byte) (uint64, Status) {
 	s.resources, s.resourcesStatus = nil, Busy
 	s.coexistence = nil
 	s.cleanup = nil
+	s.cleanupStep = ""
 	s.failureDetail = ""
 	s.push(event{Type: "state", State: "starting"})
 	e.active = s
@@ -312,14 +315,17 @@ func (s *Session) Observe(stage, result string) Status {
 // Diagnostic accepts stable codes, never arbitrary server responses or credentials.
 func (s *Session) Diagnostic(code string) Status {
 	switch code {
-	case "tcp_close_timeout", "l3_close_timeout":
-		// The terminal event survives cancellation and a full diagnostics queue.
+	case "tcp_close_timeout", "l3_close_timeout", "closing_transport", "closing_listeners",
+		"closing_stack", "closing_resolver", "closing_underlay":
+		// Cleanup progress and warnings must survive cancellation and a full event queue.
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if !s.running {
 			return Cancelled
 		}
-		if !slices.Contains(s.cleanup, code) {
+		if strings.HasPrefix(code, "closing_") {
+			s.cleanupStep = code
+		} else if !slices.Contains(s.cleanup, code) {
 			s.cleanup = append(s.cleanup, code)
 		}
 		return OK
@@ -580,6 +586,26 @@ func (e *Engine) stop(handle uint64, waitMS uint32, destroy bool) Status {
 		delete(e.handles, handle)
 	}
 	return OK
+}
+
+// CleanupStep is sampled from the UI thread while the regular reader waits for shutdown.
+func (e *Engine) CleanupStep(handle uint64) (string, Status) {
+	if !e.mu.TryLock() {
+		return "", Busy
+	}
+	defer e.mu.Unlock()
+	s := e.handles[handle]
+	if s == nil {
+		return "", InvalidHandle
+	}
+	if s != e.active {
+		return "", OK
+	}
+	if !s.mu.TryLock() {
+		return "", Busy
+	}
+	defer s.mu.Unlock()
+	return s.cleanupStep, OK
 }
 
 func (e *Engine) Stop(handle uint64, waitMS uint32) Status    { return e.stop(handle, waitMS, false) }

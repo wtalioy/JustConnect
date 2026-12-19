@@ -147,28 +147,38 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 	var network *gvisor.Stack
 	var resolver *resolve.Resolver
 	var listeners *service.Listeners
+	closing := func(step string) {
+		if report := s.options.Client.Diagnostic; report != nil {
+			report(step)
+		}
+	}
 	defer func() {
 		if ownedUnderlay != nil {
+			closing("closing_underlay")
 			ownedUnderlay.Close()
 		}
 	}()
 	defer func() {
 		if resolver != nil {
+			closing("closing_resolver")
 			resolver.Close()
 		}
 	}()
 	defer func() {
 		if network != nil {
+			closing("closing_stack")
 			network.Close()
 		}
 	}()
 	defer func() {
 		if listeners != nil {
+			closing("closing_listeners")
 			listeners.Close()
 		}
 	}()
 	defer func() {
 		if vpn != nil {
+			closing("closing_transport")
 			vpn.Close()
 		}
 	}()

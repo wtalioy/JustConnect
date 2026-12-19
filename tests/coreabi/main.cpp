@@ -25,7 +25,7 @@ static void check(bool ok, const char *message) {
     if (!ok) { std::cerr << "FAIL: " << message << '\n'; std::exit(1); }
 }
 #define ABI_FUNCTIONS(X) X(jc_abi_version) X(jc_build_info) X(jc_network_snapshot) X(jc_controller_snapshot) X(jc_controller_validate) X(jc_config_validate) X(jc_session_create) X(jc_session_start) \
-    X(jc_session_read) X(jc_session_wake_read) X(jc_session_respond) X(jc_session_update_policy) X(jc_session_update_coexistence) X(jc_session_coexistence) X(jc_session_prepare_original_dns) X(jc_session_resources) X(jc_session_describe_route) X(jc_session_attach_tun) X(jc_session_attach_tun_dns) X(jc_session_attach_windows_pipe) X(jc_session_ack_dns_routes) X(jc_session_stop) X(jc_session_destroy)
+    X(jc_session_read) X(jc_session_wake_read) X(jc_session_cleanup_step) X(jc_session_respond) X(jc_session_update_policy) X(jc_session_update_coexistence) X(jc_session_coexistence) X(jc_session_prepare_original_dns) X(jc_session_resources) X(jc_session_describe_route) X(jc_session_attach_tun) X(jc_session_attach_tun_dns) X(jc_session_attach_windows_pipe) X(jc_session_ack_dns_routes) X(jc_session_stop) X(jc_session_destroy)
 struct API {
 #define MEMBER(name) decltype(&::name) name;
     ABI_FUNCTIONS(MEMBER)
@@ -135,6 +135,10 @@ static void authentication(API &api) {
     check(respond(generation, "submit", "private-password") == JC_STALE_REQUEST, "duplicate response rejected");
     check(read(api, h)["state"] == "ready", "test driver used both copied credentials");
     uint32_t wakeLength = 1;
+    check(api.jc_session_cleanup_step(0, nullptr, 0, &wakeLength) == JC_INVALID_HANDLE && wakeLength == 0 &&
+          api.jc_session_cleanup_step(h, nullptr, 1, &wakeLength) == JC_INVALID_ARGUMENT &&
+          api.jc_session_cleanup_step(h, nullptr, 0, &wakeLength) == JC_OK && wakeLength == 0,
+          "cleanup snapshot validates host memory and reports no stage while connected");
     check(api.jc_session_wake_read(h) == JC_OK &&
           api.jc_session_read(h, JC_MAX_WAIT_MS, nullptr, 0, &wakeLength) == JC_TIMEOUT && wakeLength == 0,
           "host work wakes the next read without ending the session");

@@ -319,8 +319,10 @@ func TestWakeRead(t *testing.T) {
 func TestSlowCleanupRetainsBusyAndWakesReaders(t *testing.T) {
 	release := make(chan struct{})
 	stopping := make(chan struct{})
-	e := New(func(ctx context.Context, _ Config, _ *Session) Status {
+	e := New(func(ctx context.Context, _ Config, s *Session) Status {
 		<-ctx.Done()
+		s.Diagnostic("closing_listeners")
+		s.Diagnostic("closing_private-password")
 		close(stopping)
 		<-release
 		return OK
@@ -341,6 +343,18 @@ func TestSlowCleanupRetainsBusyAndWakesReaders(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("reader not woken")
+	}
+	if step, status := e.CleanupStep(h); status != OK || step != "closing_listeners" {
+		t.Fatalf("missing or unsafe cleanup step %q (%v)", step, status)
+	}
+	s := e.lookup(h)
+	for _, lock := range []*sync.Mutex{&s.mu, &e.mu} {
+		lock.Lock()
+		_, status := e.CleanupStep(h)
+		lock.Unlock()
+		if status != Busy {
+			t.Fatal("cleanup diagnostic waited on a contended lock")
+		}
 	}
 	if _, s := e.Start(other, []byte(configJSON)); s != Busy {
 		t.Fatal("active released before cleanup")
@@ -407,6 +421,7 @@ func TestStopPreservesCleanupFailure(t *testing.T) {
 	e := New(func(ctx context.Context, _ Config, s *Session) Status {
 		<-ctx.Done()
 		if s.generation == 1 {
+			s.Diagnostic("closing_transport")
 			s.Diagnostic("tcp_close_timeout")
 			s.Diagnostic("tcp_close_timeout")
 			s.Diagnostic("l3_close_timeout")
@@ -425,6 +440,9 @@ func TestStopPreservesCleanupFailure(t *testing.T) {
 	}
 	e.Start(h, []byte(configJSON))
 	read(t, e, h)
+	if step, status := e.CleanupStep(h); status != OK || step != "" {
+		t.Fatal("cleanup step leaked across generations")
+	}
 	if e.Stop(h, 1000) != OK || len(read(t, e, h).Cleanup) != 0 {
 		t.Fatal("cleanup warnings leaked across generations")
 	}

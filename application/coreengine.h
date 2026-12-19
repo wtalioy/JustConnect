@@ -22,6 +22,7 @@ public:
     using QObject::QObject;
     virtual bool start(const ConnectionOptions &connectionOptions, Operation operation = Operation::Connect) = 0;
     virtual void stop() = 0;
+    virtual QString stopStep() const { return {}; }
     virtual void respond(const QJsonObject &response) = 0;
     virtual int tunnelMtu() const { return 0; }
     virtual void updatePolicy(const QJsonObject &policy) {

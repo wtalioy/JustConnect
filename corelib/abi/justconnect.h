@@ -45,6 +45,9 @@ JC_API int32_t jc_session_read(uint64_t handle, uint32_t wait_ms, uint8_t *outpu
 /* Coalesce host work notifications for the active session. One current or next
  * blocking read can return JC_TIMEOUT early without consuming an event. */
 JC_API int32_t jc_session_wake_read(uint64_t handle);
+/* Non-consuming snapshot of the current cleanup step (ASCII, empty when idle).
+ * Returns JC_BUSY instead of waiting for a session lock. */
+JC_API int32_t jc_session_cleanup_step(uint64_t handle, uint8_t *output, uint32_t capacity, uint32_t *length);
 /* Respond only to a matching, already read request in the current generation. */
 JC_API int32_t jc_session_respond(uint64_t handle, const uint8_t *response, uint32_t length);
 /* Atomically replace protection rules for new connections; output the applied generation. */

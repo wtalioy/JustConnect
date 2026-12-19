@@ -301,6 +301,18 @@ func jc_go_session_wake_read(handle C.uint64_t) C.int32_t {
 	return C.int32_t(engine.WakeRead(uint64(handle)))
 }
 
+//export jc_go_session_cleanup_step
+func jc_go_session_cleanup_step(handle C.uint64_t, output *C.uint8_t, capacity C.uint32_t, length *C.uint32_t) C.int32_t {
+	if !outputValid(output, capacity, length) {
+		return C.int32_t(bridge.InvalidArgument)
+	}
+	step, status := engine.CleanupStep(uint64(handle))
+	if status != bridge.OK {
+		return C.int32_t(status)
+	}
+	return writeOutput([]byte(step), output, capacity, length)
+}
+
 //export jc_go_session_respond
 func jc_go_session_respond(handle C.uint64_t, input *C.uint8_t, length C.uint32_t) C.int32_t {
 	data, ok := inputBytes(input, length)

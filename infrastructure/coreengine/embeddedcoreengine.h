@@ -13,6 +13,7 @@ public:
     ~EmbeddedCoreEngine() override;
     bool start(const ConnectionOptions &connectionOptions, Operation operation = Operation::Connect) override;
     void stop() override;
+    QString stopStep() const override;
     void respond(const QJsonObject &response) override;
     int tunnelMtu() const override;
     void updatePolicy(const QJsonObject &policy) override;

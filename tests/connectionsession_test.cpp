@@ -28,6 +28,7 @@ public:
         ++stopCalls;
         if (completeDuringStop) emit finished(ConnectionError::NONE);
     }
+    QString stopStep() const override { return "closing_listeners"; }
 
     void respond(const QJsonObject &response) override {
         lastResponse = response;
@@ -195,10 +196,10 @@ bool stagedNetworkReleaseWaitsForCoreAndFinalReceipt()
         emit network->quiesced(id); emit network->quiesced(id); session.stop();
         if (engine->stopCalls != 1 || network->stops != 1 || finishes || !session.isActive()) return false;
         if (!synchronous) {
-            if (!session.recoveryDiagnostic().contains("core=stopping")) return false;
+            if (!session.recoveryDiagnostic().contains("core=stopping core_step=closing_listeners")) return false;
             engine->complete();
         }
-        if (!session.recoveryDiagnostic().contains("core=stopped")) return false;
+        if (!session.recoveryDiagnostic().contains("core=stopped") || session.recoveryDiagnostic().contains("core_step=")) return false;
         if (finishes || !session.isActive() || session.start({},{})) return false;
         emit network->stopped(id,{PlatformOperationResult::Status::Failed,"receipt pending",true});
         if (finishes || !session.isActive()) return false;
