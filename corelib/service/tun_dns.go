@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -125,7 +126,7 @@ func (i *tunIngress) exchangeDNSOn(ctx context.Context, request *dns.Msg, transp
 			if err != nil {
 				return err
 			}
-		} else if err := i.checkDNSRoutes(ctx, request.Question[0].Name, addresses); err != nil {
+		} else if err := i.checkDNSRoutes(request.Question[0].Name, addresses); err != nil {
 			return err
 		}
 		if len(addresses) == 0 {
@@ -172,7 +173,27 @@ func (i *tunIngress) exchangeDNSOn(ctx context.Context, request *dns.Msg, transp
 	return i.owner.resolver.AliasCampusAnswer(ctx, request, reply, origin.Address, i.peer), nil
 }
 
-func (i *tunIngress) checkDNSRoutes(ctx context.Context, host string, addresses []netip.Addr) error {
+// A queued campus publication must recheck its addresses against the latest exclusions.
+func (p *Listeners) CanCaptureDNS(addresses []netip.Addr, current *policy.ProtectionPolicy) bool {
+	if p.closed.Load() || p.resolver == nil {
+		return false
+	}
+	for hold := range p.pendingOriginalDNS {
+		if !slices.Contains(addresses, hold.address) {
+			continue
+		}
+		if current == nil {
+			return false
+		}
+		if allowed, protected := current.CampusNameAllowed(hold.originalName); !allowed || !protected {
+			return false
+		}
+	}
+	conflict, err := p.resolver.OriginalDNSConflict(current, addresses)
+	return !conflict && err == nil
+}
+
+func (i *tunIngress) checkDNSRoutes(host string, addresses []netip.Addr) error {
 	var current *policy.ProtectionPolicy
 	if i.owner.dialer.ProtectionPolicy != nil {
 		current = i.owner.dialer.ProtectionPolicy()
@@ -182,15 +203,14 @@ func (i *tunIngress) checkDNSRoutes(ctx context.Context, host string, addresses 
 			return policy.ErrProtectedTarget
 		}
 	}
-	ctx = context.WithValue(ctx, resolve.ContextKeyProtectionPolicy, current)
+	original, err := i.owner.resolver.OriginalDNSConflict(current, addresses)
+	if err != nil {
+		return err
+	}
+	if original {
+		return policy.ErrProtectedTarget
+	}
 	for _, address := range addresses {
-		original, err := i.owner.resolver.OriginalDNSProtectedIP(ctx, address)
-		if err != nil {
-			return err
-		}
-		if original {
-			return policy.ErrProtectedTarget
-		}
 		if !address.Is4() || !address.IsGlobalUnicast() || address.IsLoopback() || address == i.local || address == i.peer {
 			return policy.ErrProtectedTarget
 		}

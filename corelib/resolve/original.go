@@ -242,25 +242,31 @@ func (r *Resolver) OriginalDNSProtectedIP(ctx context.Context, address netip.Add
 	if r.resolutionClosed.Load() {
 		return false, net.ErrClosed
 	}
-	snapshot, captured := ctx.Value(ContextKeyProtectionPolicy).(*policy.ProtectionPolicy)
-	if !captured && r.ProtectionPolicy != nil {
-		snapshot = r.ProtectionPolicy()
+	return r.OriginalDNSConflict(r.currentProtection(ctx), []netip.Addr{address})
+}
+
+// OriginalDNSConflict checks one publication against one captured policy and binding set.
+func (r *Resolver) OriginalDNSConflict(snapshot *policy.ProtectionPolicy, addresses []netip.Addr) (bool, error) {
+	if r.resolutionClosed.Load() {
+		return false, net.ErrClosed
 	}
 	r.cacheMu.RLock()
 	defer r.cacheMu.RUnlock()
 	protectedIP := false
-	for _, binding := range r.dnsBindings[address.Unmap()] {
-		if !binding.original {
-			continue
+	for _, address := range addresses {
+		for _, binding := range r.dnsBindings[address.Unmap()] {
+			if !binding.original {
+				continue
+			}
+			if snapshot == nil {
+				return false, ErrOriginalDNSRequired
+			}
+			allowed, protected := snapshot.CampusNameAllowed(binding.host)
+			if !protected {
+				return false, ErrOriginalDNSRequired
+			}
+			protectedIP = protectedIP || !allowed
 		}
-		if snapshot == nil {
-			return false, ErrOriginalDNSRequired
-		}
-		allowed, protected := snapshot.CampusNameAllowed(binding.host)
-		if !protected {
-			return false, ErrOriginalDNSRequired
-		}
-		protectedIP = protectedIP || !allowed
 	}
 	return protectedIP, nil
 }

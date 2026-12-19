@@ -49,29 +49,14 @@ func (s *Session) publishDNSRoutes(parent context.Context, generation uint64, ad
 		s.mu.Unlock()
 		return Limit
 	}
+	// Recheck after serialization: an earlier original reply may have withdrawn this address.
+	if !exclude && s.protocol != nil && !s.protocol.CanCaptureDNS(addresses, s.policy) {
+		s.mu.Unlock()
+		return NetworkFailure
+	}
 	values := make([]string, len(addresses))
 	for index, address := range addresses {
 		values[index] = address.String()
-	}
-	// Recheck after serialization: an earlier original reply may have withdrawn this address.
-	if !exclude && s.protocol != nil {
-		wanted := make(map[string]struct{}, len(values))
-		for _, address := range values {
-			wanted[address] = struct{}{}
-		}
-		for name, original := range s.protocol.OriginalDNSRecords() {
-			if s.policy != nil {
-				if allowed, protected := s.policy.CampusNameAllowed(name); protected && allowed {
-					continue
-				}
-			}
-			for _, address := range original {
-				if _, found := wanted[address]; found {
-					s.mu.Unlock()
-					return NetworkFailure
-				}
-			}
-		}
 	}
 	s.nextRequest++
 	pending := &pendingDNSRoutes{id: s.nextRequest, ctx: ctx, result: make(chan bool, 1)}

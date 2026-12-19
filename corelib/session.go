@@ -102,6 +102,11 @@ func (s *Session) OriginalDNSRecords() map[string][]string {
 	return nil
 }
 
+func (s *Session) CanCaptureDNS(addresses []netip.Addr, current *policy.ProtectionPolicy) bool {
+	listeners := s.listeners.Load()
+	return listeners != nil && listeners.CanCaptureDNS(addresses, current)
+}
+
 func (s *Session) PrepareOriginalDNS(sources *resolve.OriginalDNS) error {
 	if listeners := s.listeners.Load(); listeners != nil {
 		return listeners.PrepareOriginalDNS(sources)

@@ -57,26 +57,33 @@ func (p *Listeners) CampusDNSRecords() map[string][]string {
 	return nil
 }
 
+// Read reservations before committed bindings to cover the acknowledgement handoff.
+func (p *Listeners) pendingOriginalDNS(yield func(dnsPublication) bool) {
+	p.mu.Lock()
+	ingress := p.tun
+	p.mu.Unlock()
+	if ingress == nil {
+		return
+	}
+	ingress.mu.Lock()
+	defer ingress.mu.Unlock()
+	for hold := range ingress.publishingDNS {
+		if hold.originalName != "" && !yield(hold) {
+			return
+		}
+	}
+}
+
 func (p *Listeners) OriginalDNSRecords() map[string][]string {
 	if p.closed.Load() {
 		return nil
 	}
-	// Read reservations before committed bindings to cover the acknowledgement handoff.
 	var pending map[string][]string
-	p.mu.Lock()
-	ingress := p.tun
-	p.mu.Unlock()
-	if ingress != nil {
-		ingress.mu.Lock()
-		for publication := range ingress.publishingDNS {
-			if publication.originalName != "" {
-				if pending == nil {
-					pending = make(map[string][]string)
-				}
-				pending[publication.originalName] = append(pending[publication.originalName], publication.address.String())
-			}
+	for hold := range p.pendingOriginalDNS {
+		if pending == nil {
+			pending = make(map[string][]string)
 		}
-		ingress.mu.Unlock()
+		pending[hold.originalName] = append(pending[hold.originalName], hold.address.String())
 	}
 	var result map[string][]string
 	if p.resolver != nil {

@@ -246,14 +246,19 @@ func (r *Resolver) CampusResourcesExcludingName(ctx context.Context, address net
 	return resources
 }
 
-func (r *Resolver) campusResources(ctx context.Context, address netip.Addr, name, excluded string) (client.DomainResources, uint32) {
-	if r.resolutionClosed.Load() {
-		return nil, 0
-	}
+func (r *Resolver) currentProtection(ctx context.Context) *policy.ProtectionPolicy {
 	snapshot, captured := ctx.Value(ContextKeyProtectionPolicy).(*policy.ProtectionPolicy)
 	if !captured && r.ProtectionPolicy != nil {
 		snapshot = r.ProtectionPolicy()
 	}
+	return snapshot
+}
+
+func (r *Resolver) campusResources(ctx context.Context, address netip.Addr, name, excluded string) (client.DomainResources, uint32) {
+	if r.resolutionClosed.Load() {
+		return nil, 0
+	}
+	snapshot := r.currentProtection(ctx)
 	r.cacheMu.RLock()
 	defer r.cacheMu.RUnlock()
 	var result client.DomainResources
