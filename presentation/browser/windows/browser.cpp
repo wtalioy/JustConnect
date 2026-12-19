@@ -22,6 +22,10 @@ using Microsoft::WRL::ComPtr;
 namespace {
 Q_LOGGING_CATEGORY(browserLog,"justconnect.signin",QtWarningMsg)
 constexpr int CallbackResponseStatus=200;
+void logFailure(const char *stage,HRESULT status) {
+    if (FAILED(status)) qCWarning(browserLog).nospace()<<"webview2 stage="<<stage<<" hresult=0x"<<Qt::hex<<quint32(status);
+    else qCWarning(browserLog).nospace()<<"webview2 stage="<<stage<<" missing_result";
+}
 QString takeString(LPWSTR value) {const auto result=QString::fromWCharArray(value);CoTaskMemFree(value);return result;}
 
 void addCertificates(HCERTSTORE store,const QByteArray &pem) {
@@ -80,6 +84,7 @@ struct SignInBrowser::Native {
     std::optional<UINT64> navigation;
     std::optional<QUrl> callbackNavigation;
     bool htmlPending=false,certificatePending=false,callbackIntercepted=false,failed=false;
+    QTimer startup;
     HRESULT apartment=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
     void resize(HWND window) {if(controller){RECT bounds{};GetClientRect(window,&bounds);controller->put_Bounds(bounds);}}
     ~Native() {if(controller)controller->Close();view.Reset();controller.Reset();storage.reset();if(SUCCEEDED(apartment))CoUninitialize();}
@@ -90,37 +95,62 @@ SignInBrowser::SignInBrowser(QWidget *parent,const QUrl &callbackUrl,const TlsOp
     setAttribute(Qt::WA_NativeWindow);setFocusPolicy(Qt::StrongFocus);setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Expanding);
     const QPointer<SignInBrowser> self(this);
     QTimer::singleShot(0,this,[self,callbackUrl,tls,navigation] {
-        const auto fail=[self] {if(self){self->native->failed=true;emit self->initializationFailed();emit self->loadFinished(false);}};
+        const auto fail=[self](const char *stage,HRESULT status) {
+            if(!self || self->native->failed)return;
+            self->native->startup.stop();
+            self->native->failed=true;
+            logFailure(stage,status);
+            emit self->initializationFailed();
+            if(self)emit self->loadFinished(false);
+        };
         auto *state=self->native.get();
         qCDebug(browserLog)<<"environment start"<<state->pending.isEmpty();
-        if (FAILED(state->apartment) || !state->storage->directory.isValid()) {fail();return;}
+        if (FAILED(state->apartment)) {fail("com",state->apartment);return;}
+        if (!state->storage->directory.isValid()) {fail("temporary_storage",S_OK);return;}
+        state->startup.setSingleShot(true);
+        QObject::connect(&state->startup,&QTimer::timeout,self,[state] {
+            qCWarning(browserLog).nospace()<<"webview2 waiting="<<(state->storage->environment?"controller":"environment")
+                <<" threshold_ms="<<state->startup.interval();
+        });
+        state->startup.start(10000);
         const auto folder=state->storage->directory.path().toStdWString();
         auto storage=state->storage;
         const auto result=CreateCoreWebView2EnvironmentWithOptions(nullptr,folder.c_str(),nullptr,
             Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>([self,callbackUrl,tls,navigation,fail,storage](HRESULT status,ICoreWebView2Environment *environment)->HRESULT {
                 qCDebug(browserLog)<<"environment result"<<Qt::hex<<status;
-                if (FAILED(status) || !environment) {fail();return S_OK;}
+                if (FAILED(status) || !environment) {fail("environment",status);return S_OK;}
                 ComPtr<ICoreWebView2Environment10> modern;
-                if (FAILED(environment->QueryInterface(IID_PPV_ARGS(&modern))) || FAILED(environment->QueryInterface(IID_PPV_ARGS(&storage->environment)))) {fail();return S_OK;}
-                storage->environment->add_BrowserProcessExited(Callback<ICoreWebView2BrowserProcessExitedEventHandler>([storage](ICoreWebView2Environment *,ICoreWebView2BrowserProcessExitedEventArgs *)->HRESULT {
+                status=environment->QueryInterface(IID_PPV_ARGS(&modern));
+                if (SUCCEEDED(status)) status=environment->QueryInterface(IID_PPV_ARGS(&storage->environment));
+                if (FAILED(status)) {fail("environment_interface",status);return S_OK;}
+                status=storage->environment->add_BrowserProcessExited(Callback<ICoreWebView2BrowserProcessExitedEventHandler>([storage](ICoreWebView2Environment *,ICoreWebView2BrowserProcessExitedEventArgs *)->HRESULT {
                     storage->environment->remove_BrowserProcessExited(storage->exited);storage->environment.Reset();storage->directory.remove();return S_OK;
                 }).Get(),&storage->exited);
+                if (FAILED(status)) logFailure("profile_cleanup_listener",status);
                 if (!self) return S_OK;
                 ComPtr<ICoreWebView2ControllerOptions> controllerOptions;
-                if (FAILED(modern->CreateCoreWebView2ControllerOptions(&controllerOptions))) {fail();return S_OK;}
-                if (FAILED(controllerOptions->put_IsInPrivateModeEnabled(TRUE))) {fail();return S_OK;}
+                status=modern->CreateCoreWebView2ControllerOptions(&controllerOptions);
+                if (FAILED(status) || !controllerOptions) {fail("controller_options",status);return S_OK;}
+                status=controllerOptions->put_IsInPrivateModeEnabled(TRUE);
+                if (FAILED(status)) {fail("private_controller_options",status);return S_OK;}
                 qCDebug(browserLog)<<"controller request start";
                 const auto result=modern->CreateCoreWebView2ControllerWithOptions(reinterpret_cast<HWND>(self->winId()),controllerOptions.Get(),
                     Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>([self,callbackUrl,tls,navigation,fail](HRESULT status,ICoreWebView2Controller *controller)->HRESULT {
                         qCDebug(browserLog)<<"controller result"<<Qt::hex<<status;
                         if (!self) {if(controller)controller->Close();return S_OK;}
-                        if (FAILED(status) || !controller) {fail();return S_OK;}
+                        if (FAILED(status) || !controller) {fail("controller",status);return S_OK;}
                         auto *state=self->native.get();state->controller=controller;
-                        if (FAILED(controller->get_CoreWebView2(&state->view))) {fail();return S_OK;}
+                        status=controller->get_CoreWebView2(&state->view);
+                        if (FAILED(status) || !state->view) {fail("view",status);return S_OK;}
                         ComPtr<ICoreWebView2_22> modernView;
-                        if (FAILED(state->view.As(&modernView))) {fail();return S_OK;}
-                        ComPtr<ICoreWebView2Settings> settings;state->view->get_Settings(&settings);
-                        if (!settings || FAILED(settings->put_AreDevToolsEnabled(FALSE)) || FAILED(settings->put_IsStatusBarEnabled(FALSE))) {fail();return S_OK;}
+                        status=state->view.As(&modernView);
+                        if (FAILED(status)) {fail("view_interface",status);return S_OK;}
+                        ComPtr<ICoreWebView2Settings> settings;
+                        status=state->view->get_Settings(&settings);
+                        if (FAILED(status) || !settings) {fail("settings",status);return S_OK;}
+                        status=settings->put_AreDevToolsEnabled(FALSE);
+                        if (SUCCEEDED(status)) status=settings->put_IsStatusBarEnabled(FALSE);
+                        if (FAILED(status)) {fail("settings",status);return S_OK;}
                         const auto onNavigation=[self,callbackUrl,navigation](bool main) {
                             return Callback<ICoreWebView2NavigationStartingEventHandler>([self,callbackUrl,navigation,main](ICoreWebView2 *,ICoreWebView2NavigationStartingEventArgs *event)->HRESULT {
                                 if (!self) {event->put_Cancel(TRUE);return S_OK;}
@@ -161,12 +191,14 @@ SignInBrowser::SignInBrowser(QWidget *parent,const QUrl &callbackUrl,const TlsOp
                                     self->native->certificatePending=true;return S_OK;
                                 }
                                 self->native->navigation.reset();
+                                ComPtr<ICoreWebView2NavigationCompletedEventArgs2> completed;int status=0;
+                                if(SUCCEEDED(event->QueryInterface(IID_PPV_ARGS(&completed))))completed->get_HttpStatusCode(&status);
                                 if(self->native->callbackIntercepted) {
-                                    ComPtr<ICoreWebView2NavigationCompletedEventArgs2> completed;int status=0;
-                                    if(SUCCEEDED(event->QueryInterface(IID_PPV_ARGS(&completed))))completed->get_HttpStatusCode(&status);
                                     const auto original=std::exchange(self->native->callbackNavigation,std::nullopt);
                                     self->native->callbackIntercepted=false;
                                     if(status==CallbackResponseStatus && original)QTimer::singleShot(0,self,[self,navigation,original]{if(self)navigation(*original,true);});
+                                } else if(status>=400 || (!okay && error!=COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED)) {
+                                    qCWarning(browserLog).nospace()<<"webview2 stage=navigation web_error="<<int(error)<<" http="<<status;
                                 }
                                 emit self->loadFinished(okay);
                             }return S_OK;
@@ -179,6 +211,7 @@ SignInBrowser::SignInBrowser(QWidget *parent,const QUrl &callbackUrl,const TlsOp
                             const bool okay=overridable && ((!tls.verify && BrowserOrigin::same(target,callbackUrl)) || (certificate && trusted(certificate.Get(),tls.caPem,target.host())));
                             event->put_Action(okay?COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_ALWAYS_ALLOW:COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL);
                             if (!okay && self) {
+                                qCWarning(browserLog).nospace()<<"webview2 stage=certificate web_error="<<int(error);
                                 emit self->certificateRejected();
                                 if (self && self->native->certificatePending) {
                                     self->native->certificatePending=false;self->native->navigation.reset();emit self->loadFinished(false);
@@ -196,7 +229,7 @@ SignInBrowser::SignInBrowser(QWidget *parent,const QUrl &callbackUrl,const TlsOp
                                     HRESULT status=self->native->storage->environment->CreateWebResourceResponse(nullptr,callback?CallbackResponseStatus:403,
                                         callback?L"OK":L"Forbidden",L"Content-Type: text/html\r\nContent-Length: 0\r\n",&response);
                                     if(SUCCEEDED(status))status=event->put_Response(response.Get());
-                                    if(FAILED(status)){self->native->controller->Close();fail();return status;}
+                                    if(FAILED(status)){self->native->controller->Close();fail("intercept_response",status);return status;}
                                     if(callback) {
                                         COREWEBVIEW2_WEB_RESOURCE_CONTEXT context;
                                         const bool document=SUCCEEDED(event->get_ResourceContext(&context)) && context==COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT;
@@ -225,16 +258,24 @@ SignInBrowser::SignInBrowser(QWidget *parent,const QUrl &callbackUrl,const TlsOp
                                 event->put_Handled(TRUE);self->focusNextPrevChild(reason==COREWEBVIEW2_MOVE_FOCUS_REASON_NEXT);
                             }return S_OK;
                         }).Get(),&token);
-                        if (FAILED(configured)) {fail();return S_OK;}
+                        if (FAILED(configured)) {fail("event_handlers",configured);return S_OK;}
+                        state->startup.stop();
+                        status=state->view->add_ProcessFailed(Callback<ICoreWebView2ProcessFailedEventHandler>([](ICoreWebView2 *,ICoreWebView2ProcessFailedEventArgs *event)->HRESULT {
+                            COREWEBVIEW2_PROCESS_FAILED_KIND kind{};
+                            if(SUCCEEDED(event->get_ProcessFailedKind(&kind)))
+                                qCWarning(browserLog).nospace()<<"webview2 stage=process_failed kind="<<int(kind);
+                            return S_OK;
+                        }).Get(),&token);
+                        if (FAILED(status)) logFailure("process_listener",status);
                         state->resize(reinterpret_cast<HWND>(self->winId()));controller->put_IsVisible(self->isVisible());
                         qCDebug(browserLog)<<"controller ready"<<self->isVisible()<<state->pending.isEmpty();
                         if(state->htmlPending)self->setHtml(state->html);else if(!state->pending.isEmpty())self->load(state->pending);
                         return S_OK;
                     }).Get());
                 qCDebug(browserLog)<<"controller request result"<<Qt::hex<<result;
-                if(FAILED(result))fail();return S_OK;
+                if(FAILED(result))fail("request_controller",result);return S_OK;
             }).Get());
-        if (FAILED(result)) fail();
+        if (FAILED(result)) fail("request_environment",result);
     });
 }
 SignInBrowser::~SignInBrowser() {blockSignals(true);}
@@ -242,7 +283,10 @@ void SignInBrowser::load(const QUrl &target) {
     qCDebug(browserLog)<<"load requested"<<bool(native->view)<<target.isEmpty();
     native->pending=target;native->htmlPending=false;
     if(native->failed){QTimer::singleShot(0,this,[this]{emit initializationFailed();emit loadFinished(false);});return;}
-    if(native->view && FAILED(native->view->Navigate(QString::fromLatin1(target.toEncoded()).toStdWString().c_str())))emit loadFinished(false);
+    if(native->view) {
+        const auto status=native->view->Navigate(QString::fromLatin1(target.toEncoded()).toStdWString().c_str());
+        if(FAILED(status)) {logFailure("navigate",status);emit loadFinished(false);}
+    }
 }
 QUrl SignInBrowser::url() const {return native->current;}
 void SignInBrowser::back() {if(native->view)native->view->GoBack();}
@@ -250,7 +294,10 @@ void SignInBrowser::forward() {if(native->view)native->view->GoForward();}
 void SignInBrowser::reload() {if(native->view)native->view->Reload();}
 void SignInBrowser::setHtml(const QString &html) {
     native->html=html;native->htmlPending=true;
-    if(native->view && FAILED(native->view->NavigateToString(html.toStdWString().c_str())))emit loadFinished(false);
+    if(native->view) {
+        const auto status=native->view->NavigateToString(html.toStdWString().c_str());
+        if(FAILED(status)) {logFailure("html",status);emit loadFinished(false);}
+    }
 }
 void SignInBrowser::runJavaScript(const QString &script,std::function<void(const QVariant &)> result) {
     if(!native->view){result({});return;}
@@ -258,7 +305,7 @@ void SignInBrowser::runJavaScript(const QString &script,std::function<void(const
     const HRESULT started=native->view->ExecuteScript(script.toStdWString().c_str(),Callback<ICoreWebView2ExecuteScriptCompletedHandler>([self,result](HRESULT status,LPCWSTR json)->HRESULT {
         if(self){const auto document=QJsonDocument::fromJson("["+QString::fromWCharArray(json).toUtf8()+"]");result(SUCCEEDED(status) && !document.array().isEmpty()?document.array().first().toVariant():QVariant());}return S_OK;
     }).Get());
-    if (FAILED(started) && self) {qCDebug(browserLog)<<"script start failed"<<Qt::hex<<started;result({});}
+    if (FAILED(started) && self) {logFailure("script_start",started);result({});}
 }
 void SignInBrowser::resizeEvent(QResizeEvent *) {native->resize(reinterpret_cast<HWND>(winId()));}
 void SignInBrowser::showEvent(QShowEvent *) {if(native->controller)native->controller->put_IsVisible(TRUE);}
