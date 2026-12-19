@@ -2539,8 +2539,8 @@ Complete the legacy credential migration first, or add a new connection.</source
     </message>
     <message>
         <location filename="../../presentation/dialogs/networkpolicywindow.cpp" line="234"/>
-        <source>Name or expression</source>
-        <translation>名称／表达式</translation>
+        <source>Name or pattern</source>
+        <translation>名称或模式</translation>
     </message>
     <message>
         <location filename="../../presentation/dialogs/networkpolicywindow.cpp" line="234"/>

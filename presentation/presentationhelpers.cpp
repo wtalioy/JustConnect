@@ -416,6 +416,10 @@ void PresentationHelpers::showAboutDialog(QWidget *parent)
         return label;
     };
     line("aboutAppName",QApplication::applicationDisplayName());
+    layout->addSpacing(12);
+    line("aboutCredit",QCoreApplication::translate("PresentationHelpers","Powered by %1")
+        .arg(QStringLiteral("wtalioy")));
+
     auto *version=line("aboutVersion",QCoreApplication::translate("PresentationHelpers","Version %1")
         .arg(QApplication::applicationVersion()));
     version->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
@@ -423,14 +427,11 @@ void PresentationHelpers::showAboutDialog(QWidget *parent)
     const auto releaseDate=QDate::fromString(QStringLiteral(PROJ_RELEASE_DATE),Qt::ISODate);
     if (releaseDate.isValid()) {
         const auto format=QCoreApplication::translate("PresentationHelpers","MMM d, yyyy");
+        layout->addSpacing(10);
         line("aboutReleaseDate",QCoreApplication::translate("PresentationHelpers","Released %1")
-            .arg(QLocale().toString(releaseDate,format)))->setProperty("secondary",true);
+            .arg(QLocale().toString(releaseDate,format)));
     }
 #endif
-    layout->addSpacing(12);
-    line("aboutCredit",QCoreApplication::translate("PresentationHelpers","Powered by %1")
-        .arg(QStringLiteral("wtalioy")))->setProperty("secondary",true);
-
     dialog.ensurePolished();
     dialog.setFixedWidth(qMax(300,layout->sizeHint().width()));
     dialog.fitHeight();

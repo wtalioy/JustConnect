@@ -336,6 +336,10 @@ int main(int argc, char **argv) try
     QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     fail = true;check(session.refresh(),"simulate an automatic DNS observation failure");
     until([&]{return session.status()==CoreEngine::RequestStatus::Failed;});
+    until([&]{return dns->verticalScrollBar()->maximum()==0;});
+    check(dns->topLevelItemCount()==0 && retry->isVisible() && retry->isEnabled()
+        && window.rect().contains(QRect(retry->mapTo(&window,QPoint()),retry->size())),
+        "an empty DNS table keeps Retry visible after clearing its scroll range");
     capture("retry");
     check(!chooseName->isEnabled() && restoreName->isEnabled() && nameChoices->text().contains("host.mesh.test"),
           "Failed inspection enabled a new name or hid confirmed recovery");

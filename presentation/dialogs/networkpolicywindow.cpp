@@ -128,19 +128,11 @@ QString nameRule(const QJsonObject &rule)
 NetworkPolicyWindow::NetworkPolicyWindow(NetworkPolicySession *input, QWidget *parent)
     : QDialog(parent), session(input), status(new QLabel(this)), targets(new QTreeWidget(this)), namespaces(new QTreeWidget(this))
 {
-    resize(880,600);
+    resize(760,560);
     setMinimumSize(480,400);
     status->setObjectName("networkPolicyStatus");
     status->setTextFormat(Qt::PlainText);
     status->setWordWrap(true);
-    retry=new QPushButton(this);
-    retry->setObjectName("retryNetworkPolicy");
-    retry->setAutoDefault(false);
-    PresentationHelpers::setButtonIcon(retry,":/resource/refresh.svg");
-    auto *summary=new QHBoxLayout;
-    summary->addWidget(status,1);
-    summary->addWidget(retry);
-
     policyMessage = new QLabel(this);
     policyMessage->setObjectName("networkPolicyPreferenceStatus");
     policyMessage->setTextFormat(Qt::PlainText);
@@ -189,21 +181,20 @@ NetworkPolicyWindow::NetworkPolicyWindow(NetworkPolicySession *input, QWidget *p
     campusName->setObjectName("chooseCampusName");
     originalName->setObjectName("restoreOriginalName");
 
-    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Close,this);
-    explanation=new QLabel(this);
-    explanation->setProperty("secondary",true);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close,this);
+    retry = buttons->addButton(QString(), QDialogButtonBox::ActionRole);
+    retry->setObjectName("retryNetworkPolicy");
+    retry->setAutoDefault(false);
+    explanation = new QLabel(this);
     explanation->setWordWrap(true);
-    auto *footer=new QHBoxLayout;
-    footer->setSpacing(24);
-    footer->addWidget(explanation,1);
-    footer->addWidget(buttons);
-    auto *layout=new QVBoxLayout(this);
+    auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(24,24,24,24);
-    layout->setSpacing(12);
-    layout->addLayout(summary);
+    layout->setSpacing(16);
+    layout->addWidget(status);
+    layout->addWidget(tabs);
     layout->addWidget(policyMessage);
-    layout->addWidget(tabs,1);
-    layout->addLayout(footer);
+    layout->addWidget(explanation);
+    layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(retry, &QPushButton::clicked, this, [this] { if (session) session->refresh(); });
     connect(campus, &QPushButton::clicked, this, &NetworkPolicyWindow::chooseCampusAddress);
@@ -239,7 +230,7 @@ void NetworkPolicyWindow::retranslate()
 {
     setWindowTitle(tr("Network protection"));
     targets->setHeaderLabels({tr("Original network"),tr("Source"),tr("Campus overlap"),tr("Campus exceptions")});
-    namespaces->setHeaderLabels({tr("Name or expression"),tr("Role"),tr("Source"),tr("Name matching")});
+    namespaces->setHeaderLabels({tr("Name or pattern"),tr("Role"),tr("Source"),tr("Name matching")});
     for (auto *table : {targets,namespaces}) {
         auto *header=table->header();
         header->setMinimumSectionSize(0);

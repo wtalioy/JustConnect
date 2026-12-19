@@ -121,8 +121,8 @@ QMenu#textContextMenu::item { padding: 5px 12px; }
 QMenu#textContextMenu::separator { margin: 3px 6px; }
 QLabel#statusTitleLabel, QLabel#statusHintLabel { padding: 0 16px; }
 QLabel#statusTitleLabel { font-size: 18pt; font-weight: 600; }
-QLabel#networkPolicyStatus { font-size: 11.5pt; font-weight: 600; }
 QLabel#aboutAppName { font-size: 18pt; font-weight: 600; }
+QLabel#aboutCredit, QLabel#aboutVersion, QLabel#aboutReleaseDate { color: #616b7c; }
 QLabel#statusHintLabel { color: #535f73; font-size: 9.75pt; }
 QLabel#profileDetailLabel, QLabel#routeMessage { color: #616b7c; }
 QPlainTextEdit#logPlainTextEdit { font-size: 9pt; background: #f3f5f9; border: 1px solid transparent; }
