@@ -166,8 +166,13 @@ void LinuxNetworkAccess::prepareConfiguration()
 void LinuxNetworkAccess::helperFinished(Operation operation, Result result)
 {
     if (stage == Stage::Stopping) {
-        if (!result.succeeded() && (result.status != Status::Cancelled || operation == Operation::Inspect)) {
-            stage = Stage::Prepared; emit stopped(attempt, result); return;
+        if (!result.succeeded()) {
+            if (operation == Operation::Restore || (operation == Operation::Inspect
+                    && (result.status != Status::Cancelled || helper.restorationPending()))) {
+                stage = Stage::Prepared; emit stopped(attempt, result); return;
+            }
+            if (result.status != Status::Cancelled)
+                qWarning().noquote() << "linux_helper before_restore" << operation << result.statusName() << result.detail;
         }
         driveStop(); return;
     }
@@ -288,6 +293,12 @@ void LinuxNetworkAccess::driveStop()
         attaching = automaticPolicy = false;
         emit stopped(attempt, {}); return;
     case HelperState::Active: helper.restore(); return;
+    // A mutation already sent to the helper can still commit. Use its bounded
+    // reply to restore on the same authorized channel, even after a failed update.
+    case HelperState::Applying:
+    case HelperState::Extending:
+    case HelperState::Reconciling:
+    case HelperState::Restoring: return;
     default: helper.cancel(); return;
     }
 }

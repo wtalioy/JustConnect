@@ -37,7 +37,7 @@ static void check(bool ok, const QString &message) { if (!ok) throw std::runtime
 struct FakeHelper final
 {
     std::thread worker;
-    bool stallApply = false;    // hold the reply to exercise cancellation
+    QString stallOperation;  // hold the reply to exercise cancellation
     bool dropAfterApply = false; // close the channel right after the apply reply
 
     FakeHelper() = default;
@@ -143,7 +143,7 @@ private:
             if (frame.isEmpty()) break;
             const auto request = QJsonDocument::fromJson(frame).object();
             const auto operation = request["operation"].toString();
-            if (stallApply && operation == "apply") continue; // stay silent until the client hangs up
+            if (operation == stallOperation) continue; // stay silent until the client hangs up
             int descriptor = -1;
             const auto reply = respond(request, descriptor);
             const bool sent = sendFrame(fd, QJsonDocument(reply).toJson(QJsonDocument::Compact),
@@ -627,9 +627,9 @@ static void clientScenarios()
         check(step.finished && step.finished->status == PlatformOperationResult::Status::PermissionDenied,
             QStringLiteral("Authorization refusal did not surface as a permission denial"));
     }
-    // A silent helper may be abandoned: cancel reports Cancelled, not a failure.
-    {
-        FakeHelper fake; fake.stallApply = true;
+    // Every pending mutation must complete even if the channel is cancelled during disconnect.
+    for (const auto &operation : {QStringLiteral("apply"), QStringLiteral("extend"), QStringLiteral("routes")}) {
+        FakeHelper fake; fake.stallOperation = operation;
         int launches = 0;
         LinuxNetworkHelperClient helper(nullptr, [&](QProcess *, const QStringList &arguments) {
             ++launches;
@@ -637,13 +637,20 @@ static void clientScenarios()
         }, ::getuid());
         const auto probe = awaitStep(helper, "stalled probe", [&] { helper.inspect(QUuid::createUuid()); });
         check(probe.finished && probe.finished->succeeded(), QStringLiteral("Probe did not complete"));
-        const auto apply = awaitStep(helper, "stalled apply", [&] {
-            helper.apply(QUuid::createUuid(), configuration);
-            QTimer::singleShot(150, &helper, [&helper] { helper.cancel(); });
+        const auto apply = [&] { helper.apply(QUuid::createUuid(), configuration); };
+        if (operation != "apply") {
+            const auto active = awaitStep(helper, "apply before cancellation", apply);
+            check(active.finished && active.finished->succeeded(), QStringLiteral("Cannot start route update"));
+        }
+        const auto step = awaitStep(helper, "stalled operation", [&] {
+            if (operation == "apply") apply();
+            else if (operation == "extend") helper.extend({"198.18.1.2"});
+            else helper.reconcile({"198.18.1.0/24"});
+            QTimer::singleShot(0, &helper, &LinuxNetworkHelperClient::cancel);
         });
-        check(apply.finished && apply.finished->status == PlatformOperationResult::Status::Cancelled
+        check(step.finished && !step.lost && step.finished->status == PlatformOperationResult::Status::Cancelled
             && helper.state() == LinuxNetworkHelperClient::State::Idle && helper.restorationPending() && launches == 1,
-            QStringLiteral("Cancelled apply released unconfirmed ownership"));
+            QStringLiteral("Cancelled %1 lost its completion or released unconfirmed ownership").arg(operation));
         fake.join();
     }
     // A helper that dies while owning state surfaces ownershipLost; the reply

@@ -330,21 +330,15 @@ bool LinuxNetworkHelperClient::readFrame()
 
 void LinuxNetworkHelperClient::handleReply(const QJsonObject &packet)
 {
-    const auto requestPacket = pendingPacket;
+    deadline.stop();
+    const auto result = parseLinuxHelperResponse(packet, pendingPacket);
+    if (!result) {
+        channelClosed(QStringLiteral("The network helper reply is malformed."));
+        return;
+    }
     pendingPacket = {};
     const auto operation = currentOperation;
     currentOperation = Operation::Inspect;
-    deadline.stop();
-    const auto result = parseLinuxHelperResponse(packet, requestPacket);
-    if (!result) {
-        // The protocol lost sync with the helper's session state; tear the
-        // channel down so its EOF path restores everything it owns.
-        const auto detail = QStringLiteral("The network helper reply is malformed.");
-        const bool owned = state_ == State::Active || state_ == State::Extending || state_ == State::Reconciling;
-        channelClosed(detail);
-        if (owned) emit finished(operation, {PlatformOperationResult::Status::Failed, detail, true});
-        return;
-    }
     switch (state_) {
     case State::Inspecting:
         dnsMode_ = parseLinuxHelperDnsMode(packet);
@@ -403,11 +397,7 @@ void LinuxNetworkHelperClient::channelClosed(const QString &detail,
     PlatformOperationResult::Status status)
 {
     deadline.stop();
-    const bool owned = state_ == State::Active || state_ == State::Extending
-        || state_ == State::Reconciling;
-    const bool restoring = state_ == State::Restoring;
-    const bool pending = state_ == State::Authorizing || state_ == State::Inspecting
-        || state_ == State::Applying;
+    const auto state = state_;
     const auto operation = currentOperation;
     closeFd(connectionFd);
     connectionNotifier.reset();
@@ -428,9 +418,9 @@ void LinuxNetworkHelperClient::channelClosed(const QString &detail,
         return PlatformOperationResult{status, detail.isEmpty()
             ? QStringLiteral("The network helper connection closed.") : detail, true};
     };
-    if (owned) emit ownershipLost(failure());
-    else if (restoring) emit finished(Operation::Restore, failure());
-    else if (pending) emit finished(operation, failure());
+    // Pending updates also need a terminal reply to advance a concurrent stop.
+    if (state == State::Active) emit ownershipLost(failure());
+    else if (state != State::Idle) emit finished(operation, failure());
     else if (process.state() == QProcess::Running && !closeRequested) process.kill();
 }
 
