@@ -858,23 +858,22 @@ static void changeLanguageFromSettings(MainWindow &window,const QString &languag
     window.findChild<QAction *>("preferencesAction")->trigger();
     auto *dialog=window.findChild<QDialog *>("applicationSettingsDialog");
     auto *choice=dialog->findChild<QComboBox *>("languageComboBox");
+    auto *behavior=dialog->findChild<QComboBox *>("closeBehaviorComboBox");
     check(choice && choice->findData(language)>=0,"settings expose the requested language");
     QCoreApplication::processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::LayoutRequest);QCoreApplication::processEvents();
     const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
     if (!report.isEmpty()) {
         auto *viewport=dialog->findChild<QScrollArea *>()->viewport();
-        auto *behavior=dialog->findChild<QComboBox *>("closeBehaviorComboBox");
-        check(choice->x()==behavior->x() && choice->width()==behavior->width()
-            && behavior->width()==qMax(choice->sizeHint().width(),behavior->sizeHint().width()),
-            "preference dropdowns align at both edges and stay compact at the longer option's width");
+        check(choice->x()==behavior->x() && choice->width()==choice->sizeHint().width()
+            && behavior->width()==behavior->sizeHint().width(),
+            "preference dropdowns align on the left and fit their own contents");
         QLabel *languageLabel=nullptr;
         for (auto *label:dialog->findChildren<QLabel *>()) if (label->buddy()==choice) languageLabel=label;
         check(languageLabel && languageLabel->mapTo(viewport,QPoint()).x()<=4,
             "the compact fields keep their labels aligned with the left edge of the settings page");
         auto *controller=dialog->findChild<QPushButton *>("controllerSettingsButton");
-        check(controller->mapTo(viewport,controller->rect().topRight()).x()
-                ==behavior->mapTo(viewport,behavior->rect().topRight()).x(),
-            "the instance chooser shares the field column's right edge");
+        check(controller->mapTo(viewport,QPoint()).x()==languageLabel->mapTo(viewport,QPoint()).x(),
+            "the instance chooser aligns with the section's left edge");
         check(viewport->rect().contains(QRect(controller->mapTo(viewport,QPoint()),controller->size())),
             "the default native settings size exposes the complete Clash chooser");
         check(dialog->grab().save(QDir(report).filePath("settings-"+ApplicationLanguage::instance().current()+".png")),"save native preferences screenshot");
@@ -885,6 +884,11 @@ static void changeLanguageFromSettings(MainWindow &window,const QString &languag
     check(!dialog->findChild<QLineEdit *>("serverAddressLineEdit") && !qobject_cast<SettingWindow *>(dialog),"the settings shortcut opens application preferences without connection fields");
     choice->setCurrentIndex(choice->findData(language));
     QCoreApplication::processEvents();
+    dialog->resize(346,360);
+    QCoreApplication::processEvents();
+    check(choice->x()==behavior->x() && behavior->width()==behavior->sizeHint().width()
+        && behavior->parentWidget()->contentsRect().contains(behavior->geometry()),
+        "language changes release the old minimum field width before wrapping either row");
     const auto close=dialog->findChild<QDialogButtonBox *>("applicationSettingsButtons")->button(QDialogButtonBox::Close)->text().remove('&');
     check(dialog->windowTitle()==(language=="zh_CN"?QString::fromUtf8("应用设置"):QString("App settings"))
         && close.contains(language=="zh_CN"?QString::fromUtf8("关闭"):QString("Close"))
@@ -1570,15 +1574,16 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     check(settings->width()-(preferencesBar->mapTo(settings,QPoint()).x()+preferencesBar->width())<=10,
         "application settings use the same scrollbar inset when they need to scroll");
     const auto choices=settings->findChildren<QComboBox *>();
+    check(choices.size()==2,"both preference fields remain available in a narrow window");
     auto *viewport=preferencesScroll->viewport();
     for (int width=320;width<=416;width+=8) {
         settings->resize(width,360);
         QCoreApplication::processEvents();
-        const int right=controllerButton->mapTo(viewport,controllerButton->rect().topRight()).x();
+        const int left=choices.first()->mapTo(viewport,QPoint()).x();
         for (auto *choice:choices) {
             const auto x=choice->mapTo(viewport,QPoint()).x();
             check(x>=0 && x+choice->width()<=viewport->width() && choice->width()>=choice->sizeHint().width()
-                && choice->parentWidget()->contentsRect().contains(choice->geometry()) && x+choice->width()-1==right,
+                && choice->parentWidget()->contentsRect().contains(choice->geometry()) && x==left,
                 "preferences keep both choices aligned and fully inside their group while wrapping");
         }
     }

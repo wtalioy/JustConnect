@@ -21,16 +21,17 @@ ApplicationPreferencesWidget::ApplicationPreferencesWidget(QWidget *parent) : QW
     const SavedConnectionStore preferences;
     auto *layout=new QVBoxLayout(this);
     layout->setContentsMargins(0,0,0,0);
-    layout->setSpacing(22);
+    layout->setSpacing(12);
 
     behaviorGroup=new QGroupBox(this);
     layout->addWidget(behaviorGroup);
     auto *form=new QFormLayout(behaviorGroup);
     form->setContentsMargins(0,0,0,0);
     form->setVerticalSpacing(8);
+    form->setFormAlignment(Qt::AlignLeft|Qt::AlignTop);
     form->setLabelAlignment(Qt::AlignLeft|Qt::AlignVCenter);
     form->setRowWrapPolicy(QFormLayout::WrapLongRows);
-    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    form->setFieldGrowthPolicy(QFormLayout::FieldsStayAtSizeHint);
     const auto choice=[this,form](const char *name, QLabel *&label) {
         auto *combo=new QComboBox(behaviorGroup);
         combo->setObjectName(name);
@@ -38,7 +39,6 @@ ApplicationPreferencesWidget::ApplicationPreferencesWidget(QWidget *parent) : QW
         label=new QLabel(behaviorGroup);
         label->setBuddy(combo);
         form->addRow(label,combo);
-        form->setAlignment(combo,Qt::AlignRight);
         return combo;
     };
     language=choice("languageComboBox",languageLabel);
@@ -49,10 +49,6 @@ ApplicationPreferencesWidget::ApplicationPreferencesWidget(QWidget *parent) : QW
     behavior->addItem(QString(),true);
     behavior->addItem(QString(),false);
     behavior->setCurrentIndex(preferences.closeToTray()?0:1);
-    hint=new QLabel(behaviorGroup);
-    hint->setWordWrap(true);
-    hint->setProperty("secondary",true);
-    form->addRow(hint);
 
     startupGroup=new QGroupBox(this);
     layout->addWidget(startupGroup);
@@ -72,17 +68,17 @@ ApplicationPreferencesWidget::ApplicationPreferencesWidget(QWidget *parent) : QW
 
     clashGroup=new QGroupBox(this);
     layout->addWidget(clashGroup);
-    auto *clash=new QHBoxLayout(clashGroup);
+    auto *clash=new QVBoxLayout(clashGroup);
     clash->setContentsMargins(0,0,0,0);
-    instance=new QLabel(clashGroup);
-    instance->setWordWrap(true);
-    clash->addWidget(instance,1);
     controller=new QPushButton(clashGroup);
     controller->setObjectName("controllerSettingsButton");
     controller->setAutoDefault(false);
     PresentationHelpers::setButtonIcon(controller,":/resource/controller.svg");
-    instance->setBuddy(controller);
-    clash->addWidget(controller);
+    clash->addWidget(controller,0,Qt::AlignLeft);
+    hint=new QLabel(this);
+    hint->setWordWrap(true);
+    hint->setProperty("secondary",true);
+    layout->addWidget(hint);
     auto *selection=new ControllerSelectionCoordinator(this,this);
     connect(controller,&QPushButton::clicked,this,[this,selection] {
         controller->setEnabled(false);
@@ -149,31 +145,45 @@ void ApplicationPreferencesWidget::showSaveResult(bool saved) {
     error->setVisible(!saved);
 }
 void ApplicationPreferencesWidget::showInstance(bool automatic) {
-    instance->setText(automatic ? tr("Automatic discovery") : tr("Saved address"));
+    const auto mode=automatic ? tr("Automatic discovery") : tr("Saved address");
+    controller->setToolTip(mode);
+    controller->setAccessibleDescription(mode);
 }
 void ApplicationPreferencesWidget::retranslate() {
-    behaviorGroup->setTitle(tr("General"));startupGroup->setTitle(tr("Startup"));clashGroup->setTitle(tr("Clash coexistence"));
-    languageLabel->setText(tr("Language"));behaviorLabel->setText(tr("When closing"));
+    behaviorGroup->setTitle(tr("Behavior"));startupGroup->setTitle(tr("Startup"));clashGroup->setTitle(tr("Clash coexistence"));
+    languageLabel->setText(tr("Language"));behaviorLabel->setText(tr("When closing the window"));
     const QSignalBlocker blocker(behavior);
-    behavior->setItemText(0,tr("Keep in system tray"));behavior->setItemText(1,tr("Disconnect and exit"));
+    behavior->setItemText(0,tr("Keep running in the system tray"));behavior->setItemText(1,tr("Disconnect and exit"));
     behaviorGroup->ensurePolished();
     PresentationHelpers::alignFormLabels(behaviorGroup);
-    const auto width=qMax(language->sizeHint().width(),behavior->sizeHint().width());
-    language->setFixedWidth(width);
-    behavior->setFixedWidth(width);
+    fullChoiceWidth=behavior->sizeHint().width();
+    fitChoices();
     autoStart->setText(tr("Launch at sign-in"));silentStart->setText(tr("Start in the background"));
     checkUpdates->setText(tr("Check for updates at startup"));
     const SavedConnectionStore preferences;
-    QString explanation;
+    QString explanation=tr("Changes save automatically.");
     if (!SavedConnectionStore::supportsLanguage(preferences.language()))
-        explanation=tr("The saved language is invalid. English is being used.");
+        explanation+='\n'+tr("The saved language is invalid. English is being used.");
     else if (!QSystemTrayIcon::isSystemTrayAvailable())
-        explanation=tr("Without a system tray, closing the window exits JustConnect.");
+        explanation+='\n'+tr("Without a system tray, closing the window exits JustConnect.");
     hint->setText(explanation);
-    hint->setVisible(!explanation.isEmpty());
     showInstance(preferences.controllerAddress().isEmpty());
     controller->setText(tr("Choose instance…"));
     if (!error->isHidden()) error->setText(errorText ? tr(errorText) : PresentationHelpers::platformOperationMessage(operationError));
+}
+void ApplicationPreferencesWidget::fitChoices() {
+    const int available=contentsRect().marginsRemoved(layout()->contentsMargins()).width();
+    const auto text=available<fullChoiceWidth ? tr("Keep in system tray") : tr("Keep running in the system tray");
+    if (behavior->itemText(0)!=text) behavior->setItemText(0,text);
+    // QComboBox can keep the previous translation's minimum size after a language switch.
+    behavior->setMaximumWidth(behavior->sizeHint().width());
+    const bool stacked=available<languageLabel->minimumWidth()+qMax(language->sizeHint().width(),behavior->sizeHint().width());
+    auto *form=qobject_cast<QFormLayout *>(behaviorGroup->layout());
+    form->setRowWrapPolicy(stacked ? QFormLayout::WrapAllRows : QFormLayout::WrapLongRows);
+}
+void ApplicationPreferencesWidget::resizeEvent(QResizeEvent *event) {
+    QWidget::resizeEvent(event);
+    fitChoices();
 }
 void ApplicationPreferencesWidget::changeEvent(QEvent *event) {
     QWidget::changeEvent(event);

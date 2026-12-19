@@ -7,10 +7,6 @@
         <source>App settings</source>
         <translation>应用设置</translation>
     </message>
-    <message>
-        <source>Changes save automatically.</source>
-        <translation>更改自动保存。</translation>
-    </message>
 </context>
 <context>
     <name>ApplicationPreferencesWidget</name>
@@ -26,11 +22,6 @@
     </message>
     <message>
         <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="82"/>
-        <source>General</source>
-        <translation>通用</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="82"/>
         <source>Startup</source>
         <translation>启动</translation>
     </message>
@@ -43,11 +34,6 @@
         <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="83"/>
         <source>Language</source>
         <translation>语言</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="83"/>
-        <source>When closing</source>
-        <translation>关闭窗口时</translation>
     </message>
     <message>
         <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="85"/>
@@ -95,6 +81,22 @@
     <message>
         <source>Check for updates at startup</source>
         <translation>启动后检查更新</translation>
+    </message>
+    <message>
+        <source>Behavior</source>
+        <translation>外观与行为</translation>
+    </message>
+    <message>
+        <source>When closing the window</source>
+        <translation>关闭窗口时</translation>
+    </message>
+    <message>
+        <source>Keep running in the system tray</source>
+        <translation>在托盘保持运行</translation>
+    </message>
+    <message>
+        <source>Changes save automatically.</source>
+        <translation>更改自动保存。</translation>
     </message>
 </context>
 <context>

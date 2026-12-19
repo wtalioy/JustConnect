@@ -18,17 +18,20 @@ signals:
     void startupSaveStarted();
     void startupSaveFinished();
 protected:
+    void resizeEvent(QResizeEvent *event) override;
     void changeEvent(QEvent *event) override;
 private:
     void retranslate();
+    void fitChoices();
     void savePreferences();
     void showSaveResult(bool saved);
     void showInstance(bool automatic);
     QComboBox *language,*behavior;
     QCheckBox *autoStart,*silentStart,*checkUpdates;
-    QLabel *languageLabel,*behaviorLabel,*instance,*hint,*error;
+    QLabel *languageLabel,*behaviorLabel,*hint,*error;
     QPushButton *controller;
     QGroupBox *behaviorGroup,*startupGroup,*clashGroup;
+    int fullChoiceWidth=0;
     const char *errorText=nullptr;
     PlatformOperationResult operationError;
     std::optional<bool> pendingAutoStart;

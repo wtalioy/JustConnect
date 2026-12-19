@@ -376,12 +376,10 @@ static void exerciseSettings(QApplication &app,const QTemporaryDir &directory) {
     preferences.resize(preferences.sizeHint().expandedTo(QSize(540,560)));preferences.show();app.processEvents();
     check(checkFormRows(&preferences)==2,"check both global preference dropdown rows");
     const auto *chooser=preferences.findChild<QPushButton *>("controllerSettingsButton");
-    bool savedVisible=false;
-    for (auto *label:preferences.findChildren<QLabel *>()) {
-        if (label->buddy()==chooser) savedVisible=label->isVisible() && label->text()=="Saved address";
+    for (auto *label:preferences.findChildren<QLabel *>())
         check(!label->text().contains(savedController),"settings do not expose the controller address on the overview");
-    }
-    check(savedVisible && SavedConnectionStore().setControllerAddress({}),"saved controller mode is visible beside the chooser");
+    check(chooser->toolTip()=="Saved address" && chooser->accessibleDescription()==chooser->toolTip()
+        && SavedConnectionStore().setControllerAddress({}),"the chooser describes the saved mode without showing its address");
     preferences.hide();
     const auto statePath=QDir(QFileInfo(SavedConnectionStore().connectionPath("")).absolutePath()).filePath("state.ini");
     auto *updates=preferences.findChild<QCheckBox *>("checkUpdateAfterStartCheckBox");
