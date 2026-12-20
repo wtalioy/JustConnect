@@ -108,11 +108,15 @@ func (s *Session) authConfigContext(ctx context.Context, mod, needTicket, refres
 	if re.Code != nil && *re.Code != 0 {
 		return 0, nil, gatewayCode("authConfig", *re.Code, "", sessionCause(*re.Code))
 	}
-	if refresh && (re.Code == nil || re.Data.IsLogin == nil) {
-		return 0, nil, fmt.Errorf("authConfig response missing code or isLogin")
-	}
-	if refresh && *re.Data.IsLogin != 1 {
-		return 0, nil, ErrSessionInvalid
+	if refresh {
+		switch {
+		case re.Code == nil:
+			return 0, nil, &gatewayFailure{summary: "authConfig response missing code"}
+		case re.Data.IsLogin == nil:
+			return 0, nil, &gatewayFailure{summary: "authConfig response missing isLogin"}
+		case *re.Data.IsLogin != 1:
+			return 0, nil, &gatewayFailure{summary: fmt.Sprintf("authConfig isLogin=%d", *re.Data.IsLogin), cause: ErrSessionInvalid}
+		}
 	}
 	responseCSRFToken := re.Data.CSRF
 	if responseCSRFToken == "" {
@@ -641,7 +645,7 @@ func (s *Session) onlineInfo() (string, error) {
 		return "", gatewayCode("onlineInfo", re.Code, "", nil)
 	}
 	if re.Data.Username == "" {
-		return "", fmt.Errorf("onlineInfo response is missing the account name")
+		return "", &gatewayFailure{summary: "onlineInfo response is missing the account name"}
 	}
 
 	return re.Data.Username, nil

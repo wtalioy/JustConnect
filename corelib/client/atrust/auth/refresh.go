@@ -3,17 +3,27 @@ package auth
 import (
 	"context"
 	"errors"
+	"net/url"
 )
 
 var ErrSessionInvalid = errors.New("aTrust session is invalid; reauthentication required")
 
 // Snapshot must be taken after the last HTTP response, which may replace sid.
 func (s *Session) Snapshot() (LoginResult, error) {
-	sid, cookies := sessionCookies(s)
-	if sid == "" {
-		return LoginResult{}, ErrSessionInvalid
+	jar := s.client.Jar.Cookies(&url.URL{Host: s.baseHost, Scheme: "https"})
+	result := LoginResult{Cookies: make([]Cookie, 0, len(jar))}
+	for _, cookie := range jar {
+		if cookie.Name == "sid" {
+			result.SID = cookie.Value
+		}
+		result.Cookies = append(result.Cookies, Cookie{
+			Host: s.baseHost, Scheme: "https", Name: cookie.Name, Value: cookie.Value,
+		})
 	}
-	return LoginResult{SID: sid, Cookies: cookies}, nil
+	if result.SID == "" {
+		return LoginResult{}, &gatewayFailure{summary: "missing session cookie", cause: ErrSessionInvalid}
+	}
+	return result, nil
 }
 
 // Refresh maintains an existing session; it never starts an interactive login.

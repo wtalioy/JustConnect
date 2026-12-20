@@ -53,7 +53,7 @@ func gatewayHTTP(step string, status int, cause error) error {
 	return &gatewayFailure{summary: fmt.Sprintf("%s HTTP status %d", step, status), cause: cause}
 }
 
-// GatewayDiagnostic exposes only a local operation name and a numeric response code.
+// GatewayDiagnostic exposes only local descriptions and numeric status values.
 func GatewayDiagnostic(err error) string {
 	var failure *gatewayFailure
 	if errors.As(err, &failure) {

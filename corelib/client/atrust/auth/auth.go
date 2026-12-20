@@ -419,21 +419,10 @@ func (s *Session) Login(method LoginMethod, opts LoginOptions) (LoginResult, err
 		return LoginResult{}, err
 	}
 	if isLogin == 1 {
-
-		username, err := s.onlineInfo()
-		if err != nil {
-			return LoginResult{}, err
-		}
-		sid, cookies := sessionCookies(s)
-		return LoginResult{
-			Username: username,
-			SID:      sid,
-			Cookies:  cookies,
-		}, nil
+		return s.confirmAccount()
 	}
-
 	if method == nil {
-		return LoginResult{}, ErrSessionInvalid
+		return LoginResult{}, &gatewayFailure{summary: "authConfig requires sign-in", cause: ErrSessionInvalid}
 	}
 	var foundAuthInfo *AuthInfo
 	for _, info := range authInfoList {
@@ -470,32 +459,18 @@ func (s *Session) Login(method LoginMethod, opts LoginOptions) (LoginResult, err
 		return LoginResult{}, err
 	}
 
+	return s.confirmAccount()
+}
+
+func (s *Session) confirmAccount() (LoginResult, error) {
 	username, err := s.onlineInfo()
 	if err != nil {
 		return LoginResult{}, err
 	}
-
-	sid, cookies := sessionCookies(s)
-	return LoginResult{
-		Username: username,
-		SID:      sid,
-		Cookies:  cookies,
-	}, nil
-}
-
-func sessionCookies(s *Session) (string, []Cookie) {
-	cookies := make([]Cookie, 0)
-	sid := ""
-	for _, cookie := range s.client.Jar.Cookies(&url.URL{Host: s.baseHost, Scheme: "https"}) {
-		if cookie.Name == "sid" {
-			sid = cookie.Value
-		}
-		cookies = append(cookies, Cookie{
-			Host:   s.baseHost,
-			Scheme: "https",
-			Name:   cookie.Name,
-			Value:  cookie.Value,
-		})
+	snapshot, err := s.Snapshot()
+	if err != nil {
+		return LoginResult{}, err
 	}
-	return sid, cookies
+	snapshot.Username = username
+	return snapshot, nil
 }

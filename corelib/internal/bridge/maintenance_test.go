@@ -148,6 +148,9 @@ func TestOnlineMaintenanceAndIdleTrafficControls(t *testing.T) {
 				if !errors.Is(err, auth.ErrSessionInvalid) {
 					t.Fatal("expiry was not distinguished", err)
 				}
+				if detail := corelib.FailureDiagnostic(err); detail != "session_renewal authConfig isLogin=0" {
+					t.Fatal("renewal failed without a precise reason", detail)
+				}
 			case <-time.After(3 * time.Second):
 				_ = pprof.Lookup("goroutine").WriteTo(os.Stderr, 2)
 				t.Fatal("explicit expiry did not stop the session")

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wtalioy/JustConnect/corelib"
 	"github.com/wtalioy/JustConnect/corelib/client/atrust"
 	"github.com/wtalioy/JustConnect/corelib/client/atrust/auth"
 	"github.com/wtalioy/JustConnect/corelib/client/authchallenge"
@@ -25,12 +26,18 @@ func (*cacheDialer) ExcludeIP(net.IP) {}
 
 func setupWithCache(t *testing.T, g *gateway, cache []byte) ([]byte, int, int, error) {
 	t.Helper()
+	return setupObservedCache(t, g, cache, nil)
+}
+
+func setupObservedCache(t *testing.T, g *gateway, cache []byte, observe func(string, string, error)) ([]byte, int, int, error) {
+	t.Helper()
 	host, port, err := net.SplitHostPort(strings.TrimPrefix(g.HTTP.URL, "https://"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	portNumber, _ := strconv.Atoi(port)
 	client := atrust.NewClient(atrust.ClientOptions{
+		Observe:        observe,
 		Session:        atrust.SessionOptions{Username: "fixture-user"},
 		TLSConfig:      g.HTTP.Client().Transport.(*http.Transport).TLSClientConfig,
 		UnderlayDialer: &cacheDialer{},
@@ -194,7 +201,19 @@ func TestClientDataChecksServerAccountAndExpiration(t *testing.T) {
 			} else {
 				g.expireCookies.Store(true)
 			}
-			fresh, challenges, invalidated, err := setupWithCache(t, g, encoded)
+			var failures []string
+			fresh, challenges, invalidated, err := setupObservedCache(t, g, encoded, func(stage, result string, cause error) {
+				if stage == "restore" && result == "failed" {
+					failures = append(failures, corelib.FailureDiagnostic(cause))
+				}
+			})
+			want := "authConfig requires sign-in"
+			if mismatch {
+				want = "account_mismatch"
+			}
+			if len(failures) != 1 || failures[0] != want {
+				t.Fatalf("cache rejection details %q, want %q", failures, want)
+			}
 			if err != nil || challenges != 1 || invalidated != 1 || g.authCount.Load() != 2 || g.cacheProbes.Load() != 1 {
 				t.Fatalf("server rejection: challenges=%d invalidations=%d authentications=%d probes=%d err=%v", challenges, invalidated, g.authCount.Load(), g.cacheProbes.Load(), err)
 			}
@@ -230,6 +249,9 @@ func TestClientDataNetworkFailureDoesNotInvalidate(t *testing.T) {
 			g.onlineInfoStatus.Store(tt.accountStatus)
 			g.omitOnlineUser.Store(tt.omitAccount)
 			_, challenges, invalidated, err := setupWithCache(t, g, encoded)
+			if tt.omitAccount && corelib.FailureDiagnostic(err) != "onlineInfo response is missing the account name" {
+				t.Fatal("missing account should be diagnosable without a username", corelib.FailureDiagnostic(err))
+			}
 			if err == nil || challenges != 0 || invalidated != 0 || g.authCount.Load() != 1 || !bytes.Equal(original, encoded) {
 				t.Fatalf("failed restore: challenges=%d invalidations=%d authentications=%d err=%v",
 					challenges, invalidated, g.authCount.Load(), err)

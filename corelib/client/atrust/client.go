@@ -1,7 +1,6 @@
 package atrust
 
 import (
-	"bytes"
 	"context"
 	"crypto/md5"
 	"crypto/rand"
@@ -12,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -384,10 +384,13 @@ func (c *Client) SetupContext(ctx context.Context, options SetupOptions) (_ []by
 		c.report("restore", "running", nil)
 		c.DeviceID = clientAuthData.DeviceID
 		loginResult, err = sess.Login(nil, auth.LoginOptions{DeviceID: c.DeviceID, Cookies: clientAuthData.Cookies})
-		if err == nil && (loginResult.Username != expectedAccount || loginResult.SID == "") {
-			err = auth.ErrSessionInvalid
+		if err == nil && loginResult.Username != expectedAccount {
+			err = &operationFailure{auth.ErrSessionInvalid, "account_mismatch"}
 		}
 		if err != nil {
+			if !errors.Is(err, context.Canceled) {
+				c.report("restore", "failed", err)
+			}
 			if !errors.Is(err, auth.ErrSessionInvalid) {
 				return nil, err
 			}
@@ -423,19 +426,16 @@ func (c *Client) SetupContext(ctx context.Context, options SetupOptions) (_ []by
 	clientAuthData.Identity = cacheIdentity(options, authServerHost, c.Username)
 	clientAuthData.DeviceID = c.DeviceID
 	var authData []byte
-	publishAuthentication := func() error {
-		snapshot, err := sess.Snapshot()
-		if err != nil {
-			return err
+	publishAuthentication := func(snapshot auth.LoginResult) error {
+		// Only the gateway cookies can change between login and resource discovery.
+		if authData != nil && slices.Equal(clientAuthData.Cookies, snapshot.Cookies) {
+			return nil
 		}
 		c.setSessionSID(snapshot.SID, nil)
 		clientAuthData.Cookies = snapshot.Cookies
 		data, err := json.Marshal(clientAuthData)
 		if err != nil {
 			return fmt.Errorf("failed to marshal client data: %w", err)
-		}
-		if bytes.Equal(authData, data) {
-			return nil
 		}
 		authData = data
 		if options.SaveClientData != nil {
@@ -454,7 +454,7 @@ func (c *Client) SetupContext(ctx context.Context, options SetupOptions) (_ []by
 		c.report("authentication", "succeeded", nil)
 	}
 	// Verified authentication survives resource or tunnel setup failures.
-	if err := publishAuthentication(); err != nil {
+	if err := publishAuthentication(loginResult); err != nil {
 		return nil, err
 	}
 	stage = "resources"
@@ -466,7 +466,11 @@ func (c *Client) SetupContext(ctx context.Context, options SetupOptions) (_ []by
 		return nil, err
 	}
 	// A successful resource response may replace cookies needed by the tunnels.
-	if err := publishAuthentication(); err != nil {
+	snapshot, err := sess.Snapshot()
+	if err != nil {
+		return nil, err
+	}
+	if err := publishAuthentication(snapshot); err != nil {
 		return nil, err
 	}
 
