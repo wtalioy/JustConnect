@@ -109,11 +109,26 @@ static int originalDNSPreparation(const QJsonObject &config) {
         });
     check(engine.start(profile), "start actual protocol before native DNS preparation");
     until([&] { return ready || finished; }); check(ready && !finished, "authenticated core is ready before source preparation");
+    int reads = 0;
+    QJsonObject published;
+    QObject::connect(&engine, &CoreEngine::snapshotReady,
+        [&](CoreEngine::Snapshot kind, const QString &value, const QJsonObject &data, CoreEngine::RequestStatus status) {
+            check(kind == CoreEngine::Snapshot::Resources && value == generation && status == CoreEngine::RequestStatus::Success,
+                  "live resource snapshot belongs to this session");
+            published = data["resources"].toObject()["original_dns_listeners"].toObject();
+            ++reads;
+        });
+    engine.readSnapshot(CoreEngine::Snapshot::Resources, generation);
+    until([&] { return reads == 1; });
+    check(published.isEmpty(), "no DNS endpoint before native preparation");
     auto invalid = sources; auto bad = invalid[0].toObject(); bad["interface"] = QString(JC_MAX_INPUT, 'x'); invalid[0] = bad;
     engine.prepareOriginalDNS(generation, invalid); until([&] { return replies.size() == 1; });
     check(replies.last() == CoreEngine::RequestStatus::Invalid, "oversized source input did not prepare partial listeners");
     engine.prepareOriginalDNS(generation, sources); until([&] { return replies.size() == 2; });
     check(replies.last() == CoreEngine::RequestStatus::Success && endpoints.size() == 1, "actual Qt/C ABI prepares one source context");
+    engine.readSnapshot(CoreEngine::Snapshot::Resources, generation);
+    until([&] { return reads == 2; });
+    check(published == endpoints, "repeated snapshot exposes the newly prepared DNS listener");
     const auto address = endpoints[sources[0].toObject()["source"].toString()].toString();
     const auto port = address.section(':', -1).toUShort();
     check(address.startsWith("127.0.0.1:") && port, "actual kernel-selected native listener endpoint");

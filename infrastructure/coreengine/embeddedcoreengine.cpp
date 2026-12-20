@@ -24,6 +24,11 @@
 #include <QJsonDocument>
 #include <QLibrary>
 
+struct ResourceSnapshotCache {
+    QByteArray bytes;
+    QJsonObject data;
+};
+
 namespace {
 #define CORE_FUNCTIONS(X) X(jc_abi_version) X(jc_build_info) X(jc_config_validate) X(jc_session_create) X(jc_session_start) \
     X(jc_session_read) X(jc_session_wake_read) X(jc_session_cleanup_step) X(jc_session_respond) X(jc_session_stop) X(jc_session_destroy)
@@ -150,7 +155,8 @@ struct NativeSnapshot {
     int status = JC_UNSUPPORTED;
     QJsonObject data;
 };
-NativeSnapshot readNativeSnapshot(QByteArray &buffer, CoreEngine::Snapshot kind, uint64_t handle = 0, uint64_t generation = 0) {
+NativeSnapshot readNativeSnapshot(QByteArray &buffer, CoreEngine::Snapshot kind, uint64_t handle = 0,
+                                  uint64_t generation = 0, ResourceSnapshotCache *cache = nullptr) {
     auto &api = library();
     const bool resources = kind == CoreEngine::Snapshot::Resources;
     const bool coexistence = kind == CoreEngine::Snapshot::Coexistence;
@@ -169,10 +175,18 @@ NativeSnapshot readNativeSnapshot(QByteArray &buffer, CoreEngine::Snapshot kind,
         ? api.jc_session_resources(handle, generation, output, capacity, &length)
         : api.jc_network_snapshot(JC_ABI_VERSION, output, capacity, &length);
     if (status != JC_OK) return {status, {}};
-    const auto snapshot = coreObject(buffer, length);
+    if (length > capacity) return {JC_INTERNAL, {}};
+    // Always read live bindings. Only reuse the parsed object for a byte-identical reply.
+    const QByteArrayView bytes(buffer.constData(), length);
+    const bool unchanged = resources && cache && bytes == cache->bytes;
+    const auto snapshot = unchanged ? cache->data : coreObject(buffer, length);
     if (snapshot["schema_version"].toInt() != JC_ABI_VERSION
         || !snapshot[key].isObject()
         || ((resources || coexistence) && snapshot["generation"].toString() != QString::number(generation))) return {JC_INTERNAL, {}};
+    if (resources && cache && !unchanged) {
+        cache->bytes.assign(bytes);
+        cache->data = snapshot;
+    }
     return {JC_OK, snapshot};
 }
 int installInitialProtection(QByteArray &config, QJsonObject &initialPolicy, QByteArray &buffer,
@@ -226,6 +240,7 @@ public:
     quint64 serial = 0;
     bool active = false;
     QByteArray buffer;
+    ResourceSnapshotCache resources;
     QJsonObject initialPolicy;
     std::atomic_bool cancelled{false};
     std::atomic<const char *> work{nullptr};
@@ -240,9 +255,14 @@ public:
         } while (status == JC_TIMEOUT);
         handle = 0;
     }
+    void clearRun() {
+        active = false;
+        buffer.clear();
+        initialPolicy = {};
+        resources = {};
+    }
     void start(quint64 nextSerial, QByteArray config) {
         serial = nextSerial;
-        initialPolicy = {};
         work = "load";
         auto &api = library();
         int status = JC_UNSUPPORTED;
@@ -272,7 +292,7 @@ public:
         config.fill('\0');
         const auto step = work.exchange(nullptr);
         if (status != JC_OK && status != JC_CANCELLED) qWarning("core_start stage=%s status=%d", step, status);
-        if (status != JC_OK) { initialPolicy = {}; buffer.clear(); emit failed(serial, status); return; }
+        if (status != JC_OK) { clearRun(); emit failed(serial, status); return; }
         if (!initialPolicy.isEmpty()) {
             initialPolicy["generation"] = QString::number(generation);
             initialPolicy["revision"] = "0";
@@ -334,7 +354,7 @@ public:
         int status = JC_STALE_REQUEST;
         QJsonObject snapshot;
         if (id == serial && active && requestedGeneration == QString::number(generation)) {
-            const auto result = readNativeSnapshot(buffer, kind, handle, generation);
+            const auto result = readNativeSnapshot(buffer, kind, handle, generation, &resources);
             status = result.status;
             snapshot = result.data;
         }
@@ -367,7 +387,7 @@ public:
                 reinterpret_cast<const uint8_t *>(bytes.constData()), uint32_t(bytes.size()), &applied);
             if (status == JC_OK && applied != generation) status = JC_INTERNAL;
             if (status == JC_OK) {
-                const auto snapshot = readNativeSnapshot(buffer, CoreEngine::Snapshot::Resources, handle, generation);
+                const auto snapshot = readNativeSnapshot(buffer, CoreEngine::Snapshot::Resources, handle, generation, &resources);
                 status = snapshot.status;
                 if (status == JC_OK) listeners = snapshot.data["resources"].toObject()["original_dns_listeners"].toObject();
             }
@@ -428,10 +448,10 @@ public:
             qWarning("core_read invalid_event status=%d bytes=%u", status, length);
             stop();
             destroySession();
-            active = false; buffer.clear();
+            clearRun();
             emit failed(serial, JC_INTERNAL); return;
         }
-        if (event["type"] == "terminal") { active = false; buffer.clear(); }
+        if (event["type"] == "terminal") clearRun();
         // The receiver acknowledges each event: at most one Qt event is in flight.
         const bool starting = event["type"] == "state" && event["state"] == "starting";
         const auto protection = starting ? initialPolicy : QJsonObject{};
