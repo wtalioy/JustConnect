@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"os"
 	"runtime/pprof"
@@ -16,6 +17,42 @@ import (
 	"github.com/wtalioy/JustConnect/corelib/client/authchallenge"
 )
 
+func (g *gateway) sessionOptions(t *testing.T) corelib.Options {
+	config := g.config(t)
+	return corelib.Options{
+		Client: atrust.ClientOptions{UnderlayDialer: &cacheDialer{}, TLSConfig: g.HTTP.Client().Transport.(*http.Transport).TLSClientConfig.Clone()},
+		Setup: atrust.SetupOptions{ServerAddress: config.Server.Host, ServerPort: int(config.Server.Port), AuthID: "fixture-primary", AuthSubType: "sms",
+			LoginMethod: auth.SMSLogin{Phone: "fixture-phone", Domain: "fixture"},
+			ChallengeHandler: authchallenge.HandlerFuncs{Code: func(authchallenge.CodeChallenge) (authchallenge.CodeResponse, error) {
+				return authchallenge.CodeResponse{Code: "fixture-code"}, nil
+			}},
+		},
+	}
+}
+
+func TestCleanupDiagnosticPanicStillReleasesListeners(t *testing.T) {
+	options := newGateway(t).sessionOptions(t)
+	options.LocalProxy, options.SOCKS = true, freeAddress(t)
+	options.Client.Diagnostic = func(step string) {
+		if step == "closing_listeners" {
+			panic("private detail")
+		}
+	}
+	ready := false
+	err := corelib.NewSession(options).Run(t.Context(), corelib.Observer{Ready: func() error {
+		ready = true
+		return errors.New("stop")
+	}})
+	if !ready || corelib.FailureDiagnostic(err) != "core_session_panicked" {
+		t.Fatal("expected sanitized cleanup failure after ready", err)
+	}
+	listener, err := net.Listen("tcp", options.SOCKS)
+	if err != nil {
+		t.Fatal("diagnostics leaked the listener", err)
+	}
+	listener.Close()
+}
+
 func TestOnlineMaintenanceAndIdleTrafficControls(t *testing.T) {
 	for _, test := range []struct {
 		name, mode string
@@ -26,21 +63,18 @@ func TestOnlineMaintenanceAndIdleTrafficControls(t *testing.T) {
 			g := newGateway(t)
 			g.resumeCookies.Store(true)
 			g.probeDNS.Store(true)
-			config := g.config(t)
 			observations := make(chan [2]string, 1024)
 			invalidated := make(chan struct{})
 			var invalidations, saves atomic.Int32
-			options := corelib.Options{
-				Client: atrust.ClientOptions{UnderlayDialer: &cacheDialer{}, TLSConfig: g.HTTP.Client().Transport.(*http.Transport).TLSClientConfig.Clone(),
-					Observe: func(stage, result string) { observations <- [2]string{stage, result} }},
-				Setup: atrust.SetupOptions{ServerAddress: config.Server.Host, ServerPort: int(config.Server.Port), AuthID: "fixture-primary", AuthSubType: "sms",
-					LoginMethod: auth.SMSLogin{Phone: "fixture-phone", Domain: "fixture"}, SessionRefreshInterval: 15 * time.Millisecond, BestNodesRefreshInterval: time.Hour,
-					ChallengeHandler: authchallenge.HandlerFuncs{Code: func(authchallenge.CodeChallenge) (authchallenge.CodeResponse, error) {
-						return authchallenge.CodeResponse{Code: "fixture-code"}, nil
-					}},
-					SaveClientData: func([]byte) error { saves.Add(1); return nil }, ClientDataInvalidated: func() { invalidations.Add(1); close(invalidated) }},
-				KeepAliveMode: mode, KeepAliveURL: "http://campus.test/repeatable", DisableRemoteDNS: test.disableDNS,
-			}
+			options := g.sessionOptions(t)
+			options.Client.Observe = func(stage, result string) { observations <- [2]string{stage, result} }
+			options.Setup.SessionRefreshInterval = 15 * time.Millisecond
+			options.Setup.BestNodesRefreshInterval = time.Hour
+			options.Setup.SaveClientData = func([]byte) error { saves.Add(1); return nil }
+			options.Setup.ClientDataInvalidated = func() { invalidations.Add(1); close(invalidated) }
+			options.KeepAliveMode = mode
+			options.KeepAliveURL = "http://campus.test/repeatable"
+			options.DisableRemoteDNS = test.disableDNS
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			done := make(chan error, 1)

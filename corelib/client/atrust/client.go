@@ -153,7 +153,7 @@ func (c *Client) Close() {
 			return secure
 		})
 		if timedOut && c.diagnostic != nil {
-			c.diagnostic("tcp_close_timeout")
+			defer c.diagnostic("tcp_close_timeout")
 		}
 		if c.authSession != nil {
 			c.authSession.Close()

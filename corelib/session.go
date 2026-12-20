@@ -152,42 +152,31 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 	var network *gvisor.Stack
 	var resolver *resolve.Resolver
 	var listeners *service.Listeners
-	closing := func(step string) {
+	closing := func(step string, release func()) {
+		defer release()
 		if report := s.options.Client.Diagnostic; report != nil {
 			report(step)
 		}
 	}
+	// Stop transport before joining listeners. Each owner must release even if another panics.
 	defer func() {
 		if ownedUnderlay != nil {
-			closing("closing_underlay")
-			ownedUnderlay.Close()
+			defer closing("closing_underlay", ownedUnderlay.Close)
 		}
-	}()
-	defer func() {
 		if resolver != nil {
-			closing("closing_resolver")
-			resolver.Close()
+			defer closing("closing_resolver", resolver.Close)
 		}
-	}()
-	defer func() {
 		if network != nil {
-			closing("closing_stack")
-			network.Close()
+			defer closing("closing_stack", network.Close)
 		}
-	}()
-	defer func() {
 		if listeners != nil {
-			closing("closing_listeners")
-			listeners.Close()
+			defer closing("closing_listeners", listeners.Close)
 		}
-	}()
-	defer func() {
 		if vpn != nil {
-			closing("closing_transport")
-			vpn.Close()
+			defer closing("closing_transport", vpn.Close)
 		}
+		cancel()
 	}()
-	defer cancel()
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

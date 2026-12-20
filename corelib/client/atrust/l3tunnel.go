@@ -163,7 +163,7 @@ func (t *L3Tunnel) Close() {
 
 		timedOut := closeTunnels(conns, func(conn *l3TunnelConn) *tls.Conn { return conn.tlsConn })
 		if timedOut && t.client != nil && t.client.diagnostic != nil {
-			t.client.diagnostic("l3_close_timeout")
+			defer t.client.diagnostic("l3_close_timeout")
 		}
 		t.workers.Wait()
 		for _, conn := range conns {
