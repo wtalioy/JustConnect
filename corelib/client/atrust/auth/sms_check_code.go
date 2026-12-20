@@ -69,7 +69,7 @@ func (s *Session) sendSms(phone, loginDomain, graphCheckCode string) (int, error
 			GraphCheckCodeEnable int    `json:"graphCheckCodeEnable"`
 		} `json:"data"`
 	}
-	err := s.postJSON("/passport/v1/public/sendSms", data, &re)
+	err := s.postJSON("/passport/v1/public/sendSms", "sendSms", data, &re)
 	if err != nil {
 		return 0, err
 	}
@@ -103,7 +103,7 @@ func (s *Session) smsCheckCodeImpl(code, phone, loginDomain, graphCheckCode stri
 			GraphCheckCodeEnable int    `json:"graphCheckCodeEnable"`
 		} `json:"data"`
 	}
-	err := s.postJSON("/passport/v1/auth/smsCheckCode", data, &re)
+	err := s.postJSON("/passport/v1/auth/smsCheckCode", "SMS authentication", data, &re)
 	if err != nil {
 		return 0, err
 	}
@@ -115,7 +115,7 @@ func (s *Session) smsCheckCodeImpl(code, phone, loginDomain, graphCheckCode stri
 	}
 
 	if re.Data.Ticket == "" && re.Data.GraphCheckCodeEnable == 0 {
-		return 0, fmt.Errorf("SMS authentication succeeded without a ticket")
+		return 0, &gatewayFailure{summary: "SMS authentication succeeded without a ticket"}
 	}
 	s.ticket = re.Data.Ticket
 

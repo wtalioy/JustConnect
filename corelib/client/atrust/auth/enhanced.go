@@ -68,30 +68,11 @@ func (s *Session) requestAuthStep(method string, step authStep, body []byte) (au
 	if err != nil {
 		return authStep{}, err
 	}
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("x-csrf-token", s.csrfToken)
+	s.setAuthHeaders(req)
 	req.Header.Set("x-sdp-env", s.env)
-	req.Header.Set("x-sdp-traceid", s.randSdpId())
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json;charset=utf-8")
 	}
 
-	resp, err := s.request(req)
-	if err != nil {
-		return authStep{}, err
-	}
-	defer resp.Body.Close()
-	responseBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return authStep{}, err
-	}
-
-	var result tokenResponse
-	if err := json.Unmarshal(responseBody, &result); err != nil {
-		return authStep{}, err
-	}
-	if result.Code != 0 {
-		return authStep{}, gatewayCode("enhanced authentication", result.Code, result.Message, ErrSignInRejected)
-	}
-	return authStepFromData(result.Data), nil
+	return s.readNextStep(req, "enhanced authentication")
 }

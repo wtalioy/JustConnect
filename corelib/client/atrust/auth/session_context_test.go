@@ -127,43 +127,69 @@ func TestAuthenticationResponseBodyIsBoundedAfterDecompression(t *testing.T) {
 	}
 }
 
-func TestAuthenticationActionsRejectTruncatedResponse(t *testing.T) {
+func TestAuthenticationActionsRejectTruncatedAndFailedResponses(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 1024)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const payload = `{"code":0,"data":{"username":"student","phoneNumber":["123"],"ticket":"new-ticket"}}`
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Length", strconv.Itoa(len(payload)+1))
-		io.WriteString(w, payload)
-	}))
-	defer server.Close()
-	for name, action := range map[string]func(*Session) error{
-		"password":      func(s *Session) error { _, err := s.pswImpl("user", "password", "domain", ""); return err },
-		"send SMS":      func(s *Session) error { _, err := s.sendSms("123", "domain", ""); return err },
-		"SMS code":      func(s *Session) error { _, err := s.smsCheckCodeImpl("123456", "123", "domain", ""); return err },
-		"environment":   (*Session).reportEnv,
-		"auth check":    func(s *Session) error { _, err := s.authCheck(); return err },
-		"phone":         func(s *Session) error { _, err := s.phoneNumber("id"); return err },
-		"secondary SMS": func(s *Session) error { return s.authSms(authStep{SMSMode: smsWithoutAuthID}) },
-		"secondary code": func(s *Session) error {
+	actions := map[string]func(*Session) error{
+		"server manifest": func(s *Session) error { _, err := s.ServerVersionInfo(); return err },
+		"authConfig":      func(s *Session) error { _, _, err := s.authConfig(false, true); return err },
+		"anti-MITM request": func(s *Session) error {
+			return s.performAntiMITMRequestContext(context.Background(), antiMITMAttackData{}, "")
+		},
+		"password authentication": func(s *Session) error { _, err := s.pswImpl("user", "password", "domain", ""); return err },
+		"sendSms":                 func(s *Session) error { _, err := s.sendSms("123", "domain", ""); return err },
+		"SMS authentication":      func(s *Session) error { _, err := s.smsCheckCodeImpl("123456", "123", "domain", ""); return err },
+		"reportEnv":               (*Session).reportEnv,
+		"authCheck":               func(s *Session) error { _, err := s.authCheck(); return err },
+		"phoneNumber":             func(s *Session) error { _, err := s.phoneNumber("id"); return err },
+		"authSms":                 func(s *Session) error { return s.authSms(authStep{SMSMode: smsWithoutAuthID}) },
+		"smsCheckCode": func(s *Session) error {
 			_, err := s.secondarySMSCheckCodeImpl(authStep{SMSMode: smsWithoutAuthID}, "123456", false)
 			return err
 		},
-		"online info": func(s *Session) error { _, err := s.onlineInfo(); return err },
-		"resources":   func(s *Session) error { _, err := s.ClientResource(); return err },
-		"captcha":     func(s *Session) error { _, err := s.checkCode(); return err },
-	} {
-		t.Run(name, func(t *testing.T) {
-			session := newTLSTestSession(server)
-			defer session.Close()
-			session.ticket = "existing-ticket"
-			session.pubKey, session.pubKeyExp = key.N.Text(16), strconv.Itoa(key.E)
-			if err := action(session); !errors.Is(err, io.ErrUnexpectedEOF) {
-				t.Fatalf("truncated response accepted or hidden: %v", err)
-			}
-			if session.ticket != "existing-ticket" {
-				t.Fatal("incomplete response changed the authentication ticket")
+		"onlineInfo":         func(s *Session) error { _, err := s.onlineInfo(); return err },
+		"clientResource":     func(s *Session) error { _, err := s.ClientResource(); return err },
+		"sendCustomSMS":      (*Session).sendCustomSMS,
+		"customSMSCheckCode": func(s *Session) error { _, err := s.customSMSCheckCode("123456", false); return err },
+		"enhanced authentication": func(s *Session) error {
+			_, err := s.requestAuthStep("GET", authStep{Service: "auth/test"}, nil)
+			return err
+		},
+		"token authentication": func(s *Session) error { _, err := s.submitToken(nil); return err },
+		"accessCheck":          func(s *Session) error { _, err := s.accessCheck(); return err },
+		"checkCode":            func(s *Session) error { _, err := s.checkCode(); return err },
+	}
+	const payload = `{"code":0,"data":{"username":"student","phoneNumber":["123"],"ticket":"new-ticket"}}`
+	for _, status := range []int{http.StatusOK, http.StatusServiceUnavailable} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if status == http.StatusOK {
+					w.Header().Set("Content-Length", strconv.Itoa(len(payload)+1))
+				}
+				w.WriteHeader(status)
+				io.WriteString(w, payload)
+			}))
+			defer server.Close()
+			for name, action := range actions {
+				t.Run(name, func(t *testing.T) {
+					session := newTLSTestSession(server)
+					defer session.Close()
+					session.ticket = "existing-ticket"
+					session.pubKey, session.pubKeyExp = key.N.Text(16), strconv.Itoa(key.E)
+					err := action(session)
+					if status == http.StatusServiceUnavailable {
+						if got := GatewayDiagnostic(err); got != name+" HTTP status 503" {
+							t.Fatalf("unexpected gateway diagnosis %q", got)
+						}
+					} else if !errors.Is(err, io.ErrUnexpectedEOF) {
+						t.Fatalf("truncated response accepted or hidden: %v", err)
+					}
+					if session.ticket != "existing-ticket" {
+						t.Fatal("incomplete response changed the authentication ticket")
+					}
+				})
 			}
 		})
 	}

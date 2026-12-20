@@ -196,26 +196,50 @@ func (s *Session) request(req *http.Request) (*http.Response, error) {
 	return response, nil
 }
 
-func (s *Session) postJSON(path string, payload, result any) error {
+func (s *Session) setAuthHeaders(req *http.Request) {
+	req.Header.Set("User-Agent", UserAgent)
+	req.Header.Set("x-csrf-token", s.csrfToken)
+	req.Header.Set("x-sdp-traceid", s.randSdpId())
+}
+
+func (s *Session) newJSONPost(path string, params url.Values, payload any) (*http.Request, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	req, err := http.NewRequest(http.MethodPost, s.baseURL+path+"?"+WithSharedParams(nil).Encode(), bytes.NewReader(body))
+	req, err := http.NewRequest(http.MethodPost, s.baseURL+path+"?"+WithSharedParams(params).Encode(), bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	s.setAuthHeaders(req)
+	req.Header.Set("Content-Type", "application/json;charset=utf-8")
+	return req, nil
+}
+
+func (s *Session) postJSON(path, step string, payload, result any) error {
+	req, err := s.newJSONPost(path, nil, payload)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("Content-Type", "application/json;charset=utf-8")
-	req.Header.Set("x-csrf-token", s.csrfToken)
 	req.Header.Set("x-sdp-env", s.env)
-	req.Header.Set("x-sdp-traceid", s.randSdpId())
+	return s.readJSON(req, step, result)
+}
+
+// Only local operation names may appear in diagnostics. Never use the request URL.
+func (s *Session) readBody(req *http.Request, step string) ([]byte, error) {
 	resp, err := s.request(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
-	body, err = io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return nil, gatewayHTTP(step, resp.StatusCode, nil)
+	}
+	return io.ReadAll(resp.Body)
+}
+
+func (s *Session) readJSON(req *http.Request, step string, result any) error {
+	body, err := s.readBody(req, step)
 	if err != nil {
 		return err
 	}
@@ -316,7 +340,7 @@ func (s *Session) withGraphCheckCode(process func(string) (int, error)) error {
 	}
 
 	if graphCheckCodeEnable != 0 {
-		return fmt.Errorf("captcha verification failed after %d attempts", maxAttempts)
+		return &gatewayFailure{summary: fmt.Sprintf("captcha verification failed after %d attempts", maxAttempts)}
 	}
 	return nil
 }
@@ -361,7 +385,7 @@ func (s *Session) continueAuth(step authStep) error {
 		}
 	}
 
-	return fmt.Errorf("authentication chain exceeded %d steps", maxAuthSteps)
+	return &gatewayFailure{summary: fmt.Sprintf("authentication chain exceeded %d steps", maxAuthSteps)}
 }
 
 func (s *Session) completeSMS(step authStep) (authStep, error) {

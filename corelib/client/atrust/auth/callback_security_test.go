@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -118,6 +119,33 @@ func TestExternalCallbacksUseConfiguredGateway(t *testing.T) {
 			}
 			if requests.Load() != 1 || session.ticket != "portal-fixture" {
 				t.Fatal("callback did not preserve the expected portal ticket")
+			}
+		})
+	}
+}
+
+func TestCallbackFailurePreservesTicketAndClassifiesRejection(t *testing.T) {
+	for _, tc := range []struct {
+		status     int
+		diagnostic string
+		rejected   bool
+	}{
+		{http.StatusForbidden, "callback HTTP status 403", true},
+		{http.StatusServiceUnavailable, "callback HTTP status 503", false},
+		{http.StatusFound, "invalid portal data: ticket not found", false},
+	} {
+		t.Run(tc.diagnostic, func(t *testing.T) {
+			gateway := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Location", "https://"+r.Host+"/portal/shortcut.html?data=%7B%7D")
+				http.Error(w, "private server message", tc.status)
+			}))
+			defer gateway.Close()
+			s := newTLSTestSession(gateway)
+			defer s.Close()
+			s.ticket = "existing-ticket"
+			err := s.cas(gateway.URL + "/passport/v1/auth/cas?ticket=private-fixture")
+			if GatewayDiagnostic(err) != tc.diagnostic || errors.Is(err, ErrSignInRejected) != tc.rejected || s.ticket != "existing-ticket" {
+				t.Fatalf("unexpected callback result: %v", err)
 			}
 		})
 	}

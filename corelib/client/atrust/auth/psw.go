@@ -65,7 +65,7 @@ func (s *Session) pswImpl(username, password, loginDomain, graphCheckCode string
 			AntiReplayRand       string `json:"antiReplayRand"`
 		} `json:"data"`
 	}
-	err = s.postJSON("/passport/v1/auth/psw", data, &re)
+	err = s.postJSON("/passport/v1/auth/psw", "password authentication", data, &re)
 	if err != nil {
 		return 0, err
 	}
@@ -77,7 +77,7 @@ func (s *Session) pswImpl(username, password, loginDomain, graphCheckCode string
 	}
 
 	if re.Data.Ticket == "" && re.Data.GraphCheckCodeEnable == 0 {
-		return 0, fmt.Errorf("password authentication succeeded without a ticket")
+		return 0, &gatewayFailure{summary: "password authentication succeeded without a ticket"}
 	}
 	s.ticket = re.Data.Ticket
 

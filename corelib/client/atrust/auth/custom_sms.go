@@ -1,11 +1,7 @@
 package auth
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"net/url"
 
 	"github.com/wtalioy/JustConnect/corelib/client/authchallenge"
@@ -36,32 +32,10 @@ func (s *Session) sendCustomSMS() error {
 		IsPrevEffect: "0",
 		TaskID:       "",
 	}
-	body, err := json.Marshal(payload)
+	req, err := s.newJSONPost("/passport/v1/auth/customSms", url.Values{"action": {"sendcustomsms"}}, payload)
 	if err != nil {
 		return err
 	}
-
-	u := s.baseURL + "/passport/v1/auth/customSms"
-	params := WithSharedParams(url.Values{
-		"action": {"sendcustomsms"},
-	})
-	req, err := http.NewRequest("POST", u+"?"+params.Encode(), bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	s.setAuthJSONHeaders(req)
-
-	resp, err := s.request(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	body, err = io.ReadAll(resp.Body)
-	if err != nil {
-		return err
-	}
-
 	var result struct {
 		Code    int    `json:"code"`
 		Message string `json:"message"`
@@ -69,7 +43,7 @@ func (s *Session) sendCustomSMS() error {
 			Tips string `json:"tips"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(body, &result); err != nil {
+	if err := s.readJSON(req, "sendCustomSMS", &result); err != nil {
 		return err
 	}
 	if result.Code != 0 {
@@ -97,50 +71,9 @@ func (s *Session) customSMSCheckCode(code string, skipSecondaryAuth bool) (authS
 		SkipSecondaryAuth: skipSecondaryAuthStr,
 		TaskID:            "",
 	}
-	body, err := json.Marshal(payload)
+	req, err := s.newJSONPost("/passport/v1/auth/customSms", url.Values{"action": {"checkcustomcode"}}, payload)
 	if err != nil {
 		return authStep{}, err
 	}
-
-	u := s.baseURL + "/passport/v1/auth/customSms"
-	params := WithSharedParams(url.Values{
-		"action": {"checkcustomcode"},
-	})
-	req, err := http.NewRequest("POST", u+"?"+params.Encode(), bytes.NewReader(body))
-	if err != nil {
-		return authStep{}, err
-	}
-	s.setAuthJSONHeaders(req)
-
-	resp, err := s.request(req)
-	if err != nil {
-		return authStep{}, err
-	}
-	defer resp.Body.Close()
-
-	body, err = io.ReadAll(resp.Body)
-	if err != nil {
-		return authStep{}, err
-	}
-
-	var result struct {
-		Code    int          `json:"code"`
-		Message string       `json:"message"`
-		Data    authStepData `json:"data"`
-	}
-	if err := json.Unmarshal(body, &result); err != nil {
-		return authStep{}, err
-	}
-	if result.Code != 0 {
-		return authStep{}, gatewayCode("customSMSCheckCode", result.Code, result.Message, ErrSignInRejected)
-	}
-
-	return authStepFromData(result.Data), nil
-}
-
-func (s *Session) setAuthJSONHeaders(req *http.Request) {
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("Content-Type", "application/json;charset=utf-8")
-	req.Header.Set("x-csrf-token", s.csrfToken)
-	req.Header.Set("x-sdp-traceid", s.randSdpId())
+	return s.readNextStep(req, "customSMSCheckCode")
 }
