@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -72,7 +73,7 @@ func TestDialTLSContextUsesCallerKeyLogWriter(t *testing.T) {
 func TestTLSShutdownBoundsUnreadPeersAndStillJoinsTunnels(t *testing.T) {
 	server := httptest.NewTLSServer(nil)
 	defer server.Close()
-	for _, layer3 := range []bool{false, true} {
+	for _, mode := range []string{"tcp", "l3", "retired", "failed"} {
 		synctest.Test(t, func(t *testing.T) {
 			var notices []string
 			c := NewClient(ClientOptions{Diagnostic: func(code string) { notices = append(notices, code) }})
@@ -91,22 +92,31 @@ func TestTLSShutdownBoundsUnreadPeersAndStillJoinsTunnels(t *testing.T) {
 				if err := <-ready; err != nil {
 					t.Fatal(err)
 				}
-				if layer3 {
+				if mode != "tcp" {
 					c.l3Tunnel.conns[name] = &l3TunnelConn{tlsConn: conn, closeCh: make(chan struct{})}
 				} else {
 					c.tcpConns[&tcpTunnelConn{tlsConn: conn, owner: c}] = struct{}{}
 				}
 			}
 			started := time.Now()
-			c.Close()
-			c.Close()
-			want := "tcp_close_timeout"
-			if layer3 {
-				want = "l3_close_timeout"
+			want := []string{"l3_close_timeout"}
+			switch mode {
+			case "tcp":
+				want = []string{"tcp_close_timeout"}
+			case "retired":
+				want = []string{"l3_retire_timeout"}
+				c.startWorker(func() { c.l3Tunnel.evictStaleConns(map[string]string{"main": "new:443"}, "main") })
+			case "failed":
+				want = nil
+				for name, conn := range c.l3Tunnel.conns {
+					c.l3Tunnel.evictConn(name, conn, net.ErrClosed)
+				}
 			}
-			if elapsed := time.Since(started); elapsed >= 3*time.Second || len(notices) != 1 || notices[0] != want ||
+			c.Close()
+			c.Close()
+			if elapsed := time.Since(started); elapsed >= 3*time.Second || !slices.Equal(notices, want) ||
 				len(c.tcpConns) != 0 || len(c.l3Tunnel.conns) != 0 {
-				t.Fatal("tunnel cleanup", layer3, elapsed, notices)
+				t.Fatal("tunnel cleanup", mode, elapsed, notices)
 			}
 		})
 	}

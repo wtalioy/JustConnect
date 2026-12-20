@@ -242,7 +242,13 @@ func (c *l3TunnelConn) closeWithCause(cause error) error {
 	c.closeOnce.Do(func() {
 		c.closeCause = cause
 		close(c.closeCh)
-		if c.tlsConn != nil {
+		if c.tlsConn == nil {
+			return
+		}
+		if cause != nil {
+			// A failed tunnel may already be detached from the shutdown timer.
+			err = c.tlsConn.NetConn().Close()
+		} else {
 			err = c.tlsConn.Close()
 		}
 	})

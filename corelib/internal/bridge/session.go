@@ -355,7 +355,7 @@ func (s *Session) Observe(stage, result string, cause error) Status {
 // Diagnostic accepts stable codes, never arbitrary server responses or credentials.
 func (s *Session) Diagnostic(code string) Status {
 	switch code {
-	case "tcp_close_timeout", "l3_close_timeout", "closing_transport", "closing_listeners",
+	case "tcp_close_timeout", "l3_close_timeout", "l3_retire_timeout", "closing_transport", "closing_listeners",
 		"closing_stack", "closing_resolver", "closing_underlay":
 		// Cleanup progress and warnings must survive cancellation and a full event queue.
 		s.mu.Lock()

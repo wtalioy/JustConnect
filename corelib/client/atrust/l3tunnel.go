@@ -139,13 +139,17 @@ func (t *L3Tunnel) updateVIP(ips []net.IP) {
 	}
 }
 
+func closeL3Tunnels(conns []*l3TunnelConn) bool {
+	return closeTunnels(conns, func(conn *l3TunnelConn) *tls.Conn { return conn.tlsConn })
+}
+
 func (t *L3Tunnel) Close() {
 	t.closeOnce.Do(func() {
+		t.connsMu.Lock()
+		t.closed = true
 		if t.closeCh != nil {
 			close(t.closeCh)
 		}
-		t.connsMu.Lock()
-		t.closed = true
 		if t.cancelConnect != nil {
 			t.cancelConnect()
 		}
@@ -153,16 +157,12 @@ func (t *L3Tunnel) Close() {
 		for _, conn := range t.conns {
 			conns = append(conns, conn)
 		}
-		conntrackMgrs := make([]*conntrackMgr, 0, len(t.conntrackMgrs))
-		for _, conntrackMgr := range t.conntrackMgrs {
-			conntrackMgrs = append(conntrackMgrs, conntrackMgr)
-		}
-		t.conns = make(map[string]*l3TunnelConn)
-		t.conntrackMgrs = make(map[string]*conntrackMgr)
+		conntrackMgrs := t.conntrackMgrs
+		t.conns = nil
+		t.conntrackMgrs = nil
 		t.connsMu.Unlock()
 
-		timedOut := closeTunnels(conns, func(conn *l3TunnelConn) *tls.Conn { return conn.tlsConn })
-		if timedOut && t.client != nil && t.client.diagnostic != nil {
+		if closeL3Tunnels(conns) && t.client != nil && t.client.diagnostic != nil {
 			defer t.client.diagnostic("l3_close_timeout")
 		}
 		t.workers.Wait()
@@ -242,10 +242,8 @@ func (t *L3Tunnel) connectConn(nodeGroupID string) (*l3TunnelConn, error) {
 func (t *L3Tunnel) getConntrackMgr(nodeGroupID string) (*conntrackMgr, error) {
 	t.connsMu.Lock()
 	defer t.connsMu.Unlock()
-	select {
-	case <-t.closeCh:
+	if t.closed {
 		return nil, net.ErrClosed
-	default:
 	}
 	if t.conntrackMgrs == nil {
 		t.conntrackMgrs = make(map[string]*conntrackMgr)
@@ -277,7 +275,7 @@ func (t *L3Tunnel) evictConn(nodeGroupID string, conn *l3TunnelConn, cause error
 
 func (t *L3Tunnel) evictStaleConns(bestNodes map[string]string, majorNodeGroup string) {
 	t.connsMu.Lock()
-	stale := make([]*l3TunnelConn, 0)
+	var stale []*l3TunnelConn
 	for group, conn := range t.conns {
 		addr := bestNodes[group]
 		if addr == "" {
@@ -290,8 +288,8 @@ func (t *L3Tunnel) evictStaleConns(bestNodes map[string]string, majorNodeGroup s
 	}
 	t.connsMu.Unlock()
 
-	for _, conn := range stale {
-		_ = conn.Close()
+	if closeL3Tunnels(stale) && t.client != nil && t.client.diagnostic != nil {
+		t.client.diagnostic("l3_retire_timeout")
 	}
 }
 
@@ -426,15 +424,11 @@ func (t *L3Tunnel) finishConnect(nodeGroupID string, call *l3TunnelConnectCall, 
 		return
 	}
 	delete(t.connecting, nodeGroupID)
-	if err == nil {
-		select {
-		case <-t.closeCh:
-			err = net.ErrClosed
-		default:
-			t.conns[nodeGroupID] = conn
-		}
+	if err == nil && t.closed {
+		err = net.ErrClosed
 	}
 	if err == nil {
+		t.conns[nodeGroupID] = conn
 		t.workers.Add(1)
 	}
 	call.conn = conn

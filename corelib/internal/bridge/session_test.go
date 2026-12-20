@@ -466,6 +466,7 @@ func TestStopPreservesCleanupFailure(t *testing.T) {
 			s.Diagnostic("tcp_close_timeout")
 			s.Diagnostic("tcp_close_timeout")
 			s.Diagnostic("l3_close_timeout")
+			s.Diagnostic("l3_retire_timeout")
 			s.Diagnostic("private-password")
 		}
 		return Internal
@@ -476,7 +477,7 @@ func TestStopPreservesCleanupFailure(t *testing.T) {
 	if e.Stop(h, 1000) != OK {
 		t.Fatal("stop failed")
 	}
-	if ev := read(t, e, h); ev.Status != Internal || strings.Join(ev.Cleanup, ",") != "tcp_close_timeout,l3_close_timeout" {
+	if ev := read(t, e, h); ev.Status != Internal || strings.Join(ev.Cleanup, ",") != "tcp_close_timeout,l3_close_timeout,l3_retire_timeout" {
 		t.Fatal("cleanup failure hidden", ev)
 	}
 	e.Start(h, []byte(configJSON))
