@@ -88,7 +88,6 @@ type Session struct {
 	ctx               context.Context
 	unreadAuth        bool
 	ready             bool
-	stopping          bool
 	destroying        bool
 	destroyed         bool
 	cancel            context.CancelFunc
@@ -109,6 +108,9 @@ type Session struct {
 	resources         *publishedResources
 	resourcesStatus   Status
 }
+
+// The run remains owned through cleanup, but cancellation closes admission immediately.
+func (s *Session) accepting() bool { return s.running && s.ctx.Err() == nil }
 
 func (s *Session) changes() <-chan struct{} {
 	if s.changed == nil {
@@ -148,7 +150,8 @@ func (e *Engine) Create(abi uint32) (uint64, Status) {
 		return 0, Limit
 	}
 	e.next++
-	e.handles[e.next] = &Session{dnsRouteGate: make(chan struct{}, 1)}
+	ctx, cancel := context.WithCancel(context.Background())
+	e.handles[e.next] = &Session{ctx: ctx, cancel: cancel, dnsRouteGate: make(chan struct{}, 1)}
 	return e.next, OK
 }
 
@@ -163,25 +166,30 @@ func (e *Engine) Start(handle uint64, input []byte) (uint64, Status) {
 	if status != OK {
 		return 0, status
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	s := e.handles[handle]
+	s := e.lookup(handle)
 	if s == nil {
 		return 0, InvalidHandle
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if s.destroyed {
+		return 0, InvalidHandle
+	}
 	if e.active != nil || s.destroying || len(s.queue) != 0 {
 		return 0, Busy
 	}
 	if s.generation == math.MaxUint64 {
 		return 0, Limit
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	if s.ctx.Err() != nil {
+		s.ctx, s.cancel = context.WithCancel(context.Background())
+	}
 	s.generation++
 	s.sequence = 0
-	s.running, s.ready, s.stopping = true, false, false
-	s.ctx, s.cancel, s.done = ctx, cancel, make(chan struct{})
+	s.running, s.ready = true, false
+	s.done = make(chan struct{})
 	s.readWake = make(chan struct{}, 1)
 	s.auth = nil
 	s.resourceOperation = config.Operation != "auth_methods"
@@ -193,7 +201,7 @@ func (e *Engine) Start(handle uint64, input []byte) (uint64, Status) {
 	s.failureDetail = ""
 	s.push(event{Type: "state", State: "starting"})
 	e.active = s
-	go e.execute(ctx, config, s)
+	go e.execute(s.ctx, config, s)
 	return s.generation, OK
 }
 
@@ -205,11 +213,11 @@ func (e *Engine) execute(ctx context.Context, config Config, s *Session) {
 			status = Internal
 			s.failureDetail = "core_runner_panicked"
 		}
-		e.mu.Lock()
-		defer e.mu.Unlock()
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if s.stopping && status != Internal {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if ctx.Err() != nil && status != Internal {
 			status = Cancelled
 		}
 		switch status {
@@ -235,7 +243,7 @@ func (e *Engine) execute(ctx context.Context, config Config, s *Session) {
 func (s *Session) Ready() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.running || s.stopping {
+	if !s.accepting() {
 		return Cancelled
 	}
 	if s.ready || s.auth != nil || s.unreadAuth {
@@ -263,7 +271,7 @@ func (s *Session) InvalidateAuthenticationCache() Status {
 func (s *Session) cacheEvent(e event) Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.running || s.stopping {
+	if !s.accepting() {
 		return Cancelled
 	}
 	if s.sequence >= math.MaxUint64-1 {
@@ -295,7 +303,7 @@ func (s *Session) Observe(stage, result string) Status {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.running || s.stopping {
+	if !s.accepting() {
 		return Cancelled
 	}
 	if s.sequence >= math.MaxUint64-1 {
@@ -345,7 +353,7 @@ func (s *Session) Diagnostic(code string) Status {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.running || s.stopping {
+	if !s.accepting() {
 		return Cancelled
 	}
 	if s.diagnostics >= MaxDiagnostics || s.sequence >= math.MaxUint64-1 {
@@ -373,7 +381,7 @@ func (s *Session) authenticate(ctx context.Context, challenge Challenge, wait ti
 		return Response{}, InvalidArgument
 	}
 	s.mu.Lock()
-	if !s.running || s.stopping {
+	if !s.accepting() {
 		s.mu.Unlock()
 		return Response{}, Cancelled
 	}
@@ -435,7 +443,7 @@ func (e *Engine) Respond(handle uint64, input []byte) Status {
 		return InvalidHandle
 	}
 	p := s.auth
-	if !s.running || s.stopping || p == nil || p.ctx.Err() != nil || !p.delivered ||
+	if !s.accepting() || p == nil || p.ctx.Err() != nil || !p.delivered ||
 		response.Generation != s.generation || response.RequestID != p.id {
 		return StaleRequest
 	}
@@ -508,25 +516,26 @@ func (e *Engine) Read(handle uint64, capacity uint32, waitMS uint32) ([]byte, ui
 			s.mu.Unlock()
 			return item.data, length, OK
 		}
-		if s.stopping && s.running {
+		if s.ctx.Err() != nil {
+			status := End
+			if s.running {
+				status = Cancelled
+			}
 			s.mu.Unlock()
-			return nil, 0, Cancelled
-		}
-		if (s.generation != 0 || s.stopping) && !s.running {
-			s.mu.Unlock()
-			return nil, 0, End
+			return nil, 0, status
 		}
 		if waitMS == 0 {
 			s.mu.Unlock()
 			return nil, 0, Timeout
 		}
-		changed, wake := s.changes(), s.readWake
+		changed, wake, stopped := s.changes(), s.readWake, s.ctx.Done()
 		s.mu.Unlock()
 		if timeout == nil {
 			timeout = time.After(time.Duration(waitMS) * time.Millisecond)
 		}
 		select {
 		case <-changed:
+		case <-stopped:
 		case <-wake:
 			waitMS = 0 // Check queued events and terminal state before returning timeout.
 		case <-timeout:
@@ -549,17 +558,15 @@ func (e *Engine) stop(handle uint64, waitMS uint32, destroy bool) Status {
 		}
 		return InvalidHandle
 	}
-	s.mu.Lock()
+	// The GUI must be able to cancel while a device or snapshot holds s.mu.
+	// Start and completion change the generation under both locks (session first).
 	if destroy {
 		s.destroying = true
 	}
 	done := s.done
-	s.stopping = true
-	if s.running {
+	if !destroy || done != nil {
 		s.cancel()
 	}
-	s.notify()
-	s.mu.Unlock()
 	e.mu.Unlock()
 	if done != nil {
 		select {
@@ -576,13 +583,13 @@ func (e *Engine) stop(handle uint64, waitMS uint32, destroy bool) Status {
 		}
 	}
 	if destroy {
-		e.mu.Lock()
-		defer e.mu.Unlock()
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		e.mu.Lock()
+		defer e.mu.Unlock()
 		s.destroyed = true
+		s.cancel()
 		s.queue, s.auth = nil, nil
-		s.notify()
 		delete(e.handles, handle)
 	}
 	return OK
@@ -622,7 +629,7 @@ func (s *Session) AuthMethods(methods []AuthMethod) Status {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.running || s.stopping {
+	if !s.accepting() {
 		return Cancelled
 	}
 	if s.ready || s.auth != nil || s.sequence >= math.MaxUint64-1 {

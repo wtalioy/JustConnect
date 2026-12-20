@@ -17,7 +17,7 @@ type pendingDNSRoutes struct {
 // One request owns the event slot until acknowledged, expired or cancelled.
 func (s *Session) publishDNSRoutes(parent context.Context, generation uint64, addresses []netip.Addr, exclude bool, wait time.Duration) Status {
 	s.mu.Lock()
-	if !s.running || s.stopping || generation != s.generation {
+	if !s.accepting() || generation != s.generation {
 		s.mu.Unlock()
 		return Cancelled
 	}
@@ -41,7 +41,7 @@ func (s *Session) publishDNSRoutes(parent context.Context, generation uint64, ad
 		s.mu.Unlock()
 		return Timeout
 	}
-	if ctx.Err() != nil || !s.running || s.stopping || generation != s.generation {
+	if ctx.Err() != nil || !s.accepting() || generation != s.generation {
 		s.mu.Unlock()
 		return Cancelled
 	}
@@ -118,7 +118,7 @@ func (e *Engine) AcknowledgeDNSRoutes(handle, generation, request uint64, applie
 		return InvalidHandle
 	}
 	pending := s.dnsRoutes
-	if !s.running || s.stopping || s.generation != generation || pending == nil ||
+	if !s.accepting() || s.generation != generation || pending == nil ||
 		pending.id != request || pending.ctx.Err() != nil || !pending.delivered {
 		return StaleRequest
 	}

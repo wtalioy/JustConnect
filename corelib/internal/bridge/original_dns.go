@@ -42,7 +42,7 @@ func (e *Engine) PrepareOriginalDNS(handle uint64, input []byte) (uint64, Status
 	if s.destroyed {
 		return 0, InvalidHandle
 	}
-	if !s.running || s.stopping || s.generation != request.Generation {
+	if !s.accepting() || s.generation != request.Generation {
 		return 0, StaleRequest
 	}
 	if !s.captureOperation {

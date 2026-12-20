@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/netip"
 	"time"
 )
@@ -22,7 +23,7 @@ func (e *Engine) AttachTUN(handle, generation uint64, device io.ReadWriteCloser,
 	if s.destroyed {
 		return InvalidHandle
 	}
-	if !s.running || s.stopping || s.generation != generation {
+	if !s.accepting() || s.generation != generation {
 		return StaleRequest
 	}
 	if !s.captureOperation {
@@ -45,6 +46,9 @@ func (e *Engine) AttachTUN(handle, generation uint64, device io.ReadWriteCloser,
 		}
 	}
 	if err := s.protocol.AttachTUN(device, mtu, publish); err != nil {
+		if errors.Is(err, net.ErrClosed) {
+			return StaleRequest
+		}
 		return InvalidArgument
 	}
 	return OK

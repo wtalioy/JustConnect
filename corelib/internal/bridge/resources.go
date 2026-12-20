@@ -102,7 +102,7 @@ func snapshotPermissions(source client.DomainResources) map[string][]resourcePer
 func (s *Session) setResources(resources corelib.Resources) Status {
 	s.mu.Lock()
 	generation := s.generation
-	if !s.running || s.stopping {
+	if !s.accepting() {
 		s.mu.Unlock()
 		return Cancelled
 	}
@@ -135,7 +135,7 @@ func (s *Session) setResources(resources corelib.Resources) Status {
 	data, status := encodeResources(base)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.running || s.stopping || s.generation != generation {
+	if !s.accepting() || s.generation != generation {
 		return Cancelled
 	}
 	s.resourcesStatus = status
@@ -151,7 +151,7 @@ func (s *Session) resourceState(generation uint64) Status {
 	if s.destroyed {
 		return InvalidHandle
 	}
-	if !s.running || s.stopping || s.generation != generation {
+	if !s.accepting() || s.generation != generation {
 		return StaleRequest
 	}
 	if !s.resourceOperation {
@@ -238,7 +238,7 @@ func (e *Engine) CopyResources(handle, generation uint64, dst []byte) (int, Stat
 			defer s.mu.Lock()
 			return published.loadProxyExport(ctx)
 		}()
-		if s.destroyed || s.stopping || s.resources != published {
+		if !s.accepting() || s.resources != published {
 			return 0, StaleRequest
 		}
 		if len(permissions) == 0 && len(results) == 0 {

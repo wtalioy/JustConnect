@@ -137,7 +137,7 @@ func TestResourcesAreOwnedBoundedAndScopedToTheActiveGeneration(t *testing.T) {
 }
 
 func TestResourceSnapshotWithdrawsLiveDataAndRetainsOwnedRules(t *testing.T) {
-	s := &Session{running: true, generation: 1}
+	s := &Session{running: true, generation: 1, ctx: context.Background()}
 	const host = "campus.test"
 	baseIP := net.IPv4(192, 0, 2, 1)
 	baseRange := [2]netip.Addr{netip.MustParseAddr("192.0.2.10"), netip.MustParseAddr("192.0.2.20")}
@@ -201,7 +201,7 @@ func benchmarkResourceFixture() corelib.Resources {
 }
 
 func BenchmarkPublishResourceSnapshot(b *testing.B) {
-	s := &Session{running: true, generation: 1}
+	s := &Session{running: true, generation: 1, ctx: context.Background()}
 	resources := benchmarkResourceFixture()
 	b.ReportAllocs()
 	for b.Loop() {
@@ -214,7 +214,7 @@ func BenchmarkPublishResourceSnapshot(b *testing.B) {
 func BenchmarkRefreshResourceSnapshot(b *testing.B) {
 	for _, stable := range []bool{true, false} {
 		b.Run(fmt.Sprintf("stable=%t", stable), func(b *testing.B) {
-			s := &Session{running: true, generation: 1}
+			s := &Session{running: true, generation: 1, ctx: context.Background()}
 			if status := s.setResources(benchmarkResourceFixture()); status != OK {
 				b.Fatal(status)
 			}

@@ -316,6 +316,47 @@ func TestWakeRead(t *testing.T) {
 	})
 }
 
+func TestStopCancelsWithoutWaitingForSessionWork(t *testing.T) {
+	for _, destroy := range []bool{false, true} {
+		cancelled := make(chan struct{})
+		e := New(func(ctx context.Context, _ Config, _ *Session) Status {
+			<-ctx.Done()
+			close(cancelled)
+			return OK
+		})
+		h, other := create(t, e), create(t, e)
+		if _, status := e.Start(h, []byte(configJSON)); status != OK {
+			t.Fatal(status)
+		}
+		read(t, e, h)
+		// A snapshot or device operation is in flight on the core worker.
+		s := e.lookup(h)
+		s.mu.Lock()
+		result := make(chan Status, 1)
+		go func() {
+			status := e.stop(h, 0, destroy)
+			<-cancelled
+			if _, next := e.Start(other, []byte(configJSON)); next != Busy {
+				t.Errorf("session slot released early: %v", next)
+			}
+			result <- status
+		}()
+		select {
+		case status := <-result:
+			s.mu.Unlock()
+			if status != Timeout {
+				t.Fatal("expected cleanup to remain pending", status)
+			}
+		case <-time.After(time.Second):
+			s.mu.Unlock()
+			t.Fatal("stop or cancellation blocked behind session work")
+		}
+		if e.Stop(h, 1000) != OK || read(t, e, h).Status != Cancelled || e.Destroy(h, 1000) != OK {
+			t.Fatal("in-flight operation lost terminal cleanup")
+		}
+	}
+}
+
 func TestSlowCleanupRetainsBusyAndWakesReaders(t *testing.T) {
 	release := make(chan struct{})
 	stopping := make(chan struct{})

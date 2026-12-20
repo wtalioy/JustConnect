@@ -41,7 +41,7 @@ func (e *Engine) UpdatePolicy(handle uint64, input []byte) (uint64, Status) {
 	if s.destroyed {
 		return 0, InvalidHandle
 	}
-	if !s.running || s.stopping || update.Generation != s.generation || update.Revision <= s.policyRevision {
+	if !s.accepting() || update.Generation != s.generation || update.Revision <= s.policyRevision {
 		return 0, StaleRequest
 	}
 	if !s.captureOperation {

@@ -41,7 +41,7 @@ func (e *Engine) UpdateCoexistence(handle uint64, input []byte) (uint64, Status)
 		s.mu.Unlock()
 		return 0, InvalidHandle
 	}
-	if !s.running || s.stopping || s.generation != request.Generation {
+	if !s.accepting() || s.generation != request.Generation {
 		s.mu.Unlock()
 		return 0, StaleRequest
 	}
@@ -58,7 +58,7 @@ func (e *Engine) UpdateCoexistence(handle uint64, input []byte) (uint64, Status)
 	err := protocol.RefreshCoexistence(ctx, request.Endpoints, *request.Managed)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.running || s.stopping || s.generation != request.Generation || s.protocol != protocol {
+	if !s.accepting() || s.generation != request.Generation || s.protocol != protocol {
 		return 0, StaleRequest
 	}
 	if err != nil {
@@ -99,7 +99,7 @@ func (e *Engine) CopyCoexistence(handle, generation uint64, dst []byte) (int, St
 	if s.destroyed {
 		return 0, InvalidHandle
 	}
-	if !s.running || s.stopping || s.generation != generation {
+	if !s.accepting() || s.generation != generation {
 		return 0, StaleRequest
 	}
 	if !s.captureOperation || s.protocol == nil {
