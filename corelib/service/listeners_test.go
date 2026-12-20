@@ -63,6 +63,45 @@ func TestCloseInterruptsIdleProxyClientsAndAllowsRebind(t *testing.T) {
 	}
 }
 
+type stalledClose struct {
+	net.Conn
+	started, release chan struct{}
+}
+
+func (c stalledClose) Close() error {
+	close(c.started)
+	<-c.release
+	return c.Conn.Close()
+}
+
+func TestLateConnectionsCloseIndependently(t *testing.T) {
+	p, err := NewListeners(t.Context(), "", "", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Close()
+	first, firstPeer := net.Pipe()
+	defer firstPeer.Close()
+	slow := stalledClose{first, make(chan struct{}), make(chan struct{})}
+	done := make(chan error, 2)
+	reject := func(c net.Conn) { _, err := p.own(c); done <- err }
+	go reject(slow)
+	select {
+	case <-slow.started:
+	case <-done:
+		t.Fatal("late connection was not closed")
+	}
+	second, peer := net.Pipe()
+	defer peer.Close()
+	go reject(second)
+	_ = peer.SetReadDeadline(time.Now().Add(time.Second))
+	_, err = peer.Read(make([]byte, 1))
+	close(slow.release)
+	if err != io.EOF || <-done != net.ErrClosed || <-done != net.ErrClosed {
+		t.Fatal("a late connection waited behind another socket's close", err)
+	}
+}
+
 func TestProxyPanicReturnsFixedError(t *testing.T) {
 	p, err := NewListeners(context.Background(), "", "", nil, nil)
 	if err != nil {

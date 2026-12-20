@@ -55,7 +55,6 @@ type httpTunnel struct {
 type httpProxy struct {
 	failure     func(error)
 	diagnostic  func(string)
-	closed      bool
 	dialContext client.DialContextFunc
 	client      *http.Client
 	tunnelsMu   sync.Mutex
@@ -194,7 +193,7 @@ func (p *httpProxy) handleConnect(w http.ResponseWriter, req *http.Request) {
 func (p *httpProxy) registerTunnel(tunnel *httpTunnel) bool {
 	p.tunnelsMu.Lock()
 	defer p.tunnelsMu.Unlock()
-	if p.closed {
+	if p.tunnels == nil {
 		return false
 	}
 	p.tunnels[tunnel] = struct{}{}
@@ -207,23 +206,15 @@ func (p *httpProxy) unregisterTunnel(tunnel *httpTunnel) {
 	p.tunnelsMu.Unlock()
 }
 
-func (p *httpProxy) closeTunnels() {
+func (p *httpProxy) close() {
 	p.tunnelsMu.Lock()
-	p.closed = true
-	tunnels := make([]*httpTunnel, 0, len(p.tunnels))
-	for tunnel := range p.tunnels {
-		tunnels = append(tunnels, tunnel)
-	}
+	tunnels := p.tunnels
+	p.tunnels = nil
 	p.tunnelsMu.Unlock()
-
-	for _, tunnel := range tunnels {
+	for tunnel := range tunnels {
 		_ = tunnel.client.Close()
 		_ = tunnel.target.Close()
 	}
-}
-
-func (p *httpProxy) close() {
-	p.closeTunnels()
 	p.client.CloseIdleConnections()
 }
 

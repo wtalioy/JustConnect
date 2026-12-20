@@ -275,13 +275,14 @@ func (p *Listeners) fail(err error)       { p.failOnce.Do(func() { p.errors <- e
 func (p *Listeners) Errors() <-chan error { return p.errors }
 func (p *Listeners) own(conn net.Conn) (net.Conn, error) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	if p.closed.Load() {
+		p.mu.Unlock()
 		_ = conn.Close()
 		return nil, net.ErrClosed
 	}
 	owned := &ownedConn{Conn: conn, owner: p}
 	p.connections[owned] = struct{}{}
+	p.mu.Unlock()
 	return owned, nil
 }
 func (p *Listeners) dial(ctx context.Context, network, address string) (net.Conn, error) {
