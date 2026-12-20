@@ -1926,7 +1926,7 @@ func TestUpdateVIPKeepsOldAddressWhenStackRejectsUpdate(t *testing.T) {
 	tunnel.updateVIP([]net.IP{net.IPv4(198, 51, 100, 7)})
 	select {
 	case err := <-client.Errors():
-		if err.Error() != "apply failed" {
+		if err.Error() != "apply failed" || FailureStage(err) != "l3_ip_update" {
 			t.Fatal(err)
 		}
 	case <-time.After(time.Second):
@@ -2131,7 +2131,7 @@ func TestTunnelRecoveryBudgetAndPermanentFailures(t *testing.T) {
 				}
 				select {
 				case err := <-c.Errors():
-					if !errors.Is(err, test.err) {
+					if !errors.Is(err, test.err) || FailureStage(err) != fmt.Sprintf("l3_connect attempt=%d", test.attempts) {
 						t.Fatal(err)
 					}
 				default:
@@ -2176,7 +2176,10 @@ func TestTunnelRecoveryBudgetSurvivesShortLivedConnections(t *testing.T) {
 							t.Fatal("short connections reset the recovery budget", calls, err)
 						}
 						select {
-						case <-c.Errors():
+						case err := <-c.Errors():
+							if FailureStage(err) != "l3_reconnect_exhausted attempts=5" {
+								t.Fatal("missing exhausted attempts", err)
+							}
 						default:
 							t.Fatal("exhausted recovery did not terminate the session")
 						}

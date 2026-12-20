@@ -106,10 +106,7 @@ func (s *Session) authConfigContext(ctx context.Context, mod, needTicket, refres
 		return 0, nil, err
 	}
 	if re.Code != nil && *re.Code != 0 {
-		if *re.Code == 10000004 || *re.Code == 75500002 {
-			return 0, nil, gatewayCode("authConfig", *re.Code, "", ErrSessionInvalid)
-		}
-		return 0, nil, gatewayCode("authConfig", *re.Code, "", nil)
+		return 0, nil, gatewayCode("authConfig", *re.Code, "", sessionCause(*re.Code))
 	}
 	if refresh && (re.Code == nil || re.Data.IsLogin == nil) {
 		return 0, nil, fmt.Errorf("authConfig response missing code or isLogin")

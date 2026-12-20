@@ -145,7 +145,7 @@ func (c *Client) updateBestNodes(ctx context.Context, interval time.Duration) {
 		}
 		if err != nil {
 			c.report("nodes", "failed")
-			c.fail(err)
+			c.fail("node_refresh", err)
 			return
 		}
 		c.report("nodes", "succeeded")

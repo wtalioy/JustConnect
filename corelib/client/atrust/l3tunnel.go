@@ -125,7 +125,7 @@ func (t *L3Tunnel) updateVIP(ips []net.IP) {
 	t.vipMu.Unlock()
 	if changed && t.client != nil {
 		if err := t.client.applyIPUpdate(ipv4); err != nil {
-			t.client.fail(err)
+			t.client.fail("l3_ip_update", err)
 			return
 		}
 		t.vipMu.Lock()
@@ -354,8 +354,9 @@ func (t *L3Tunnel) connectWithRetry(nodeGroupID string, call *l3TunnelConnectCal
 		budget.attempts = 0
 	}
 	t.connsMu.Unlock()
-	if budget.attempts == 5 {
-		t.client.fail(net.ErrClosed)
+	const maxRecoveryAttempts = 5
+	if budget.attempts >= maxRecoveryAttempts {
+		t.client.fail(fmt.Sprintf("l3_reconnect_exhausted attempts=%d", budget.attempts), net.ErrClosed)
 		t.finishConnect(nodeGroupID, call, nil, net.ErrClosed)
 		return
 	}
@@ -364,7 +365,7 @@ func (t *L3Tunnel) connectWithRetry(nodeGroupID string, call *l3TunnelConnectCal
 		interval = defaultReconnectInterval
 	}
 	interval = min(interval, 30*time.Second)
-	for attempt := budget.attempts; attempt < 5; attempt++ {
+	for attempt := budget.attempts; attempt < maxRecoveryAttempts; attempt++ {
 		if !immediate || attempt > 0 {
 			timer := time.NewTimer(min(30*time.Second, interval*time.Duration(1<<attempt)))
 			select {
@@ -388,7 +389,7 @@ func (t *L3Tunnel) connectWithRetry(nodeGroupID string, call *l3TunnelConnectCal
 		t.client.report("tunnel", "running")
 		conn, err := t.connectConn(nodeGroupID)
 		if errors.Is(err, auth.ErrSessionInvalid) {
-			t.client.fail(err)
+			t.client.fail(fmt.Sprintf("l3_connect attempt=%d", budget.attempts), err)
 			t.finishConnect(nodeGroupID, call, nil, err)
 			return
 		}
@@ -404,8 +405,8 @@ func (t *L3Tunnel) connectWithRetry(nodeGroupID string, call *l3TunnelConnectCal
 			return
 		}
 		t.client.report("tunnel", "failed")
-		if attempt == 4 || !client.RetryableTransportError(err) {
-			t.client.fail(err)
+		if budget.attempts >= maxRecoveryAttempts || !client.RetryableTransportError(err) {
+			t.client.fail(fmt.Sprintf("l3_connect attempt=%d", budget.attempts), err)
 			t.finishConnect(nodeGroupID, call, nil, err)
 			return
 		}
@@ -445,7 +446,7 @@ func (t *L3Tunnel) finishConnect(nodeGroupID string, call *l3TunnelConnectCall, 
 			defer conn.Wait()
 			defer func() {
 				if recover() != nil {
-					t.client.fail(errors.New("L3 forwarding panicked"))
+					t.client.fail("l3_forward_panicked", errors.New("L3 forwarding panicked"))
 					_ = conn.Close()
 				}
 			}()
@@ -459,7 +460,7 @@ func (t *L3Tunnel) runConnect(group string, call *l3TunnelConnectCall, immediate
 	defer func() {
 		if recover() != nil {
 			err := errors.New("L3 connection worker panicked")
-			t.client.fail(err)
+			t.client.fail("l3_connect_panicked", err)
 			t.finishConnect(group, call, nil, err)
 		}
 	}()

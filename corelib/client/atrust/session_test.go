@@ -162,7 +162,7 @@ func TestSessionInvalidReturnsToOwner(t *testing.T) {
 		conn.handleAuthResp(authImmediateRetryStatus, payload)
 		select {
 		case err := <-c.Errors():
-			if !errors.Is(err, auth.ErrSessionInvalid) {
+			if !errors.Is(err, auth.ErrSessionInvalid) || FailureStage(err) != "l3_auth" || auth.GatewayDiagnostic(err) != fmt.Sprintf("tunnel authentication failed with code %d", code) {
 				t.Fatalf("L3 failure = %v", err)
 			}
 		case <-time.After(time.Second):
@@ -176,7 +176,7 @@ func TestSessionInvalidReturnsToOwner(t *testing.T) {
 	}, auth.ClientAuthData{}, nil, time.Millisecond, nil)
 	select {
 	case err := <-c.Errors():
-		if !errors.Is(err, auth.ErrSessionInvalid) {
+		if !errors.Is(err, auth.ErrSessionInvalid) || FailureStage(err) != "session_renewal" {
 			t.Fatalf("refresh failure = %v", err)
 		}
 	case <-time.After(time.Second):
@@ -194,7 +194,7 @@ func TestWorkerPanicIsReturnedAndJoined(t *testing.T) {
 	c.startWorker(func() { panic("private credentials") })
 	select {
 	case err := <-c.Errors():
-		if err.Error() != "aTrust worker panicked" {
+		if err.Error() != "aTrust worker panicked" || FailureStage(err) != "worker_panicked" {
 			t.Fatalf("unredacted failure = %v", err)
 		}
 	case <-time.After(time.Second):

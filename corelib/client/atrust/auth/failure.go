@@ -34,6 +34,21 @@ func gatewayCode(step string, code int, message string, cause error) error {
 	return &gatewayFailure{fmt.Sprintf("%s failed with code %d", step, code), message, cause}
 }
 
+// TunnelAuthError keeps numeric replies without retaining the gateway's message.
+func TunnelAuthError(code int) error {
+	if code == 0 {
+		return nil
+	}
+	return gatewayCode("tunnel authentication", code, "", sessionCause(code))
+}
+
+func sessionCause(code int) error {
+	if code == 10000004 || code == 75500002 {
+		return ErrSessionInvalid
+	}
+	return nil
+}
+
 func gatewayHTTP(step string, status int, cause error) error {
 	return &gatewayFailure{summary: fmt.Sprintf("%s HTTP status %d", step, status), cause: cause}
 }

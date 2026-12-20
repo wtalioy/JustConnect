@@ -18,13 +18,7 @@ func parseIPAuthResponse(data []byte) error {
 	if err := json.Unmarshal(data, &response); err != nil {
 		return fmt.Errorf("failed to parse IP tunnel auth response: %w", err)
 	}
-	if response.Code != 0 {
-		if response.Code == 10000004 || response.Code == 75500002 {
-			return auth.ErrSessionInvalid
-		}
-		return fmt.Errorf("IP tunnel authentication failed (code %d): %s", response.Code, response.Message)
-	}
-	return nil
+	return auth.TunnelAuthError(int(response.Code))
 }
 
 func readIPTunnelResponses(reader io.Reader) (net.IP, error) {

@@ -40,7 +40,7 @@ func (c *Client) startSessionRefresh(refresh func(context.Context) (auth.LoginRe
 			}
 			if errors.Is(err, auth.ErrSessionInvalid) {
 				c.report("renewal", "required")
-				c.fail(err)
+				c.fail("session_renewal", err)
 				return
 			}
 			if err != nil {
@@ -78,13 +78,28 @@ func (c *Client) startSessionRefresh(refresh func(context.Context) (auth.LoginRe
 // Errors reports the first terminal failure. Close cancels and joins the workers.
 func (c *Client) Errors() <-chan error { return c.failures }
 
-func (c *Client) fail(err error) {
+type terminalFailure struct {
+	error
+	stage string
+}
+
+func (e *terminalFailure) Unwrap() error { return e.error }
+
+// FailureStage returns only a local operation and optional retry count.
+func FailureStage(err error) string {
+	if failure, ok := errors.AsType[*terminalFailure](err); ok {
+		return failure.stage
+	}
+	return ""
+}
+
+func (c *Client) fail(stage string, err error) {
 	c.failureOnce.Do(func() {
 		if errors.Is(err, auth.ErrSessionInvalid) {
 			c.report("authentication", "required")
 		}
 		c.setSessionSID("", err)
-		c.failures <- err
+		c.failures <- &terminalFailure{err, stage}
 		c.lifecycleCancel()
 		if errors.Is(err, auth.ErrSessionInvalid) && c.invalidateClientData != nil {
 			c.invalidateClientData()
@@ -98,7 +113,7 @@ func (c *Client) startWorker(work func()) {
 		defer c.workers.Done()
 		defer func() {
 			if recover() != nil {
-				c.fail(errors.New("aTrust worker panicked"))
+				c.fail("worker_panicked", errors.New("aTrust worker panicked"))
 			}
 		}()
 		work()

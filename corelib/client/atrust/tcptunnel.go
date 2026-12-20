@@ -156,13 +156,7 @@ func parseTCPTunnelAuthResponse(data []byte) error {
 	if err := json.Unmarshal(data, &response); err != nil {
 		return fmt.Errorf("failed to parse tcp tunnel auth response: %w", err)
 	}
-	if response.Code != 0 {
-		if response.Code == 10000004 || response.Code == 75500002 {
-			return auth.ErrSessionInvalid
-		}
-		return fmt.Errorf("tcp tunnel authentication failed (code %d): %s", response.Code, response.Message)
-	}
-	return nil
+	return auth.TunnelAuthError(int(response.Code))
 }
 
 func readSOCKS5ConnectReply(reader *bufio.Reader) (status byte, reuse bool, err error) {
@@ -546,7 +540,7 @@ func (c *Client) DialTCP(ctx context.Context, addr *net.TCPAddr) (net.Conn, erro
 	clearDeadlineErr := conn.SetDeadline(time.Time{})
 	if waitErr != nil {
 		if errors.Is(waitErr, auth.ErrSessionInvalid) {
-			c.fail(waitErr)
+			c.fail("tcp_tunnel_auth", waitErr)
 		}
 		if ctx.Err() != nil {
 			waitErr = ctx.Err()

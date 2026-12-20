@@ -648,7 +648,8 @@ func TestProtocolListenerFailureRollsBackAndInvalidSessionStops(t *testing.T) {
 		_ = conn.Close()
 		t.Fatal("invalid session accepted")
 	}
-	if ev := next(t, e, h); ev.Type != "terminal" || ev.Status != SessionInvalid {
+	if ev := next(t, e, h); ev.Type != "terminal" || ev.Status != SessionInvalid ||
+		!strings.Contains(ev.Message, "tcp_tunnel_auth tunnel authentication failed with code 10000004") || strings.Contains(ev.Message, "private") {
 		t.Fatalf("runtime failure = %+v", ev)
 	}
 	if e.Stop(h, 1000) != OK || e.Destroy(h, 1000) != OK {

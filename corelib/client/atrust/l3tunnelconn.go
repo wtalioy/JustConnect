@@ -58,7 +58,7 @@ var dataFramePool = sync.Pool{
 
 type clientInfo struct {
 	language     string
-	onError      func(error)
+	onError      func(string, error)
 	sid          string
 	sidProvider  func() (string, error)
 	deviceID     string
@@ -495,8 +495,8 @@ func (c *l3TunnelConn) handleAuthResp(status byte, payload []byte) {
 		c.markAuthErrorFromPayload(payload, err)
 		return
 	}
-	if resp.Code == 10000004 || resp.Code == 75500002 {
-		c.report(auth.ErrSessionInvalid)
+	if err := auth.TunnelAuthError(int(resp.Code)); errors.Is(err, auth.ErrSessionInvalid) {
+		c.report("l3_auth", err)
 		_ = c.Close()
 		return
 	}
@@ -769,15 +769,8 @@ func (c *l3TunnelConn) authTunnel() error {
 	}
 
 	if len(payload) > 0 {
-		var resp authResponseSID
-		if err := json.Unmarshal(payload, &resp); err != nil {
+		if err := parseIPAuthResponse(payload); err != nil {
 			return err
-		}
-		if resp.Code == 10000004 || resp.Code == 75500002 {
-			return auth.ErrSessionInvalid
-		}
-		if resp.Code != 0 {
-			return fmt.Errorf("l3-tunnel tunnel auth failed: %d %s", resp.Code, resp.Message)
 		}
 	}
 	if status != 0 {
@@ -916,9 +909,9 @@ func protocolLanguage(language string) string {
 
 func (c *Client) requestLanguage() string { return protocolLanguage(c.language) }
 
-func (c *l3TunnelConn) report(err error) {
+func (c *l3TunnelConn) report(stage string, err error) {
 	if c.info.onError != nil {
-		c.info.onError(err)
+		c.info.onError(stage, err)
 	}
 }
 
@@ -928,7 +921,7 @@ func (c *l3TunnelConn) startWorker(work func()) {
 		defer c.workers.Done()
 		defer func() {
 			if recover() != nil {
-				c.report(errors.New("L3 worker panicked"))
+				c.report("l3_worker_panicked", errors.New("L3 worker panicked"))
 				_ = c.Close()
 			}
 		}()

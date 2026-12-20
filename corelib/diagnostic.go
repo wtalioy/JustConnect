@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strings"
 	"syscall"
 
+	"github.com/wtalioy/JustConnect/corelib/client/atrust"
 	"github.com/wtalioy/JustConnect/corelib/client/atrust/auth"
 )
 
@@ -27,14 +29,13 @@ func (e *sessionError) Error() string {
 
 // FailureDiagnostic never formats the original error, which may contain credentials or a URL.
 func FailureDiagnostic(err error) string {
-	var failure *sessionError
-	if errors.As(err, &failure) {
-		if detail := failureDetail(failure.err); detail != "" {
-			return failure.stage + " " + detail
-		}
-		return failure.stage
+	var stage string
+	if failure, ok := errors.AsType[*sessionError](err); ok {
+		stage, err = failure.stage, failure.err
+	} else {
+		stage = atrust.FailureStage(err)
 	}
-	return failureDetail(err)
+	return strings.TrimSpace(stage + " " + failureDetail(err))
 }
 
 func failureDetail(err error) string {
@@ -47,6 +48,8 @@ func failureDetail(err error) string {
 	var syntax *json.SyntaxError
 	var field *json.UnmarshalTypeError
 	switch {
+	case errors.As(err, &socket) && socket.Net == "tun" && (socket.Op == "read" || socket.Op == "write"):
+		return strings.TrimSpace("tun_" + socket.Op + " " + failureDetail(socket.Err))
 	case errors.As(err, &lookup):
 		switch {
 		case lookup.IsTimeout:
@@ -59,7 +62,7 @@ func failureDetail(err error) string {
 		return "dns_failed"
 	case errors.As(err, &errno):
 		op := "socket"
-		if errors.As(err, &socket) {
+		if socket != nil {
 			switch socket.Op {
 			case "read", "write", "listen", "dial", "accept":
 				op = socket.Op
@@ -68,6 +71,8 @@ func failureDetail(err error) string {
 		return fmt.Sprintf("%s errno=%d", op, errno)
 	case errors.Is(err, context.DeadlineExceeded):
 		return "deadline_exceeded"
+	case errors.Is(err, io.ErrShortWrite):
+		return "short_write"
 	case errors.Is(err, io.ErrUnexpectedEOF):
 		return "unexpected_eof"
 	case errors.Is(err, io.EOF):

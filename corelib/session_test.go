@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"syscall"
 	"testing"
@@ -29,7 +30,9 @@ func TestFailureDiagnosticKeepsOnlyLocalStagesAndNumericContext(t *testing.T) {
 		{&net.DNSError{IsNotFound: true, Name: "private-name"}, "dns_not_found"},
 		{&net.DNSError{IsTimeout: true, Server: "private-server"}, "dns_timeout"},
 		{&net.OpError{Op: "dial", Err: syscall.Errno(42)}, "dial errno=42"},
-		{&net.OpError{Op: "private-op", Err: syscall.Errno(42)}, "socket errno=42"},
+		{&net.OpError{Net: "tun", Op: "write", Err: io.ErrShortWrite}, "tun_write short_write"},
+		{&net.OpError{Net: "tun", Op: "read", Err: syscall.Errno(42)}, "tun_read socket errno=42"},
+		{&net.OpError{Net: "tun", Op: "private-op", Err: syscall.Errno(42)}, "socket errno=42"},
 		{&json.UnmarshalTypeError{Field: "private-field", Offset: 123}, "unexpected_json_type offset=123"},
 		{errors.New("private-response"), ""},
 	} {
