@@ -220,6 +220,10 @@ int main(int argc, char **argv) {
         until([&] { return policyReplies.size() == before + 1; });
         check(policyReplies.last() == expected, "Qt policy acknowledgement classification");
     };
+    static QStringList warnings;
+    const auto previous = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &, const QString &line) {
+        if (type == QtWarningMsg && line.startsWith("core_request ")) warnings.append(line);
+    });
     update(policy(generation,"2"), CoreEngine::RequestStatus::Success);
     update(policy(generation,"1"), CoreEngine::RequestStatus::Stale);
     auto invalid = policy(generation,"3"); invalid["protected"] = QJsonArray{"192.168.50.1/24"};
@@ -231,12 +235,21 @@ int main(int argc, char **argv) {
     answer["code"] = profile.credentials.password;
     auto stale = answer;
     stale["generation"] = "0";
-    engine.respond(stale);
+    auto invalidAnswer = answer;
+    invalidAnswer["action"] = "invalid";
+    engine.respond(invalidAnswer);
     until([&] { return rejected == 1; });
+    engine.respond(stale);
+    until([&] { return rejected == 2; });
     engine.respond(answer);
     until([&] { return ready == 1; });
     engine.respond(answer);
-    until([&] { return rejected == 2; });
+    until([&] { return rejected == 3; });
+    qInstallMessageHandler(previous);
+    const auto invalidPolicy = QStringLiteral("core_request operation=updatePolicy status=%1").arg(JC_INVALID_ARGUMENT);
+    const auto invalidResponse = QStringLiteral("core_request operation=respond status=%1").arg(JC_INVALID_ARGUMENT);
+    check(warnings == QStringList{invalidPolicy, invalidPolicy, invalidResponse},
+        "only failed operations log their native code without policy or response contents");
     engine.attachTUN(generation, -1, 1400);
     until([&] { return tunReplies.size() == 2; });
     check(tunReplies.last() == CoreEngine::RequestStatus::Unavailable, "fixture driver cannot accept a real TUN device");
@@ -259,7 +272,7 @@ int main(int argc, char **argv) {
     update(policy("1","5"), CoreEngine::RequestStatus::Stale);
     update(policy(generation,"1"), CoreEngine::RequestStatus::Success);
     engine.respond(answer);
-    until([&] { return rejected == 3; });
+    until([&] { return rejected == 4; });
     engine.respond(response(request, "cancel"));
     until([&] { return finished == 2; });
 
