@@ -205,7 +205,7 @@ func TestWorkerPanicIsReturnedAndJoined(t *testing.T) {
 
 func TestRefreshObservationsDistinguishTransientFailureAndExpiry(t *testing.T) {
 	observations := make(chan [2]string, 16)
-	c := NewClient(ClientOptions{Session: SessionOptions{SID: "old"}, Observe: func(stage, result string) { observations <- [2]string{stage, result} }})
+	c := NewClient(ClientOptions{Session: SessionOptions{SID: "old"}, Observe: func(stage, result string, _ error) { observations <- [2]string{stage, result} }})
 	defer c.Close()
 	calls := 0
 	c.startSessionRefresh(func(context.Context) (auth.LoginResult, error) {

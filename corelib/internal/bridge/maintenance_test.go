@@ -63,11 +63,13 @@ func TestOnlineMaintenanceAndIdleTrafficControls(t *testing.T) {
 			g := newGateway(t)
 			g.resumeCookies.Store(true)
 			g.probeDNS.Store(true)
-			observations := make(chan [2]string, 1024)
+			observations := make(chan event, 1024)
 			invalidated := make(chan struct{})
 			var invalidations, saves atomic.Int32
 			options := g.sessionOptions(t)
-			options.Client.Observe = func(stage, result string) { observations <- [2]string{stage, result} }
+			options.Client.Observe = func(stage, result string, cause error) {
+				observations <- event{Stage: stage, Result: result, Message: corelib.FailureDiagnostic(cause)}
+			}
 			options.Setup.SessionRefreshInterval = 15 * time.Millisecond
 			options.Setup.BestNodesRefreshInterval = time.Hour
 			options.Setup.SaveClientData = func([]byte) error { saves.Add(1); return nil }
@@ -90,7 +92,7 @@ func TestOnlineMaintenanceAndIdleTrafficControls(t *testing.T) {
 				t.Fatal("session startup timed out")
 			}
 			observationTimeout := corelib.TrafficProbeTimeout + 3*time.Second
-			wait := func(stage, result string) {
+			wait := func(stage, result string) string {
 				t.Helper()
 				// A renewal follows the preceding traffic probe on the same worker.
 				deadline := time.NewTimer(observationTimeout)
@@ -98,8 +100,8 @@ func TestOnlineMaintenanceAndIdleTrafficControls(t *testing.T) {
 				for {
 					select {
 					case observation := <-observations:
-						if observation == [2]string{stage, result} {
-							return
+						if observation.Stage == stage && observation.Result == result {
+							return observation.Message
 						}
 					case err := <-done:
 						t.Fatal("maintenance ended prematurely", err)
@@ -127,7 +129,9 @@ func TestOnlineMaintenanceAndIdleTrafficControls(t *testing.T) {
 				}
 			}
 			g.authConfigFails.Store(true)
-			wait("renewal", "failed")
+			if detail := wait("renewal", "failed"); detail != "authConfig HTTP status 503" {
+				t.Fatal("renewal failure detail", detail)
+			}
 			if invalidations.Load() != 0 || g.authCount.Load() != 1 {
 				t.Fatal("transient renewal failure invalidated authentication or replayed login")
 			}

@@ -245,16 +245,16 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 		options.Setup.BestNodesRefreshInterval = DefaultNodeRefreshInterval
 	}
 	trafficReady := make(chan struct{})
-	var probe func(context.Context) string
+	var probe func(context.Context) (string, error)
 	options.Setup.MaintainTraffic = func(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
 		case <-trafficReady:
 		}
-		result := probe(ctx)
+		result, err := probe(ctx)
 		if ctx.Err() == nil && clientOptions.Observe != nil {
-			clientOptions.Observe("traffic", result)
+			clientOptions.Observe("traffic", result, err)
 		}
 	}
 	if _, err = vpn.SetupContext(ctx, options.Setup); err != nil {
@@ -343,7 +343,7 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 		probeDNS = authorizedDNS(remoteDNS, dialer)
 	}
 	campusProbe := dialer.CampusOnly()
-	probe = func(ctx context.Context) string {
+	probe = func(ctx context.Context) (string, error) {
 		return trafficProbe(ctx, options.KeepAliveMode, options.KeepAliveURL, probeDNS, campusProbe, resolver, clientOptions.TLSConfig)
 	}
 	close(trafficReady)
@@ -354,7 +354,7 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 		} else if options.KeepAliveMode != "target" && probeDNS == nil {
 			result = "unavailable"
 		}
-		clientOptions.Observe("traffic", result)
+		clientOptions.Observe("traffic", result, nil)
 	}
 	select {
 	case err = <-vpn.Errors():

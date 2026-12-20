@@ -36,7 +36,7 @@ type ClientOptions struct {
 	AllowUnverifiedNodes bool
 	Language             string
 	Diagnostic           func(string)
-	Observe              func(stage, result string)
+	Observe              func(stage, result string, cause error)
 }
 
 type SetupOptions struct {
@@ -70,7 +70,7 @@ type Client struct {
 	failureOnce  sync.Once
 	language     string
 	diagnostic   func(string)
-	observe      func(string, string)
+	observe      func(string, string, error)
 	sessionMu    sync.RWMutex
 	sessionErr   error
 	refreshDone  chan struct{}
@@ -381,7 +381,7 @@ func (c *Client) SetupContext(ctx context.Context, options SetupOptions) (_ []by
 	var loginResult auth.LoginResult
 	if restore {
 		stage = "restore"
-		c.report("restore", "running")
+		c.report("restore", "running", nil)
 		c.DeviceID = clientAuthData.DeviceID
 		loginResult, err = sess.Login(nil, auth.LoginOptions{DeviceID: c.DeviceID, Cookies: clientAuthData.Cookies})
 		if err == nil && (loginResult.Username != expectedAccount || loginResult.SID == "") {
@@ -401,7 +401,7 @@ func (c *Client) SetupContext(ctx context.Context, options SetupOptions) (_ []by
 	}
 	if !restore {
 		stage = "authentication"
-		c.report("authentication", "running")
+		c.report("authentication", "running", nil)
 		c.DeviceID = initialDeviceID
 		if c.DeviceID == "" {
 			c.DeviceID = strings.ToLower(randHex(32))
@@ -412,7 +412,7 @@ func (c *Client) SetupContext(ctx context.Context, options SetupOptions) (_ []by
 		})
 		if err != nil {
 			if errors.Is(err, auth.ErrSignInRejected) {
-				c.report("authentication", "failed")
+				c.report("authentication", "failed", err)
 			}
 			return nil, err
 		}
@@ -449,9 +449,9 @@ func (c *Client) SetupContext(ctx context.Context, options SetupOptions) (_ []by
 		return nil, err
 	}
 	if restore {
-		c.report("restore", "succeeded")
+		c.report("restore", "succeeded", nil)
 	} else {
-		c.report("authentication", "succeeded")
+		c.report("authentication", "succeeded", nil)
 	}
 	// Verified authentication survives resource or tunnel setup failures.
 	if err := publishAuthentication(); err != nil {

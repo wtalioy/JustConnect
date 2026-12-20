@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QThread>
 #include "application/coreengine.h"
 
@@ -36,6 +37,7 @@ public:
 private:
     void startWorker();
     void deliver(quint64 serial, const QJsonObject &event, const QJsonObject &initialPolicy);
+    QHash<QString, QString> observationFailures;
     QThread thread;
     CoreEventPump *pump = nullptr;
     quint64 serial = 0;

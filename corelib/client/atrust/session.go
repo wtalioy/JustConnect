@@ -33,18 +33,18 @@ func (c *Client) startSessionRefresh(refresh func(context.Context) (auth.LoginRe
 				return
 			case <-timer.C:
 			}
-			c.report("renewal", "running")
+			c.report("renewal", "running", nil)
 			snapshot, err := refresh(c.lifecycleCtx)
 			if c.lifecycleCtx.Err() != nil {
 				return
 			}
 			if errors.Is(err, auth.ErrSessionInvalid) {
-				c.report("renewal", "required")
+				c.report("renewal", "required", err)
 				c.fail("session_renewal", err)
 				return
 			}
 			if err != nil {
-				c.report("renewal", "failed")
+				c.report("renewal", "failed", err)
 				if c.diagnostic != nil {
 					c.diagnostic("keepalive_retry")
 				}
@@ -55,7 +55,7 @@ func (c *Client) startSessionRefresh(refresh func(context.Context) (auth.LoginRe
 				continue
 			}
 			c.setSessionSID(snapshot.SID, nil)
-			c.report("renewal", "succeeded")
+			c.report("renewal", "succeeded", nil)
 
 			data.Cookies = snapshot.Cookies
 			if save != nil {
@@ -96,7 +96,7 @@ func FailureStage(err error) string {
 func (c *Client) fail(stage string, err error) {
 	c.failureOnce.Do(func() {
 		if errors.Is(err, auth.ErrSessionInvalid) {
-			c.report("authentication", "required")
+			c.report("authentication", "required", err)
 		}
 		c.setSessionSID("", err)
 		c.failures <- &terminalFailure{err, stage}
@@ -120,8 +120,8 @@ func (c *Client) startWorker(work func()) {
 	}()
 }
 
-func (c *Client) report(stage, result string) {
+func (c *Client) report(stage, result string, cause error) {
 	if c.observe != nil {
-		c.observe(stage, result)
+		c.observe(stage, result, cause)
 	}
 }

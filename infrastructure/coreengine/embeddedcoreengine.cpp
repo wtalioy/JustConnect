@@ -514,6 +514,7 @@ bool EmbeddedCoreEngine::start(const ConnectionOptions &connectionOptions, Opera
     if (active) return false;
     if (!pump) startWorker();
     active = true; stopping = false;
+    observationFailures.clear();
     pump->cancelled.store(false);
     const auto id = ++serial;
     auto config = configurationBytes(connectionOptions, operation);
@@ -748,8 +749,18 @@ void EmbeddedCoreEngine::deliver(quint64 id, const QJsonObject &event, const QJs
         const auto stage=event["stage"].toString(), result=event["result"].toString();
         const auto observed=QDateTime::fromString(event["observed_at"].toString(),Qt::ISODateWithMs);
         if (QStringList{"authentication","restore","renewal","traffic","nodes","tunnel"}.contains(stage)
-            && QStringList{"running","succeeded","failed","required","disabled","unavailable","unknown"}.contains(result) && observed.isValid())
+            && QStringList{"running","succeeded","failed","required","disabled","unavailable","unknown"}.contains(result) && observed.isValid()) {
+            if (result == "failed" || (result == "unavailable" && event.contains("message"))) {
+                const auto detail = ("result=" + result + ' ' + event["message"].toString()).trimmed();
+                if (observationFailures.value(stage) != detail) {
+                    observationFailures.insert(stage, detail);
+                    qWarning().noquote() << "core_observation" << "stage=" + stage << detail;
+                }
+            } else if (result == "succeeded" && observationFailures.remove(stage)) {
+                qInfo().noquote() << "core_observation" << "stage=" + stage << "result=recovered";
+            }
             emit observation(stage,result,observed);
+        }
     }
     else if (type == "auth_methods") emit authMethodsReady(event["methods"].toArray());
     else if (type == "diagnostic") emit diagnostic(event["code"].toString());

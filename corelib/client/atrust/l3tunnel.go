@@ -386,7 +386,7 @@ func (t *L3Tunnel) connectWithRetry(nodeGroupID string, call *l3TunnelConnectCal
 			}
 		}
 		budget.attempts = attempt + 1
-		t.client.report("tunnel", "running")
+		t.client.report("tunnel", "running", nil)
 		conn, err := t.connectConn(nodeGroupID)
 		if errors.Is(err, auth.ErrSessionInvalid) {
 			t.client.fail(fmt.Sprintf("l3_connect attempt=%d", budget.attempts), err)
@@ -395,7 +395,7 @@ func (t *L3Tunnel) connectWithRetry(nodeGroupID string, call *l3TunnelConnectCal
 		}
 		if err == nil {
 			budget.readyAt = time.Now()
-			t.client.report("tunnel", "succeeded")
+			t.client.report("tunnel", "succeeded", nil)
 			t.finishConnect(nodeGroupID, call, conn, nil)
 			return
 		}
@@ -404,7 +404,7 @@ func (t *L3Tunnel) connectWithRetry(nodeGroupID string, call *l3TunnelConnectCal
 			t.finishConnect(nodeGroupID, call, nil, context.Canceled)
 			return
 		}
-		t.client.report("tunnel", "failed")
+		t.client.report("tunnel", "failed", err)
 		if budget.attempts >= maxRecoveryAttempts || !client.RetryableTransportError(err) {
 			t.client.fail(fmt.Sprintf("l3_connect attempt=%d", budget.attempts), err)
 			t.finishConnect(nodeGroupID, call, nil, err)

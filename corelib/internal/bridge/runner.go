@@ -47,7 +47,11 @@ func RunProtocol(ctx context.Context, config Config, host *Session) Status {
 		tlsPolicy.RootCAs = roots
 	}
 	options := corelib.Options{
-		Client:   atrust.ClientOptions{TLSConfig: tlsPolicy, AllowUnverifiedNodes: config.TLS.AllowUnverifiedNodes, Language: config.Network.Language, Diagnostic: func(code string) { host.Diagnostic(code) }, Observe: func(stage, result string) { host.Observe(stage, result) }},
+		Client: atrust.ClientOptions{
+			TLSConfig: tlsPolicy, AllowUnverifiedNodes: config.TLS.AllowUnverifiedNodes, Language: config.Network.Language,
+			Diagnostic: func(code string) { host.Diagnostic(code) },
+			Observe:    func(stage, result string, cause error) { host.Observe(stage, result, cause) },
+		},
 		Setup:    atrust.SetupOptions{AuthID: config.Auth.AuthID, AuthSubType: config.Auth.SubType, ServerAddress: config.Server.Host, ServerPort: int(config.Server.Port), LoginMethod: method, TOTPSecret: config.Auth.TOTPSecret, ChallengeHandler: challengeHandler(ctx, host)},
 		Underlay: underlay.Options{InterfaceName: config.Network.Interface, AutoDetect: config.Network.AutoDetect, LocalDNSServer: config.Network.LocalDNS, ControllerAddress: config.Network.ControllerAddress},
 		SOCKS:    config.Listeners.SOCKS, HTTP: config.Listeners.HTTP, SecondaryDNS: config.Network.SecondaryDNS, DNSCacheTTL: uint64(config.Network.DNSCacheTTL), DisableRemoteDNS: config.Network.DisableRemoteDNS,
@@ -162,7 +166,7 @@ func RunProtocol(ctx context.Context, config Config, host *Session) Status {
 }
 
 func certificateDiagnostics(failure *tls.CertificateVerificationError) []string {
-	codes := []string{certificateDiagnostic(failure.Err)}
+	codes := []string{corelib.FailureDiagnostic(failure)}
 	if len(failure.UnverifiedCertificates) == 0 {
 		return codes
 	}
@@ -174,22 +178,6 @@ func certificateDiagnostics(failure *tls.CertificateVerificationError) []string 
 		codes = append(codes, "tls_peer_self_signed")
 	}
 	return codes
-}
-
-func certificateDiagnostic(err error) string {
-	var authority x509.UnknownAuthorityError
-	var hostname x509.HostnameError
-	var invalid x509.CertificateInvalidError
-	switch {
-	case errors.As(err, &authority):
-		return "tls_unknown_authority"
-	case errors.As(err, &hostname):
-		return "tls_hostname_mismatch"
-	case errors.As(err, &invalid) && invalid.Reason == x509.Expired:
-		return "tls_certificate_time_invalid"
-	default:
-		return "tls_certificate_invalid"
-	}
 }
 
 func challengeHandler(ctx context.Context, host *Session) authchallenge.Handler {

@@ -321,7 +321,7 @@ func (s *Session) cacheEvent(e event) Status {
 }
 
 // Observe coalesces each maintenance stage, independently of the diagnostic budget.
-func (s *Session) Observe(stage, result string) Status {
+func (s *Session) Observe(stage, result string, cause error) Status {
 	switch stage {
 	case "authentication", "restore", "renewal", "traffic", "nodes", "tunnel":
 	default:
@@ -332,6 +332,7 @@ func (s *Session) Observe(stage, result string) Status {
 	default:
 		return InvalidArgument
 	}
+	detail := corelib.FailureDiagnostic(cause)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.accepting() {
@@ -348,7 +349,7 @@ func (s *Session) Observe(stage, result string) Status {
 	}
 	clear(s.queue[len(kept):])
 	s.queue = kept
-	return s.push(event{Type: "observation", Stage: stage, Result: result, ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)})
+	return s.push(event{Type: "observation", Stage: stage, Result: result, Message: detail, ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)})
 }
 
 // Diagnostic accepts stable codes, never arbitrary server responses or credentials.

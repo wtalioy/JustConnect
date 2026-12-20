@@ -138,17 +138,17 @@ func (c *Client) updateBestNodes(ctx context.Context, interval time.Duration) {
 		case <-ticker.C:
 		}
 
-		c.report("nodes", "running")
+		c.report("nodes", "running", nil)
 		bestNodes, err := getBestNodes(ctx, c.NodeGroups, c.underlayDialer.DialContext, c.nodeTLSPolicy)
 		if ctx.Err() != nil {
 			return
 		}
 		if err != nil {
-			c.report("nodes", "failed")
+			c.report("nodes", "failed", err)
 			c.fail("node_refresh", err)
 			return
 		}
-		c.report("nodes", "succeeded")
+		c.report("nodes", "succeeded", nil)
 		c.BestNodesRWMutex.Lock()
 		c.BestNodes = bestNodes
 		c.BestNodesRWMutex.Unlock()
