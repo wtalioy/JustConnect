@@ -517,9 +517,20 @@ func TestActiveTUNAddressesDuringDNSPublication(t *testing.T) {
 		flows: make(map[tunFlow]struct{}), publishingDNS: make(map[dnsPublication]int),
 	}
 	listeners := &Listeners{tun: ingress}
+	ingress.owner = listeners
 	for port, last := range []byte{1, 2, 3, 3, 11} {
 		id := stack.TransportEndpointID{LocalAddress: tcpip.AddrFrom4([4]byte{192, 0, 2, last}), RemotePort: uint16(port + 1)}
 		ingress.flows[tunFlow{udp.ProtocolNumber, id}] = struct{}{}
+	}
+	flows := listeners.ActiveTUNAddresses()
+	key := tunFlow{udp.ProtocolNumber, stack.TransportEndpointID{LocalAddress: tcpip.AddrFrom4([4]byte{192, 0, 2, 5})}}
+	ingress.startFlow(key)
+	if got := listeners.ActiveTUNAddresses(); !slices.Equal(got, []string{"192.0.2.11", "192.0.2.3", "192.0.2.5"}) {
+		t.Fatal("new flow was not visible", got)
+	}
+	ingress.release(key)
+	if !slices.Equal(flows, []string{"192.0.2.11", "192.0.2.3"}) || !slices.Equal(listeners.ActiveTUNAddresses(), flows) {
+		t.Fatal("flow release changed a previous snapshot or retained an address")
 	}
 	ingress.publishingDNS[dnsPublication{address: netip.MustParseAddr("192.0.2.3")}] = 1
 	ingress.publishingDNS[dnsPublication{address: netip.MustParseAddr("192.0.2.7")}] = 2
@@ -527,6 +538,10 @@ func TestActiveTUNAddressesDuringDNSPublication(t *testing.T) {
 	want := []string{"192.0.2.11", "192.0.2.3", "192.0.2.7"}
 	if got := listeners.ActiveTUNAddresses(); !slices.Equal(got, want) {
 		t.Fatalf("flow and DNS holds must merge in stable order without local or original addresses: %v", got)
+	}
+	clear(ingress.publishingDNS)
+	if !slices.Equal(listeners.ActiveTUNAddresses(), flows) {
+		t.Fatal("completed DNS publication kept a stale route")
 	}
 }
 
