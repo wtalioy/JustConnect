@@ -67,10 +67,20 @@ WindowsNetworkHelperClient::WindowsNetworkHelperClient(QObject *parent,Authoriza
 {
     connect(&launcher,&QProcess::readyReadStandardOutput,this,[this]{
         launchOutput+=launcher.readAllStandardOutput();
-        if(launchOutput.size()>WindowsNetworkContract::MaxMessageBytes){launcher.kill();complete({Status::Failed,"Invalid Windows authorization reply."});}
+        if(launchOutput.size()>WindowsNetworkContract::MaxMessageBytes){
+            qWarning("windows_helper authorize oversized_reply bytes=%lld",qint64(launchOutput.size()));
+            launcher.kill();complete({Status::Failed,"Invalid Windows authorization reply."});
+        }
     });
     connect(&launcher,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),this,[this]{launcherFinished();});
-    connect(&launcher,&QProcess::errorOccurred,this,[this](QProcess::ProcessError error){if(error==QProcess::FailedToStart && current==State::Authorizing)complete({Status::Unsupported,"Windows network helper is unavailable."});});
+    connect(&launcher,&QProcess::errorOccurred,this,[this](QProcess::ProcessError error){
+        if(error!=QProcess::FailedToStart)return;
+        if(current==State::Cancelling){launcherFinished();return;}
+        if(current==State::Authorizing){
+            qWarning("windows_helper authorize start_failed process_error=%d",int(error));
+            complete({Status::Unsupported,"Windows network helper is unavailable."});
+        }
+    });
     connect(&worker,&QFutureWatcher<Reply>::finished,this,[this]{
         if(current==State::Cancelling){stopMonitoring();native.reset();owners={};device={};configuration={};complete({Status::Cancelled,"Network permission operation cancelled.",true});return;}
         const auto reply=worker.result();owners=reply.owners;device=reply.device;
@@ -122,15 +132,19 @@ void WindowsNetworkHelperClient::launcherFinished(){
     if(current==State::Cancelling){native.reset();owners={};complete({Status::Cancelled,"Network permission operation cancelled."});return;}
     if(current!=State::Authorizing)return;
     launchOutput+=launcher.readAllStandardOutput();
-    const auto object=QJsonDocument::fromJson(launchOutput).object();
+    QJsonParseError parse;
+    const auto object=QJsonDocument::fromJson(launchOutput,&parse).object();
     bool validHandle=false;
     const auto value=object["handle"].toString().toULongLong(&validHandle);
     if(launchOutput.size()>WindowsNetworkContract::MaxMessageBytes || object.size()!=4 || object["version"].toInteger(-1)!=WindowsNetworkContract::Protocol || object["session"].toString()!=text(session)
         || !validHandle || QString::number(value)!=object["handle"].toString() || !object["error"].isDouble()){
+        qWarning("windows_helper authorize invalid_reply exit_code=%d exit_status=%d bytes=%lld parse_error=%d offset=%d",
+            launcher.exitCode(),int(launcher.exitStatus()),qint64(launchOutput.size()),int(parse.error),parse.offset);
         complete({Status::Failed,"Invalid Windows authorization reply."});return;
     }
     const auto error=object["error"].toInteger(ERROR_INVALID_DATA);
     if(error<INT_MIN || error>MAXDWORD || launcher.exitStatus()!=QProcess::NormalExit || launcher.exitCode()!=(error?1:0)){
+        qWarning("windows_helper authorize invalid_result exit_code=%d exit_status=%d",launcher.exitCode(),int(launcher.exitStatus()));
         complete({Status::Failed,"Invalid Windows authorization result."});return;
     }
     authorized(serial,reinterpret_cast<HANDLE>(static_cast<quintptr>(value)),static_cast<DWORD>(error));
@@ -143,6 +157,9 @@ void WindowsNetworkHelperClient::authorized(quint64 generation,HANDLE server,DWO
         monitor=new QWinEventNotifier(server,this);
         connect(monitor,&QWinEventNotifier::activated,this,[this,generation](HANDLE){
             if(generation!=serial || !native || current==State::Closing || current==State::Cancelling)return;
+            DWORD code;
+            if(GetExitCodeProcess(native->server,&code))qWarning("windows_helper unexpected_exit code=%lu",code);
+            else {const auto error=GetLastError();qWarning("windows_helper read_exit_code win32=%lu",error);}
             stopMonitoring();native->stop();
             if(!worker.isRunning()){native.reset();device={};configuration={};setState(State::Idle);}
             emit ownershipLost({Status::Failed,"Windows network helper exited before cleanup was confirmed.",true});
@@ -171,6 +188,7 @@ void WindowsNetworkHelperClient::request(Operation next,const QUuid &owner,const
         Reply result;
         result.configuration=candidate;
         QElapsedTimer elapsed;elapsed.start();
+        struct InvalidReply { const char *field; };
         const char *phase="connect control channel";
         auto failed=[&](DWORD code){
             auto value=failure(code);
@@ -190,16 +208,16 @@ void WindowsNetworkHelperClient::request(Operation next,const QUuid &owner,const
             if(reply.size()!=7 || reply["version"].toInteger(-1)!=WindowsNetworkContract::Protocol || reply["session"].toString()!=text(id)
                 || reply["operation"].toString()!=name(next) || !reply["ok"].isBool() || !reply["error"].isDouble() || !reply["owners"].isArray()
                 || (!reply["device"].isNull() && !reply["device"].isObject()))
-                throw std::runtime_error("Invalid Windows control response");
+                throw InvalidReply{"envelope"};
             if(!reply["ok"].toBool()){
                 phase="execute helper operation";
                 result.result=failed(static_cast<DWORD>(reply["error"].toInteger(ERROR_INVALID_DATA)));
             }
             else{
-                if(reply["error"].toInteger(-1)!=0)throw std::runtime_error("Inconsistent Windows control response");
+                if(reply["error"].toInteger(-1)!=0)throw InvalidReply{"error"};
                 for(const auto &item:reply["owners"].toArray()){
                     const auto record=item.toObject();const auto value=record["owner"].toString();const QUuid uuid(value);const auto phase=record["phase"].toString();
-                    if(record.size()!=3 || uuid.isNull() || text(uuid)!=value || !record["live"].isBool() || (phase!="declared" && phase!="restoring" && phase!="restored"))throw std::runtime_error("Invalid Windows ownership receipt");
+                    if(record.size()!=3 || uuid.isNull() || text(uuid)!=value || !record["live"].isBool() || (phase!="declared" && phase!="restoring" && phase!="restored"))throw InvalidReply{"ownership_receipt"};
                     result.owners.append(record);
                 }
                 result.device=reply["device"].toObject();
@@ -208,19 +226,19 @@ void WindowsNetworkHelperClient::request(Operation next,const QUuid &owner,const
                     bool valid=false;const auto luid=result.device["luid"].toString().toULongLong(&valid);
                     const auto index=result.device["index"].toInteger(0);
                     if(result.device.size()!=10 || uuid.isNull() || text(uuid)!=value || !valid || !luid || QString::number(luid)!=result.device["luid"].toString()
-                        || index<=0 || index>MAXDWORD || result.device["name"].toString().isEmpty())throw std::runtime_error("Invalid owned device identity");
+                        || index<=0 || index>MAXDWORD || result.device["name"].toString().isEmpty())throw InvalidReply{"device_identity"};
                     const auto dns=result.device["dns_id"];
-                    if(!dns.isNull() && (QUuid(dns.toString()).isNull() || text(QUuid(dns.toString()))!=dns.toString()))throw std::runtime_error("Invalid owned DNS identity");
+                    if(!dns.isNull() && (QUuid(dns.toString()).isNull() || text(QUuid(dns.toString()))!=dns.toString()))throw InvalidReply{"dns_identity"};
                     if(!result.device["original_dns"].isArray() || !WindowsNetworkOwnership::bindingsMatch(candidate,result.device["original_dns"].toArray()))
-                        throw std::runtime_error("Original DNS bindings differ from the requested snapshot");
+                        throw InvalidReply{"original_dns"};
                     const auto times=result.device["setup_ms"].toArray();
-                    if(times.size()!=3)throw std::runtime_error("Invalid Windows setup timings");
+                    if(times.size()!=3)throw InvalidReply{"setup_ms"};
                     for(const auto &time:times)if(time.toInteger(-1)<0 || time.toInteger(-1)>MAXDWORD)
-                        throw std::runtime_error("Invalid Windows setup timing");
+                        throw InvalidReply{"setup_ms_item"};
                 }
                 if(next==Operation::Apply){
                     const auto expected=payload["configuration"].toObject();
-                    if(result.device["address"]!=expected["address"] || result.device["peer"]!=expected["peer"] || result.device["mtu"]!=expected["mtu"])throw std::runtime_error("Applied device configuration differs");
+                    if(result.device["address"]!=expected["address"] || result.device["peer"]!=expected["peer"] || result.device["mtu"]!=expected["mtu"])throw InvalidReply{"applied_device"};
                     phase="connect packet channel";
                     connection->connectPackets(id);
                     const auto times=result.device["setup_ms"].toArray();
@@ -236,11 +254,22 @@ void WindowsNetworkHelperClient::request(Operation next,const QUuid &owner,const
                     const HANDLE waits[]{connection->server,connection->cancelled};
                     const auto state=WaitForMultipleObjects(2,waits,FALSE,WindowsNetworkContract::ControlTimeoutMs);
                     if(state!=WAIT_OBJECT_0)throw std::system_error(state==WAIT_OBJECT_0+1?ERROR_OPERATION_ABORTED:state==WAIT_TIMEOUT?ERROR_TIMEOUT:GetLastError(),std::system_category());
-                    DWORD code=1;if(!GetExitCodeProcess(connection->server,&code) || code!=0)throw std::runtime_error("Windows control close failed");
+                    DWORD code;
+                    if(!GetExitCodeProcess(connection->server,&code))throw std::system_error(GetLastError(),std::system_category());
+                    if(code!=0){
+                        qWarning("windows_helper close exit_code=%lu",code);
+                        result.result={Status::Failed,"Windows control close failed."};
+                    }
                 }
             }
         }catch(const std::system_error &error){result.result=failed(error.code().value());}
-        catch(const std::exception &){result.result={Status::Failed,"Invalid Windows network control response."};}
+        catch(const InvalidReply &error){
+            qWarning("windows_helper operation=%s invalid_reply=%s elapsed_ms=%lld",name(next),error.field,elapsed.elapsed());
+            result.result={Status::Failed,"Invalid Windows network control response."};
+        }catch(const std::exception &){
+            qWarning("windows_helper operation=%s stage=%s elapsed_ms=%lld",name(next),phase,elapsed.elapsed());
+            result.result={Status::Failed,"Invalid Windows network control response."};
+        }
         if(!result.result.succeeded())result.result.mayHaveChanged=next!=Operation::Inspect;
         if(next!=Operation::Routes && next!=Operation::Extend)
             qInfo().noquote()<<QStringLiteral("Windows network %1: %2, %3 ms").arg(name(next),result.result.succeeded()?"completed":"failed").arg(elapsed.elapsed());
