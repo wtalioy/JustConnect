@@ -129,9 +129,9 @@ int main(int argc,char **argv) {
         "the script excludes sign-in names and never embeds individual export outcomes");
 
     const auto globalScript = directory.filePath("Script.js");
-    const auto writeScript = [&](const QByteArray &content) {
-        QFile file(globalScript);
-        check(file.open(QIODevice::WriteOnly) && file.write(content)==content.size(),"write the fixture script");
+    const auto writeFile = [](const QString &name, const QByteArray &content) {
+        QFile file(name);
+        check(file.open(QIODevice::WriteOnly) && file.write(content)==content.size() && file.flush(),"write the fixture script");
     };
     const auto read = [](const QString &name) {
         QFile file(name);
@@ -142,7 +142,7 @@ int main(int argc,char **argv) {
         "var calls = 0; var addJustConnect = 'keep';\r\n"
         "const main = (config, profileName) => ({...config, name: profileName, calls: ++globalThis.calls,\r\n"
         "  originalValue: addJustConnect, rules: ['MATCH,DIRECT']}); // no final newline";
-    writeScript(original);
+    writeFile(globalScript,original);
     using ImportResult = ClashExtension::ImportResult;
     const auto initialExport=ClashExtension::prepare(local,"Fudan",snapshot);
     check(!ClashExtension::hasIntegration(globalScript) && ClashExtension::removeScript(globalScript)==ImportResult::Conflict
@@ -170,32 +170,26 @@ int main(int argc,char **argv) {
 
     const auto node=QStandardPaths::findExecutable("node");
     if (!node.isEmpty()) {
-        QProcess imported;
-        imported.start(node,{"-e",R"JS(
+        // Run both checks in one process, keeping the imported profile in its own JS context.
+        const auto checks = directory.filePath("verify.cjs");
+        writeFile(checks,script.toUtf8()+R"JS(
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const vm = require('node:vm');
-const script = fs.readFileSync(process.argv[1], 'utf8');
-const code = `try {
-  ${script};
-  JSON.stringify(main({proxies: []}, 'Current profile') || '')
-} catch (error) { throw error; }`;
-const result = JSON.parse(vm.runInNewContext(code));
-assert.equal(result.name, 'Current profile');
-assert.equal(result.calls, 1);
-assert.equal(result.originalValue, 'keep');
-assert.deepEqual(result.proxies, [{name:'Fudan', type:'socks5', server:'127.0.0.1', port:32084, udp:true}]);
-assert.ok(result.rules[0].endsWith(',Fudan'));
-assert.equal(result.rules.at(-1), 'MATCH,DIRECT');
-)JS",globalScript});
-        check(imported.waitForFinished() && imported.exitCode()==0,
-            ("evaluate the original and imported rules in the Verge entry flow: " + imported.readAllStandardError()).constData());
-        QProcess js;
-        js.start(node,{"-"});
-        check(js.waitForStarted(),"start JavaScript runtime");
-        js.write(script.toUtf8());
-        js.write(R"JS(
-const assert = require("node:assert/strict");
+{
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const script = fs.readFileSync(process.argv[2], 'utf8');
+  const code = `try {
+    ${script};
+    JSON.stringify(main({proxies: []}, 'Current profile') || '')
+  } catch (error) { throw error; }`;
+  const result = JSON.parse(vm.runInNewContext(code));
+  assert.equal(result.name, 'Current profile');
+  assert.equal(result.calls, 1);
+  assert.equal(result.originalValue, 'keep');
+  assert.deepEqual(result.proxies, [{name:'Fudan', type:'socks5', server:'127.0.0.1', port:32084, udp:true}]);
+  assert.ok(result.rules[0].endsWith(',Fudan'));
+  assert.equal(result.rules.at(-1), 'MATCH,DIRECT');
+}
 const original = {name:"复旦大学", type:"http", server:"example.net", port:80};
 const groups = [{name:"复旦大学 2", type:"select", proxies:["DIRECT"]}];
 const rules = ["DOMAIN-SUFFIX,example.edu,DIRECT", "MATCH,DIRECT"];
@@ -225,18 +219,23 @@ function existingScript(config) {
 }
 assert.deepEqual(existingScript({}).rules.slice(-2), ["DOMAIN,keep.example,DIRECT", "MATCH,DIRECT"]);
 )JS");
-        js.closeWriteChannel();
+        std::cout << "Checking imported and standalone Clash rules with Node" << std::endl;
+        QProcess js;
+        js.setProcessChannelMode(QProcess::ForwardedChannels);
+        js.start(node,{checks,globalScript});
+        check(js.waitForStarted(),"start JavaScript runtime");
         check(js.waitForFinished(),"Clash script test finished");
-        check(js.exitStatus()==QProcess::NormalExit && js.exitCode()==0,js.readAllStandardError().constData());
+        check(js.exitStatus()==QProcess::NormalExit && js.exitCode()==0,"evaluate imported and standalone Clash rules");
+        std::cout << "Both Clash checks passed" << std::endl;
     }
     const auto editedOutside = updatedImport + "\n// new user content outside the managed script\n";
-    writeScript(editedOutside);
+    writeFile(globalScript,editedOutside);
     check(ClashExtension::importScript(globalScript,initialExport)==ImportResult::Conflict
         && read(globalScript)==editedOutside && read(globalScript+".justconnect.bak")==original,
         "refuse a changed managed layout without deleting external edits");
     auto editedGenerated=updatedImport;
     editedGenerated.replace("const baseName = node.name;", "const baseName = 'user-edited';");
-    writeScript(editedGenerated);
+    writeFile(globalScript,editedGenerated);
     check(ClashExtension::importScript(globalScript,initialExport)==ImportResult::Conflict
         && ClashExtension::removeScript(globalScript)==ImportResult::Conflict && read(globalScript)==editedGenerated,
         "both update and removal preserve external edits inside generated code");
@@ -247,10 +246,10 @@ assert.deepEqual(existingScript({}).rules.slice(-2), ["DOMAIN,keep.example,DIREC
     legacy.remove(checksum,legacy.indexOf('\n',checksum)+1-checksum);
     auto editedLegacy=legacy;
     editedLegacy.replace("const originalRules", "let originalRules");
-    writeScript(editedLegacy);
+    writeFile(globalScript,editedLegacy);
     check(ClashExtension::removeScript(globalScript)==ImportResult::Conflict && read(globalScript)==editedLegacy,
         "legacy script edits are never stripped by marker position alone");
-    writeScript(legacy);
+    writeFile(globalScript,legacy);
     check(ClashExtension::importScript(globalScript,initialExport)==ImportResult::Saved
         && read(globalScript)==firstImport && read(globalScript+".justconnect.legacy.bak")==legacy,
         "v0.1.0 scripts migrate only after reproducing the generated section and keeping the old bytes");
@@ -259,7 +258,7 @@ assert.deepEqual(existingScript({}).rules.slice(-2), ["DOMAIN,keep.example,DIREC
     custom.replace("['MATCH,DIRECT']","['DOMAIN,custom.campus.test,DIRECT', 'MATCH,DIRECT']");
     auto editedOriginal=updatedImport;
     editedOriginal.replace(original.sliced(3),custom.sliced(3));
-    writeScript(editedOriginal);
+    writeFile(globalScript,editedOriginal);
     check(ClashExtension::importScript(globalScript,initialExport)==ImportResult::Saved
         && read(globalScript).contains(custom.sliced(3)) && read(globalScript+".justconnect.bak")==original,
         "refresh retains in-place user rule edits and never replaces the original backup");
