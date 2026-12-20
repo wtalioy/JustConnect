@@ -175,15 +175,14 @@ func (f *inboundFrame) release() {
 }
 
 func newL3TunnelConn(ctx context.Context, dialTLS func(context.Context, string, string) (*tls.Conn, error), addr string, info clientInfo, signKeyHex string, conntrackMgr *conntrackMgr, onVIP func([]net.IP)) (*l3TunnelConn, error) {
+	signKey, err := hex.DecodeString(signKeyHex)
+	if err != nil {
+		return nil, fmt.Errorf("invalid sign key: %w", err)
+	}
+
 	tlsConn, err := dialTLS(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err
-	}
-
-	signKey, err := hex.DecodeString(signKeyHex)
-	if err != nil {
-		_ = tlsConn.Close()
-		return nil, fmt.Errorf("invalid sign key: %w", err)
 	}
 
 	c := &l3TunnelConn{
@@ -199,8 +198,8 @@ func newL3TunnelConn(ctx context.Context, dialTLS func(context.Context, string, 
 		heartbeatInterval:  defaultHeartbeatInterval,
 		heartbeatMissLimit: defaultHeartbeatMissLimit,
 	}
-	if err := c.withContextDeadline(ctx, c.authTunnel); err != nil {
-		_ = c.Close()
+	deadline, _ := ctx.Deadline()
+	if err := tunnelHandshake(ctx, tlsConn, deadline, c.authTunnel); err != nil {
 		return nil, err
 	}
 
@@ -208,31 +207,6 @@ func newL3TunnelConn(ctx context.Context, dialTLS func(context.Context, string, 
 	c.startWorker(c.readLoop)
 	c.startWorker(c.heartbeatLoop)
 	return c, nil
-}
-
-func (c *l3TunnelConn) withContextDeadline(ctx context.Context, operation func() error) error {
-	stopCancel := context.AfterFunc(ctx, func() { _ = c.tlsConn.Close() })
-	defer stopCancel()
-	deadline, ok := ctx.Deadline()
-	if !ok {
-		err := operation()
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return err
-	}
-	if err := c.tlsConn.SetDeadline(deadline); err != nil {
-		return err
-	}
-	operationErr := operation()
-	if ctx.Err() != nil {
-		operationErr = ctx.Err()
-	}
-	clearErr := c.tlsConn.SetDeadline(time.Time{})
-	if operationErr != nil {
-		return operationErr
-	}
-	return clearErr
 }
 
 func (c *l3TunnelConn) Close() error { return c.closeWithCause(nil) }

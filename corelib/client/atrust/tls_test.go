@@ -70,6 +70,50 @@ func TestDialTLSContextUsesCallerKeyLogWriter(t *testing.T) {
 	}
 }
 
+func unreadTLSPeer(t *testing.T, certs []tls.Certificate) *tls.Conn {
+	t.Helper()
+	local, remote := net.Pipe()
+	t.Cleanup(func() { _ = remote.Close() })
+	gateway := tls.Server(remote, &tls.Config{Certificates: certs, SessionTicketsDisabled: true})
+	conn := tls.Client(local, &tls.Config{InsecureSkipVerify: true})
+	ready := make(chan error, 1)
+	go func() { ready <- gateway.Handshake() }()
+	if err := conn.Handshake(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-ready; err != nil {
+		t.Fatal(err)
+	}
+	return conn
+}
+
+func TestTunnelHandshakeCancellationDoesNotWaitForUnreadPeer(t *testing.T) {
+	server := httptest.NewTLSServer(nil)
+	defer server.Close()
+	synctest.Test(t, func(t *testing.T) {
+		for _, blocked := range []bool{true, false} {
+			conn := unreadTLSPeer(t, server.TLS.Certificates)
+			ctx, cancel := context.WithCancel(t.Context())
+			start := time.Now()
+			err := tunnelHandshake(ctx, conn, time.Time{}, func() error {
+				if !blocked {
+					cancel()
+					return nil
+				}
+				time.AfterFunc(time.Millisecond, cancel)
+				_, err := conn.Read(make([]byte, 1))
+				return err
+			})
+			if !errors.Is(err, context.Canceled) || time.Since(start) >= time.Second {
+				t.Fatal("cancelled handshake", blocked, err, time.Since(start))
+			}
+			if err := conn.SetDeadline(time.Now()); err == nil {
+				t.Fatal("cancelled handshake retained the transport")
+			}
+		}
+	})
+}
+
 func TestTLSShutdownBoundsUnreadPeersAndStillJoinsTunnels(t *testing.T) {
 	server := httptest.NewTLSServer(nil)
 	defer server.Close()
@@ -80,18 +124,7 @@ func TestTLSShutdownBoundsUnreadPeersAndStillJoinsTunnels(t *testing.T) {
 			c.tcpConns = make(map[*tcpTunnelConn]struct{})
 			c.l3Tunnel = &L3Tunnel{client: c, conns: make(map[string]*l3TunnelConn)}
 			for _, name := range []string{"first", "second", "third"} {
-				local, remote := net.Pipe()
-				defer remote.Close()
-				gateway := tls.Server(remote, &tls.Config{Certificates: server.TLS.Certificates, SessionTicketsDisabled: true})
-				conn := tls.Client(local, &tls.Config{InsecureSkipVerify: true})
-				ready := make(chan error, 1)
-				go func() { ready <- gateway.Handshake() }()
-				if err := conn.Handshake(); err != nil {
-					t.Fatal(err)
-				}
-				if err := <-ready; err != nil {
-					t.Fatal(err)
-				}
+				conn := unreadTLSPeer(t, server.TLS.Certificates)
 				if mode != "tcp" {
 					c.l3Tunnel.conns[name] = &l3TunnelConn{tlsConn: conn, closeCh: make(chan struct{})}
 				} else {

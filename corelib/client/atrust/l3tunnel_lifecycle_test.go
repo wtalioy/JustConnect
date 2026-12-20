@@ -139,14 +139,15 @@ func TestTunnelAuthUsesContextDeadline(t *testing.T) {
 	ctx, cancel := context.WithDeadline(context.Background(), wantDeadline)
 	defer cancel()
 
-	if err := conn.withContextDeadline(ctx, func() error {
+	deadline, _ := ctx.Deadline()
+	if err := tunnelHandshake(ctx, conn.tlsConn, deadline, func() error {
 		deadlines := transport.recordedDeadlines()
 		if len(deadlines) != 1 || !deadlines[0].Equal(wantDeadline) {
 			t.Fatalf("active deadlines = %v, want [%v]", deadlines, wantDeadline)
 		}
 		return nil
 	}); err != nil {
-		t.Fatalf("withContextDeadline() error = %v", err)
+		t.Fatalf("tunnelHandshake() error = %v", err)
 	}
 	deadlines := transport.recordedDeadlines()
 	if len(deadlines) != 2 || !deadlines[1].IsZero() {
@@ -2059,7 +2060,7 @@ func TestTunnelAuthenticationCancellationWithoutDeadline(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- conn.withContextDeadline(ctx, func() error { _, err := conn.tlsConn.Read(make([]byte, 1)); return err })
+		done <- tunnelHandshake(ctx, conn.tlsConn, time.Time{}, func() error { _, err := conn.tlsConn.Read(make([]byte, 1)); return err })
 	}()
 	cancel()
 	select {

@@ -2,6 +2,7 @@ package atrust
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -185,25 +186,7 @@ func readSOCKS5ConnectReply(reader *bufio.Reader) (status byte, reuse bool, err 
 	return 0, header[2] == 0x01, nil
 }
 
-func waitForTCPConnectReply(ctx context.Context, conn net.Conn, reader *bufio.Reader) (reuse bool, err error) {
-	if err := ctx.Err(); err != nil {
-		return false, err
-	}
-
-	cancelDone := make(chan struct{})
-	stopCancel := context.AfterFunc(ctx, func() {
-		defer close(cancelDone)
-		_ = conn.Close()
-	})
-	defer func() {
-		if !stopCancel() {
-			<-cancelDone
-		}
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			err = ctxErr
-		}
-	}()
-
+func readTCPConnectReply(reader *bufio.Reader) (bool, error) {
 	serverHello := make([]byte, 2)
 	if _, err := io.ReadFull(reader, serverHello); err != nil {
 		return false, fmt.Errorf("failed to read tcp tunnel server hello: %w", err)
@@ -484,16 +467,6 @@ func (c *Client) DialTCP(ctx context.Context, addr *net.TCPAddr) (net.Conn, erro
 	if nodeAddr == "" {
 		return nil, fmt.Errorf("no available aTrust node for group %q: %w", nodeGroupID, client.ErrTCPNodeConnect)
 	}
-	conn, err := c.dialTunnelTLS(ctx, "tcp", nodeAddr)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", client.ErrTCPNodeConnect, err)
-	}
-	stopCancel := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	defer stopCancel()
-	if err := conn.SetDeadline(tcpTunnelHandshakeDeadline(ctx, time.Now())); err != nil {
-		_ = conn.Close()
-		return nil, fmt.Errorf("failed to set tcp tunnel handshake timeout: %w", err)
-	}
 	env := &tcpBrowserTrustEnv
 	if addr.Port == 22 {
 		env = &tcpSSHTrustEnv
@@ -504,7 +477,6 @@ func (c *Client) DialTCP(ctx context.Context, addr *net.TCPAddr) (net.Conn, erro
 
 	signKeyBytes, err := hex.DecodeString(c.SignKey)
 	if err != nil {
-		_ = conn.Close()
 		return nil, fmt.Errorf("invalid sign key: %w", err)
 	}
 	authRequest := tcpTunnelAuthRequest{
@@ -523,27 +495,29 @@ func (c *Client) DialTCP(ctx context.Context, addr *net.TCPAddr) (net.Conn, erro
 	}
 	msgBytes, err := marshalTCPTunnelAuthRequest(authRequest, signKeyBytes)
 	if err != nil {
-		_ = conn.Close()
 		return nil, err
 	}
-	if err := writeTCPTunnelRequest(conn, msgBytes, realDstHost, addr.Port, c.tcpTunnelZeroRTT); err != nil {
-		_ = conn.Close()
-		return nil, err
+	conn, err := c.dialTunnelTLS(ctx, "tcp", nodeAddr)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", client.ErrTCPNodeConnect, err)
 	}
-
 	tunnelConn := &tcpTunnelConn{
 		tlsConn: conn,
 		reader:  bufio.NewReader(conn),
 		raw:     !c.tcpTunnelZeroRTT,
 	}
-	reuse, waitErr := waitForTCPConnectReply(ctx, conn, tunnelConn.reader)
-	clearDeadlineErr := conn.SetDeadline(time.Time{})
+	var reuse bool
+	waitErr := tunnelHandshake(ctx, conn, tcpTunnelHandshakeDeadline(ctx, time.Now()), func() error {
+		if err := writeTCPTunnelRequest(conn, msgBytes, realDstHost, addr.Port, c.tcpTunnelZeroRTT); err != nil {
+			return err
+		}
+		var err error
+		reuse, err = readTCPConnectReply(tunnelConn.reader)
+		return err
+	})
 	if waitErr != nil {
 		if errors.Is(waitErr, auth.ErrSessionInvalid) {
 			c.fail("tcp_tunnel_auth", waitErr)
-		}
-		if ctx.Err() != nil {
-			waitErr = ctx.Err()
 		}
 		if c.diagnostic != nil && errors.Is(waitErr, client.ErrTCPTunnelDenied) {
 			code := "tcp_tunnel_ip_denied"
@@ -555,19 +529,14 @@ func (c *Client) DialTCP(ctx context.Context, addr *net.TCPAddr) (net.Conn, erro
 			}
 			c.diagnostic(code)
 		}
-		_ = conn.Close()
 		return nil, waitErr
-	}
-	if clearDeadlineErr != nil {
-		_ = conn.Close()
-		return nil, fmt.Errorf("failed to clear tcp tunnel handshake timeout: %w", clearDeadlineErr)
 	}
 	tunnelConn.reuse = c.tcpTunnelZeroRTT && reuse
 	c.tcpMu.Lock()
-	if c.lifecycleCtx.Err() != nil {
+	if err := cmp.Or(ctx.Err(), c.lifecycleCtx.Err()); err != nil {
 		c.tcpMu.Unlock()
-		_ = tunnelConn.Close()
-		return nil, context.Canceled
+		_ = conn.NetConn().Close()
+		return nil, err
 	}
 	if c.tcpConns == nil {
 		c.tcpConns = make(map[*tcpTunnelConn]struct{})

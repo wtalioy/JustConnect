@@ -419,7 +419,8 @@ func (t *L3Tunnel) finishConnect(nodeGroupID string, call *l3TunnelConnectCall, 
 	if t.connecting[nodeGroupID] != call {
 		t.connsMu.Unlock()
 		if conn != nil {
-			_ = conn.Close()
+			_ = conn.closeWithCause(context.Canceled)
+			conn.Wait()
 		}
 		return
 	}
@@ -436,7 +437,8 @@ func (t *L3Tunnel) finishConnect(nodeGroupID string, call *l3TunnelConnectCall, 
 	close(call.done)
 	t.connsMu.Unlock()
 	if err != nil && conn != nil {
-		_ = conn.Close()
+		_ = conn.closeWithCause(err)
+		conn.Wait()
 	} else if err == nil {
 		go func() {
 			defer t.workers.Done()

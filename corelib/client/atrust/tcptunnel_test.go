@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -151,8 +152,8 @@ func TestWaitForTCPConnectPreservesBufferedDownstreamData(t *testing.T) {
 	}()
 
 	reader := bufio.NewReader(client)
-	if _, err := waitForTCPConnectReply(context.Background(), client, reader); err != nil {
-		t.Fatalf("waitForTCPConnectReply() error = %v", err)
+	if _, err := readTCPConnectReply(reader); err != nil {
+		t.Fatalf("readTCPConnectReply() error = %v", err)
 	}
 	conn := &tcpTunnelConn{reader: reader}
 	got := make([]byte, len(payload))
@@ -626,9 +627,9 @@ func TestWaitForTCPConnectRequiresExactlyOneServerHello(t *testing.T) {
 			if test.name == "missing" {
 				response = append(append([]byte(nil), authResponse...), connectReply...)
 			}
-			_, err := waitForTCPConnectReply(context.Background(), &recordingConn{}, bufio.NewReader(bytes.NewReader(response)))
+			_, err := readTCPConnectReply(bufio.NewReader(bytes.NewReader(response)))
 			if err == nil || !strings.Contains(err.Error(), test.wantErr) {
-				t.Fatalf("waitForTCPConnectReply() error = %v, want %q", err, test.wantErr)
+				t.Fatalf("readTCPConnectReply() error = %v, want %q", err, test.wantErr)
 			}
 		})
 	}
@@ -652,7 +653,7 @@ func TestConnectReplyParserPreservesFollowingPayload(t *testing.T) {
 	}()
 
 	reader := bufio.NewReader(client)
-	reuse, err := waitForTCPConnectReply(context.Background(), client, reader)
+	reuse, err := readTCPConnectReply(reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -750,7 +751,7 @@ func runTCPConnectExchange(t *testing.T, status byte) error {
 		serverErrCh <- nil
 	}()
 
-	_, err := waitForTCPConnectReply(context.Background(), client, bufio.NewReader(client))
+	_, err := readTCPConnectReply(bufio.NewReader(client))
 	if serverErr := <-serverErrCh; serverErr != nil {
 		t.Fatalf("server exchange failed: %v", serverErr)
 	}
@@ -780,12 +781,12 @@ func TestWaitForTCPConnectStatus(t *testing.T) {
 			err := runTCPConnectExchange(t, test.status)
 			if test.wantErrMsg == "" {
 				if err != nil {
-					t.Fatalf("waitForTCPConnectReply() error = %v", err)
+					t.Fatalf("readTCPConnectReply() error = %v", err)
 				}
 				return
 			}
 			if err == nil || !strings.Contains(err.Error(), test.wantErrMsg) {
-				t.Fatalf("waitForTCPConnectReply() error = %v, want message %q", err, test.wantErrMsg)
+				t.Fatalf("readTCPConnectReply() error = %v, want message %q", err, test.wantErrMsg)
 			}
 		})
 	}
@@ -803,7 +804,8 @@ func (r *signalingReader) Read(p []byte) (int, error) {
 }
 
 func TestWaitForTCPConnectHonorsContextCancellation(t *testing.T) {
-	client, server := net.Pipe()
+	local, server := net.Pipe()
+	client := tls.Client(local, &tls.Config{InsecureSkipVerify: true})
 	defer client.Close()
 	defer server.Close()
 
@@ -812,14 +814,16 @@ func TestWaitForTCPConnectHonorsContextCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	resultCh := make(chan error, 1)
 	go func() {
-		_, err := waitForTCPConnectReply(ctx, client, reader)
-		resultCh <- err
+		resultCh <- tunnelHandshake(ctx, client, time.Time{}, func() error {
+			_, err := readTCPConnectReply(reader)
+			return err
+		})
 	}()
 
 	<-started
 	cancel()
 	if err := <-resultCh; !errors.Is(err, context.Canceled) {
-		t.Fatalf("waitForTCPConnectReply() error = %v, want context.Canceled", err)
+		t.Fatalf("readTCPConnectReply() error = %v, want context.Canceled", err)
 	}
 }
 
@@ -832,9 +836,9 @@ func TestWaitForTCPConnectRejectsMalformedResponse(t *testing.T) {
 		_, _ = server.Write([]byte{0x01, 0x00})
 	}()
 
-	_, err := waitForTCPConnectReply(context.Background(), client, bufio.NewReader(client))
+	_, err := readTCPConnectReply(bufio.NewReader(client))
 	if err == nil || !strings.Contains(err.Error(), "unexpected tcp tunnel server hello: 01 00") {
-		t.Fatalf("waitForTCPConnectReply() error = %v", err)
+		t.Fatalf("readTCPConnectReply() error = %v", err)
 	}
 }
 

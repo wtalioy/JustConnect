@@ -2,7 +2,6 @@ package atrust
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -84,16 +83,6 @@ func (c *Client) getIP(parent context.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
-	conn, err := c.dialTunnelTLS(ctx, "tcp", addr)
-	if err != nil {
-		return err
-	}
-	stopCancel := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	defer stopCancel()
-	defer func(conn *tls.Conn) {
-		_ = conn.Close()
-	}(conn)
-
 	sid, err := c.sessionSID()
 	if err != nil {
 		return err
@@ -103,21 +92,26 @@ func (c *Client) getIP(parent context.Context) error {
 		return fmt.Errorf("failed to marshal IP tunnel auth request: %w", err)
 	}
 	msg := wrapAuthReqData(authPayload, 1)
-	if _, err := conn.Write(msg); err != nil {
-		return err
-	}
-
-	if err := conn.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
-		return err
-	}
-	ip, err := readIPTunnelResponses(conn)
+	conn, err := c.dialTunnelTLS(ctx, "tcp", addr)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		return err
+	}
+	var ip net.IP
+	// This one-shot tunnel remains cancellable through its final TLS notification.
+	err = tunnelHandshake(ctx, conn, time.Time{}, func() error {
+		if _, err := conn.Write(msg); err != nil {
+			return err
 		}
+		var err error
+		ip, err = readIPTunnelResponses(conn)
+		if err == nil {
+			_ = conn.Close()
+		}
+		return err
+	})
+	if err != nil {
 		return err
 	}
 	c.setIP(ip)
-
 	return nil
 }
