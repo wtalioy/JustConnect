@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"net/netip"
+	"slices"
 	"time"
 )
 
@@ -74,9 +75,7 @@ func (s *Session) publishDNSRoutes(parent context.Context, generation uint64, ad
 		}
 		for index, item := range s.queue {
 			if item.request == pending.id {
-				copy(s.queue[index:], s.queue[index+1:])
-				s.queue[len(s.queue)-1] = queued{}
-				s.queue = s.queue[:len(s.queue)-1]
+				s.queue = slices.Delete(s.queue, index, index+1)
 				break
 			}
 		}

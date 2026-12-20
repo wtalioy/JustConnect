@@ -64,6 +64,7 @@ type queued struct {
 	request        uint64
 	diagnostic     bool
 	authentication bool
+	failed         bool
 	cacheAction    string
 	stage          string
 }
@@ -166,7 +167,11 @@ func (s *Session) push(e event) Status {
 		s.sequence--
 		return Limit
 	}
-	s.queue = append(s.queue, queued{data: data, request: e.RequestID, diagnostic: e.Type == "diagnostic", authentication: e.Type == "authentication", cacheAction: e.Action, stage: e.Stage})
+	s.queue = append(s.queue, queued{
+		data: data, request: e.RequestID, diagnostic: e.Type == "diagnostic",
+		authentication: e.Type == "authentication", cacheAction: e.Action,
+		stage: e.Stage, failed: e.observationFailed(),
+	})
 	s.notify()
 	return OK
 }
@@ -309,18 +314,18 @@ func (s *Session) cacheEvent(e event) Status {
 		return Limit
 	}
 	// A rejected session discards pending old saves; later saves follow invalidation.
-	kept := s.queue[:0]
-	for _, item := range s.queue {
-		if item.cacheAction == "" || (e.Action == "save" && item.cacheAction == "invalidate") {
-			kept = append(kept, item)
-		}
-	}
-	clear(s.queue[len(kept):])
-	s.queue = kept
+	s.queue = slices.DeleteFunc(s.queue, func(item queued) bool {
+		return item.cacheAction == "save" || (item.cacheAction == "invalidate" && e.Action == "invalidate")
+	})
 	return s.push(e)
 }
 
-// Observe coalesces each maintenance stage, independently of the diagnostic budget.
+func (e *event) observationFailed() bool {
+	return e.Result == "failed" || (e.Result == "unavailable" && e.Message != "")
+}
+
+// Observe keeps at most the last unread failure and the latest state per stage.
+// A fast reconnect must not erase its cause before the host reads it.
 func (s *Session) Observe(stage, result string, cause error) Status {
 	switch stage {
 	case "authentication", "restore", "renewal", "traffic", "nodes", "tunnel":
@@ -341,15 +346,11 @@ func (s *Session) Observe(stage, result string, cause error) Status {
 	if s.sequence >= math.MaxUint64-1 {
 		return Limit
 	}
-	kept := s.queue[:0]
-	for _, item := range s.queue {
-		if item.stage != stage {
-			kept = append(kept, item)
-		}
-	}
-	clear(s.queue[len(kept):])
-	s.queue = kept
-	return s.push(event{Type: "observation", Stage: stage, Result: result, Message: detail, ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)})
+	e := event{Type: "observation", Stage: stage, Result: result, Message: detail, ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	s.queue = slices.DeleteFunc(s.queue, func(item queued) bool {
+		return item.stage == stage && (!item.failed || e.observationFailed())
+	})
+	return s.push(e)
 }
 
 // Diagnostic accepts stable codes, never arbitrary server responses or credentials.

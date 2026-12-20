@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func TestObservationQueueKeepsLatestPerStageAndTerminal(t *testing.T) {
+func TestObservationQueueKeepsLastFailureLatestStateAndTerminal(t *testing.T) {
 	produced := make(chan struct{})
 	e := New(func(ctx context.Context, _ Config, s *Session) Status {
 		for i := 0; i < 1000; i++ {
@@ -16,7 +16,9 @@ func TestObservationQueueKeepsLatestPerStageAndTerminal(t *testing.T) {
 				return Internal
 			}
 		}
-		if s.Observe("renewal", "succeeded", nil) != OK || s.Observe("traffic", "disabled", nil) != OK || s.Observe("private-url", "succeeded", nil) != InvalidArgument {
+		if s.Observe("renewal", "running", nil) != OK || s.Observe("renewal", "succeeded", nil) != OK ||
+			s.Observe("traffic", "unavailable", &net.DNSError{IsTimeout: true}) != OK ||
+			s.Observe("traffic", "unavailable", nil) != OK || s.Observe("traffic", "disabled", nil) != OK || s.Observe("private-url", "succeeded", nil) != InvalidArgument {
 			return Internal
 		}
 		if s.Observe("tunnel", "failed", fmt.Errorf("private-url: %w", &net.DNSError{Name: "private-name", IsNotFound: true})) != OK {
@@ -38,12 +40,19 @@ func TestObservationQueueKeepsLatestPerStageAndTerminal(t *testing.T) {
 	if ev := read(t, e, h); ev.State != "starting" {
 		t.Fatal(ev)
 	}
+	if failure := read(t, e, h); failure.Type != "observation" || failure.Stage != "renewal" ||
+		failure.Result != "failed" || failure.Message != "deadline_exceeded" {
+		t.Fatal("rapid recovery erased pending failure", failure)
+	}
 	ev := read(t, e, h)
 	if ev.Type != "observation" || ev.Stage != "renewal" || ev.Result != "succeeded" || ev.Message != "" {
 		t.Fatal(ev)
 	}
 	if _, err := time.Parse(time.RFC3339Nano, ev.ObservedAt); err != nil {
 		t.Fatal(err)
+	}
+	if ev := read(t, e, h); ev.Stage != "traffic" || ev.Result != "unavailable" || ev.Message != "dns_timeout" {
+		t.Fatal("lost traffic probe error", ev)
 	}
 	if ev := read(t, e, h); ev.Stage != "traffic" || ev.Result != "disabled" {
 		t.Fatal(ev)
