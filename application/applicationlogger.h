@@ -13,6 +13,8 @@ public:
     explicit ApplicationLogger(QObject *parent = nullptr);
     ~ApplicationLogger() override;
 
+    static QString startMessage();
+    static QString endMessage();
     void appendCoreOutput(const QString &output);
 
 signals:

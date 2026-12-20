@@ -1,44 +1,50 @@
 #include "applicationlogfile.h"
 
-#include <QCoreApplication>
-#include <QDateTime>
+#include "application/applicationlogger.h"
 #include <QDebug>
 #include <QFileInfo>
 #include <QSaveFile>
-#include <QThread>
 
 namespace
 {
 constexpr qint64 MaxLogBytes = 1024 * 1024;
 constexpr auto PrivateLog = QFile::ReadOwner | QFile::WriteOwner;
-
-QString currentTimestamp()
-{
-    return QDateTime::currentDateTime().toString("yyyy/MM/dd hh:mm:ss");
-}
 }
 
 ApplicationLogFile::ApplicationLogFile(const QString &filePath, QObject *parent)
     : QObject(parent), file(filePath)
 {
-    if (QFileInfo(file).isSymLink() || !file.open(QIODevice::ReadWrite, PrivateLog)) {
+    if (QFileInfo(file).isSymLink()) {
+        qWarning() << "Rejected symbolic link for application log";
+        return;
+    }
+    if (!file.open(QIODevice::ReadWrite, PrivateLog)) {
         qWarning() << "Cannot open application log" << file.error();
         return;
     }
 #ifndef Q_OS_WIN
-    if (!file.setPermissions(PrivateLog)) { file.close(); return; }
+    if (!file.setPermissions(PrivateLog)) {
+        qWarning() << "Cannot restrict application log permissions" << file.error();
+        file.close();
+        return;
+    }
 #endif
     if (file.size() && !rotate()) {
         qWarning() << "Cannot archive application log, appending to current file";
         if (!file.seek(file.size())) { file.close(); return; }
     }
-    appendEntry("=== Log started at " + currentTimestamp() + " with " + QCoreApplication::applicationName()
-                + " " + QCoreApplication::applicationVersion() + " ===");
+    appendEntry(ApplicationLogger::startMessage());
 }
 
 ApplicationLogFile::~ApplicationLogFile()
 {
-    if (file.isOpen()) appendEntry("=== Log ended at " + currentTimestamp() + " ===");
+    if (file.isOpen()) appendEntry(ApplicationLogger::endMessage());
+}
+
+void ApplicationLogFile::attach(ApplicationLogger &logger)
+{
+    // A shutdown warning must reach disk even when the GUI no longer processes events.
+    connect(&logger, &ApplicationLogger::entryAdded, this, &ApplicationLogFile::appendEntry, Qt::DirectConnection);
 }
 
 bool ApplicationLogFile::rotate()
@@ -58,10 +64,7 @@ bool ApplicationLogFile::rotate()
 
 void ApplicationLogFile::appendEntry(const QString &entry)
 {
-    if (QThread::currentThread() != thread()) {
-        QMetaObject::invokeMethod(this, [this, entry] { appendEntry(entry); }, Qt::QueuedConnection);
-        return;
-    }
+    QMutexLocker locker(&mutex);
     if (!file.isOpen()) return;
     auto bytes = entry.toUtf8();
     if (!bytes.endsWith('\n')) bytes.append('\n');

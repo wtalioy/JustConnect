@@ -3,9 +3,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QIODevice>
-#include <QMetaObject>
 #include <QRecursiveMutex>
-#include <QThread>
 
 #include <cstdio>
 
@@ -16,7 +14,7 @@ QRecursiveMutex messageHandlerMutex;
 
 QString currentTimestamp()
 {
-    return QDateTime::currentDateTime().toString("yyyy/MM/dd hh:mm:ss");
+    return QDateTime::currentDateTime().toString("yyyy/MM/dd hh:mm:ss.zzz");
 }
 
 QString messageTypeName(QtMsgType type)
@@ -43,13 +41,7 @@ ApplicationLogger::ApplicationLogger(QObject *parent)
     : QObject(parent),
       standardOutput(stdout, QIODevice::WriteOnly)
 {
-    writeStandardOutput(
-        "=== Log started at " + currentTimestamp()
-        + " with " + QCoreApplication::applicationName()
-        + " " + QCoreApplication::applicationVersion()
-        + " ==="
-    );
-
+    writeStandardOutput(startMessage());
     {
         QMutexLocker locker(&messageHandlerMutex);
         messageHandlerTarget = this;
@@ -68,11 +60,23 @@ ApplicationLogger::~ApplicationLogger()
         }
     }
 
-    writeStandardOutput("=== Log ended at " + currentTimestamp() + " ===");
+    writeStandardOutput(endMessage());
+}
+
+QString ApplicationLogger::startMessage()
+{
+    return "=== Log started at " + currentTimestamp() + " with " + QCoreApplication::applicationName()
+        + " " + QCoreApplication::applicationVersion() + " ===";
+}
+
+QString ApplicationLogger::endMessage()
+{
+    return "=== Log ended at " + currentTimestamp() + " ===";
 }
 
 void ApplicationLogger::appendCoreOutput(const QString &output)
 {
+    QMutexLocker locker(&messageHandlerMutex);
     const auto prefix = "[CORE] " + currentTimestamp() + " ";
     auto entry = prefix + output;
     if (output.contains(u'\n')) entry.replace(u'\n', "\n" + prefix);
@@ -96,10 +100,6 @@ void ApplicationLogger::qtMessageHandler(
 
 void ApplicationLogger::publishEntry(const QString &entry)
 {
-    if (QThread::currentThread() != thread()) {
-        QMetaObject::invokeMethod(this, [this, entry] { publishEntry(entry); }, Qt::QueuedConnection);
-        return;
-    }
     emit entryAdded(entry);
     writeStandardOutput(entry);
 }

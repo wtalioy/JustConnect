@@ -351,7 +351,7 @@ if(BUILD_TESTING)
         tests/applicationlogfile_test.cpp
         infrastructure/logging/applicationlogfile.cpp)
     target_include_directories(applicationlogfile_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(applicationlogfile_test Qt::Core)
+    target_link_libraries(applicationlogfile_test Qt::Core justconnect_application)
     add_test(NAME applicationlogfile_test COMMAND applicationlogfile_test)
 
     add_executable(credentialaccess_test tests/credentialaccess_test.cpp infrastructure/settings/credentialaccess.cpp)

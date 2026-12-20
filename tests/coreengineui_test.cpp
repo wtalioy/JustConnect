@@ -161,7 +161,7 @@ static void manualCredentialsAndLateResults() {
     QWidget parent;QPushButton connectButton(&parent);QAction trayAction(&parent);
     auto *engine=new QueryEngine;ConnectionSession session(engine);SystemProxySession proxy(std::make_unique<ProxyBackend>());
     AuthDialogCoordinator dialogs(&parent);ApplicationLogger logger;QString logs;
-    QObject::connect(&logger,&ApplicationLogger::entryAdded,[&](const QString &entry){logs+=entry;});
+    QObject::connect(&logger,&ApplicationLogger::entryAdded,&logger,[&](const QString &entry){logs+=entry;});
     auto backend=std::make_unique<MemoryCredentialStore>();auto *store=backend.get();CredentialAccess access(std::move(backend));
     std::function<void()> beforeSource;
     ConnectionUiController controller(&parent,&connectButton,&trayAction,&session,&proxy,nullptr,&dialogs,&logger,
@@ -267,7 +267,7 @@ static void authenticationCacheLifecycle() {
     QWidget parent;QPushButton connectButton(&parent);QAction trayAction(&parent);
     auto *engine=new QueryEngine;ConnectionSession session(engine);SystemProxySession proxy(std::make_unique<ProxyBackend>());
     AuthDialogCoordinator dialogs(&parent);ApplicationLogger logger;QString logs;QStringList notices;
-    QObject::connect(&logger,&ApplicationLogger::entryAdded,[&](const QString &entry){logs+=entry;});
+    QObject::connect(&logger,&ApplicationLogger::entryAdded,&logger,[&](const QString &entry){logs+=entry;});
     auto backend=std::make_unique<MemoryCredentialStore>();auto *store=backend.get();CredentialAccess access(std::move(backend));
     ConnectionUiController controller(&parent,&connectButton,&trayAction,&session,&proxy,nullptr,&dialogs,&logger,
         &access,[&]{return &settings;},[&]{return CredentialAccess::source(settings,{});},
@@ -832,7 +832,7 @@ static void browserCookiesStayInLoginDialog() {
 
 static void browserValidatesCallbackNavigation() {
     ApplicationLogger logger;QString logs;
-    QObject::connect(&logger,&ApplicationLogger::entryAdded,[&](const QString &entry){logs+=entry;});
+    QObject::connect(&logger,&ApplicationLogger::entryAdded,&logger,[&](const QString &entry){logs+=entry;});
     QTcpServer server;check(server.listen(QHostAddress::LocalHost),"isolated SSO callback server");
     const auto base="http://127.0.0.1:"+QString::number(server.serverPort());int callbackRequests=0;
     QObject::connect(&server,&QTcpServer::newConnection,&server,[&] {

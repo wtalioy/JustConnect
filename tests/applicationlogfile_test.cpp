@@ -5,7 +5,9 @@
 #include <QProcess>
 #include <QTemporaryDir>
 #include <cstdlib>
+#include <thread>
 
+#include "application/applicationlogger.h"
 #include "infrastructure/logging/applicationlogfile.h"
 
 namespace
@@ -98,7 +100,9 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationVersion("1.0");
     if (argc == 3 && app.arguments().at(1) == "--abrupt-exit") {
         ApplicationLogFile log(app.arguments().at(2));
-        log.appendEntry("event=disconnect.wait");
+        ApplicationLogger logger;
+        log.attach(logger);
+        std::thread([] { qWarning("event=disconnect.wait"); }).join();
         std::_Exit(0);
     }
     return writesApplicationLogEntries() && preservesLastWaitAndLimitsHistory() ? 0 : 1;

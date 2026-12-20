@@ -15,7 +15,7 @@ bool publishesQtAndCoreEntries()
     QStringList entries;
     {
         ApplicationLogger logger;
-        QObject::connect(&logger, &ApplicationLogger::entryAdded,
+        QObject::connect(&logger, &ApplicationLogger::entryAdded, &logger,
                          [&entries](const QString &entry) { entries.append(entry); });
 
         qInfo().noquote() << "application event";
@@ -31,7 +31,7 @@ bool publishesQtAndCoreEntries()
         logger.appendCoreOutput("error output");
     }
 
-    const QString timestampPattern = R"(\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2})";
+    const QString timestampPattern = R"(\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}\.\d{3})";
     const bool entriesArePublished = entries.size() == 4
         && QRegularExpression(
                "^\\[INFO\\] " + timestampPattern + " application event$"

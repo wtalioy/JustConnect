@@ -71,12 +71,7 @@ int main(int argc, char *argv[])
 
     ApplicationLogFile applicationLogFile(ApplicationPaths::logFile());
     ApplicationLogger applicationLogger;
-    QObject::connect(
-        &applicationLogger,
-        &ApplicationLogger::entryAdded,
-        &applicationLogFile,
-        &ApplicationLogFile::appendEntry
-    );
+    applicationLogFile.attach(applicationLogger);
 
     MainWindow mainWindow(&applicationLogger, &applicationLogFile);
     if (!instanceLock.listenForActivation(&mainWindow, [&mainWindow] { mainWindow.restoreWindow(); }))
