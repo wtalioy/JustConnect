@@ -148,7 +148,7 @@ func TestOriginalDNSListenerPreservesSourceAndPublication(t *testing.T) {
 	}
 	select {
 	case addresses := <-publication:
-		if !slices.Equal(addresses, []netip.Addr{netip.MustParseAddr("203.0.113.9")}) || slices.Contains(p.ActiveTUNAddresses(), "203.0.113.9") || !slices.Contains(p.OriginalDNSRecords()["private.campus.test"], "203.0.113.9") {
+		if !slices.Equal(addresses, []netip.Addr{netip.MustParseAddr("203.0.113.9")}) || slices.Contains(p.ActiveTUNAddresses(), "203.0.113.9") || !slices.Contains(p.DNSRecords().Original["private.campus.test"], "203.0.113.9") {
 			t.Fatal("native DNS publication lost its pending exclusion", addresses)
 		}
 	case <-time.After(5 * time.Second):
@@ -176,7 +176,7 @@ func TestOriginalDNSListenerPreservesSourceAndPublication(t *testing.T) {
 				t.Fatal("public query lost its native source", reply, err)
 			}
 		}
-		if publications.Load() != before || slices.Contains(p.ActiveTUNAddresses(), "203.0.113.77") || len(p.OriginalDNSRecords()["outside.test"]) != 0 {
+		if publications.Load() != before || slices.Contains(p.ActiveTUNAddresses(), "203.0.113.77") || len(p.DNSRecords().Original["outside.test"]) != 0 {
 			t.Fatal("public DNS polluted protected bindings or capture routes")
 		}
 		campusBefore := campusQueries.Load()
@@ -239,7 +239,7 @@ func TestOriginalDNSListenerPreservesSourceAndPublication(t *testing.T) {
 	campusBefore := campusQueries.Load()
 	for _, qtype := range []uint16{dns.TypeA, dns.TypeAAAA} {
 		reply, _, err := (&dns.Client{Timeout: 5 * time.Second}).ExchangeContext(t.Context(), new(dns.Msg).SetQuestion("private.campus.test.", qtype), disabledListeners.OriginalDNSListeners()[iface])
-		if err != nil || len(reply.Answer) != 1 || reply.Answer[0].Header().Rrtype != qtype || campusQueries.Load() != campusBefore || len(disabled.CampusDNSRecords()) != 0 {
+		if err != nil || len(reply.Answer) != 1 || reply.Answer[0].Header().Rrtype != qtype || campusQueries.Load() != campusBefore || len(disabled.DNSRecords().Campus) != 0 {
 			t.Fatal("disabled campus DNS changed native resolution or created a campus grant", reply, err)
 		}
 	}

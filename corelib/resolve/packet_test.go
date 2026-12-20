@@ -56,7 +56,7 @@ func TestDomainDNSOverridesExactNamesWithoutCreatingGrants(t *testing.T) {
 			t.Fatalf("override was inherited by a child: %v", err)
 		}
 	}
-	if len(r.CampusDNSRecords()) != 0 {
+	if len(r.DNSRecords().Campus) != 0 {
 		t.Fatal("unlisted names gained campus DNS authorization")
 	}
 }

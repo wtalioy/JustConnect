@@ -88,18 +88,11 @@ func (s *Session) AttachTUN(device io.ReadWriteCloser, mtu uint32, publishDNSRou
 	return net.ErrClosed
 }
 
-func (s *Session) CampusDNSRecords() map[string][]string {
+func (s *Session) DNSRecords() resolve.DNSRecords {
 	if listeners := s.listeners.Load(); listeners != nil {
-		return listeners.CampusDNSRecords()
+		return listeners.DNSRecords()
 	}
-	return nil
-}
-
-func (s *Session) OriginalDNSRecords() map[string][]string {
-	if listeners := s.listeners.Load(); listeners != nil {
-		return listeners.OriginalDNSRecords()
-	}
-	return nil
+	return resolve.DNSRecords{}
 }
 
 func (s *Session) CanCaptureDNS(addresses []netip.Addr, current *policy.ProtectionPolicy) bool {

@@ -38,6 +38,7 @@ type Resolver struct {
 	nextDNSExpiry   int64
 	dnsBindings     map[netip.Addr][]dnsBinding
 	dnsBindingCount int
+	bindingView     atomic.Pointer[DNSRecords]
 
 	preferTCPUntil time.Time
 	useTCP         bool

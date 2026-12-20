@@ -217,7 +217,7 @@ func TestTUNOriginalDNSExcludesCaptureAndRejectsRecapturedData(t *testing.T) {
 	var publications atomic.Int32
 	if err := p.AttachTUN(device, 1400, func(_ context.Context, addresses []netip.Addr, exclude bool) error {
 		address := netip.MustParseAddr("203.0.113.9")
-		if !exclude || len(addresses) != 1 || slices.Contains(p.ActiveTUNAddresses(), addresses[0].String()) || (addresses[0] == address && (len(r.OriginalDNSRecords()["capture.original.test"]) != 0 || !slices.Contains(p.OriginalDNSRecords()["capture.original.test"], address.String()))) {
+		if !exclude || len(addresses) != 1 || slices.Contains(p.ActiveTUNAddresses(), addresses[0].String()) || (addresses[0] == address && (len(r.DNSRecords().Original["capture.original.test"]) != 0 || !slices.Contains(p.DNSRecords().Original["capture.original.test"], address.String()))) {
 			t.Error("original exclusion was absent or became a campus capture before acknowledgement", addresses)
 		}
 		if len(addresses) == 1 && addresses[0] == address {
@@ -257,7 +257,7 @@ func TestTUNOriginalDNSExcludesCaptureAndRejectsRecapturedData(t *testing.T) {
 			}
 		}
 	}
-	if queries.Load() != 2 || publications.Load() != 2 || len(r.CampusDNSRecords()) != 0 {
+	if queries.Load() != 2 || publications.Load() != 2 || len(r.DNSRecords().Campus) != 0 {
 		t.Fatal("original DNS created campus authority or lost its capture publication", queries.Load(), publications.Load())
 	}
 	for _, transport := range []string{"tcp", "udp"} {
@@ -272,12 +272,24 @@ func TestTUNOriginalDNSExcludesCaptureAndRejectsRecapturedData(t *testing.T) {
 	if _, err := p.tun.exchangeDNS(new(dns.Msg).SetQuestion("capture.original.test.", dns.TypeA), "udp"); err != nil {
 		t.Fatal(err)
 	}
-	if publications.Load() != 3 || slices.Contains(p.ActiveTUNAddresses(), "203.0.113.9") || len(r.OriginalDNSRecords()["capture.original.test"]) != 1 || len(r.CampusDNSRecords()) != 0 {
+	if publications.Load() != 3 || slices.Contains(p.ActiveTUNAddresses(), "203.0.113.9") || len(r.DNSRecords().Original["capture.original.test"]) != 1 || len(r.DNSRecords().Campus) != 0 {
 		t.Fatal("original publication did not hand over to the canonical binding", publications.Load())
 	}
 	checkConflict()
+	committed := r.DNSRecords()
+	p.tun.publishDNSRoutes = func(context.Context, []netip.Addr, bool) error {
+		held := p.DNSRecords().Original
+		if len(held["rejected.original.test"]) != 1 || len(held["capture.original.test"]) != 1 {
+			t.Error("pending exclusion hid a committed binding", held)
+		}
+		return context.Canceled
+	}
+	if _, err := p.tun.exchangeDNS(new(dns.Msg).SetQuestion("rejected.original.test.", dns.TypeA), "udp"); !errors.Is(err, context.Canceled) || len(committed.Original["rejected.original.test"]) != 0 ||
+		len(p.DNSRecords().Original["rejected.original.test"]) != 0 {
+		t.Fatal("rejected publication contaminated a committed snapshot", err)
+	}
 	p.tun.publishDNSRoutes = nil
-	if _, err := p.tun.exchangeDNS(new(dns.Msg).SetQuestion("unpublished.original.test.", dns.TypeA), "udp"); !errors.Is(err, policy.ErrProtectedTarget) || len(r.OriginalDNSRecords()["unpublished.original.test"]) != 0 {
+	if _, err := p.tun.exchangeDNS(new(dns.Msg).SetQuestion("unpublished.original.test.", dns.TypeA), "udp"); !errors.Is(err, policy.ErrProtectedTarget) || len(r.DNSRecords().Original["unpublished.original.test"]) != 0 {
 		t.Fatal("missing withdrawal publisher delivered or committed an original answer", err)
 	}
 }

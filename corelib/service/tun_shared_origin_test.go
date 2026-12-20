@@ -96,7 +96,7 @@ func testSharedAuthenticationAddress(t *testing.T, pretend bool) {
 	if got := query("example.com").Answer[0].(*dns.A).A.String(); got != ownedPeer.String() {
 		t.Fatal("shared campus name did not use the private peer", got)
 	}
-	if got := r.CampusDNSRecords()["example.com"]; len(got) != 1 || got[0] != shared.String() {
+	if got := r.DNSRecords().Campus["example.com"]; len(got) != 1 || got[0] != shared.String() {
 		t.Fatal("alias replaced the actual authorization binding", got)
 	}
 	for _, mode := range []string{"transparent", "named"} {

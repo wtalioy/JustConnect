@@ -50,13 +50,6 @@ func (p *Listeners) Addresses() ListenerAddresses {
 	return p.addresses
 }
 
-func (p *Listeners) CampusDNSRecords() map[string][]string {
-	if p.resolver != nil {
-		return p.resolver.CampusDNSRecords()
-	}
-	return nil
-}
-
 // Read reservations before committed bindings to cover the acknowledgement handoff.
 func (p *Listeners) pendingOriginalDNS(yield func(dnsPublication) bool) {
 	p.mu.Lock()
@@ -74,9 +67,10 @@ func (p *Listeners) pendingOriginalDNS(yield func(dnsPublication) bool) {
 	}
 }
 
-func (p *Listeners) OriginalDNSRecords() map[string][]string {
+func (p *Listeners) DNSRecords() resolve.DNSRecords {
+	var records resolve.DNSRecords
 	if p.closed.Load() {
-		return nil
+		return records
 	}
 	var pending map[string][]string
 	for hold := range p.pendingOriginalDNS {
@@ -85,22 +79,25 @@ func (p *Listeners) OriginalDNSRecords() map[string][]string {
 		}
 		pending[hold.originalName] = append(pending[hold.originalName], hold.address.String())
 	}
-	var result map[string][]string
 	if p.resolver != nil {
-		result = p.resolver.OriginalDNSRecords()
+		records = p.resolver.DNSRecords()
 	}
-	if result == nil {
-		if len(pending) == 0 {
-			return nil
-		}
-		result = make(map[string][]string, len(pending))
+	if pending == nil {
+		return records
 	}
+	// Merge into the owned reservations, never into the resolver's shared view.
 	for name, addresses := range pending {
-		merged := append(result[name], addresses...)
+		merged := append(addresses, records.Original[name]...)
 		slices.Sort(merged)
-		result[name] = slices.Compact(merged)
+		pending[name] = slices.Compact(merged)
 	}
-	return result
+	for name, addresses := range records.Original {
+		if _, exists := pending[name]; !exists {
+			pending[name] = addresses
+		}
+	}
+	records.Original = pending
+	return records
 }
 
 type ownedConn struct {

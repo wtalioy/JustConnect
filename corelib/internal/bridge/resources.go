@@ -248,12 +248,10 @@ func (e *Engine) CopyResources(handle, generation uint64, dst []byte) (int, Stat
 	var activity resourceActivity
 	if s.captureOperation && s.protocol != nil {
 		// A publication hold ends only after its DNS binding exists; read the hold side first.
-		activity = resourceActivity{
-			active:    s.protocol.ActiveTUNAddresses(),
-			campus:    s.protocol.CampusDNSRecords(),
-			original:  s.protocol.OriginalDNSRecords(),
-			listeners: s.protocol.OriginalDNSListeners(),
-		}
+		activity.active = s.protocol.ActiveTUNAddresses()
+		records := s.protocol.DNSRecords()
+		activity.campus, activity.original = records.Campus, records.Original
+		activity.listeners = s.protocol.OriginalDNSListeners()
 	}
 	data, status := published.snapshot(activity)
 	if status != OK {
