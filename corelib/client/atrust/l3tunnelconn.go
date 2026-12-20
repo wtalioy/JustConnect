@@ -81,6 +81,7 @@ type l3TunnelConn struct {
 	incoming           chan *inboundFrame
 	workers            sync.WaitGroup
 	closeOnce          sync.Once
+	closeCause         error
 	closeCh            chan struct{}
 	conntrackMgr       *conntrackMgr
 	signKey            []byte
@@ -234,9 +235,12 @@ func (c *l3TunnelConn) withContextDeadline(ctx context.Context, operation func()
 	return clearErr
 }
 
-func (c *l3TunnelConn) Close() error {
+func (c *l3TunnelConn) Close() error { return c.closeWithCause(nil) }
+
+func (c *l3TunnelConn) closeWithCause(cause error) error {
 	var err error
 	c.closeOnce.Do(func() {
+		c.closeCause = cause
 		close(c.closeCh)
 		if c.tlsConn != nil {
 			err = c.tlsConn.Close()
@@ -249,7 +253,7 @@ func (c *l3TunnelConn) readLoop() {
 	for {
 		fr, err := c.readFrame()
 		if err != nil {
-			_ = c.Close()
+			_ = c.closeWithCause(err)
 			return
 		}
 		switch fr.cmd {
@@ -257,7 +261,7 @@ func (c *l3TunnelConn) readLoop() {
 			var onePacket [1]*inboundFrame
 			packets, err := c.splitIncomingIPPackets(fr, onePacket[:0])
 			if err != nil {
-				_ = c.Close()
+				_ = c.closeWithCause(&operationFailure{err, "l3_invalid_packet"})
 				return
 			}
 			for _, pkt := range packets {
@@ -334,11 +338,10 @@ func (c *l3TunnelConn) heartbeatLoop() {
 
 func (c *l3TunnelConn) sendHeartbeat(timeout time.Duration) bool {
 	// Bound the write and its mutex wait without adding a timer to every data packet.
-	deadline := time.AfterFunc(timeout, func() { _ = c.Close() })
+	deadline := time.AfterFunc(timeout, func() { _ = c.closeWithCause(&operationFailure{context.DeadlineExceeded, "l3_heartbeat"}) })
 	defer deadline.Stop()
 	if err := c.writeFrame([]byte{l3Version, cmdHeartbeatReq, 0x00, 0x00}); err != nil {
-
-		_ = c.Close()
+		_ = c.closeWithCause(&operationFailure{err, "l3_heartbeat"})
 		return false
 	}
 	return true
@@ -347,10 +350,10 @@ func (c *l3TunnelConn) sendHeartbeat(timeout time.Duration) bool {
 func (c *l3TunnelConn) readFrame() (*inboundFrame, error) {
 	header := c.readHeader[:2]
 	if _, err := io.ReadFull(c.reader, header); err != nil {
-		return nil, err
+		return nil, &operationFailure{err, "l3_read_header"}
 	}
 	if header[0] != l3Version {
-		return nil, fmt.Errorf("unexpected L3 tunnel version 0x%02x", header[0])
+		return nil, invalidFrameHeader("version", header[0])
 	}
 
 	cmd := header[1]
@@ -360,10 +363,10 @@ func (c *l3TunnelConn) readFrame() (*inboundFrame, error) {
 		size = 3
 	case cmdDataResp, cmdHeartbeatResp:
 	default:
-		return nil, fmt.Errorf("unexpected L3 tunnel command 0x%02x", cmd)
+		return nil, invalidFrameHeader("command", cmd)
 	}
 	if _, err := io.ReadFull(c.reader, c.readHeader[:size]); err != nil {
-		return nil, err
+		return nil, &operationFailure{err, "l3_read_header"}
 	}
 	var status byte
 	if size == 3 {
@@ -383,9 +386,17 @@ func (c *l3TunnelConn) readFrame() (*inboundFrame, error) {
 	offset := len(f.payload)
 	f.payload = slices.Grow(f.payload, length)[:offset+length]
 	if _, err := io.ReadFull(c.reader, f.payload[offset:]); err != nil {
-		return nil, err
+		if cmd == cmdDataResp {
+			f.release()
+		}
+		return nil, &operationFailure{err, "l3_read_payload"}
 	}
 	return f, nil
+}
+
+func invalidFrameHeader(field string, value byte) error {
+	detail := fmt.Sprintf("unexpected L3 tunnel %s 0x%02x", field, value)
+	return &operationFailure{errors.New(detail), detail}
 }
 
 func (c *l3TunnelConn) WritePacket(meta packetMeta, appID, nodeGroupID string, pkt []byte) error {
@@ -463,7 +474,7 @@ func (c *l3TunnelConn) dispatchPendingAuth() bool {
 		for _, job := range jobs {
 			if err := c.sendAuthRequest(job.conntrack, job.meta); err != nil {
 				c.conntrackMgr.markAuth(job.conntrack.authID, "", err)
-				_ = c.Close()
+				_ = c.closeWithCause(&operationFailure{err, "l3_auth_write"})
 				return false
 			}
 			c.conntrackMgr.markAuthSent(job.conntrack.authID, time.Now().Add(defaultAuthTimeout))
@@ -574,8 +585,7 @@ func (c *l3TunnelConn) completeAuthentication(authID uint64, token string, authE
 	}
 	for _, packet := range packets {
 		if err := c.writeAuthenticatedPacket(token, packet); err != nil {
-
-			_ = c.Close()
+			_ = c.closeWithCause(&operationFailure{err, "l3_pending_write"})
 			return
 		}
 	}

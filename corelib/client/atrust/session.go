@@ -78,16 +78,16 @@ func (c *Client) startSessionRefresh(refresh func(context.Context) (auth.LoginRe
 // Errors reports the first terminal failure. Close cancels and joins the workers.
 func (c *Client) Errors() <-chan error { return c.failures }
 
-type terminalFailure struct {
+type operationFailure struct {
 	error
 	stage string
 }
 
-func (e *terminalFailure) Unwrap() error { return e.error }
+func (e *operationFailure) Unwrap() error { return e.error }
 
 // FailureStage returns only a local operation and optional retry count.
 func FailureStage(err error) string {
-	if failure, ok := errors.AsType[*terminalFailure](err); ok {
+	if failure, ok := errors.AsType[*operationFailure](err); ok {
 		return failure.stage
 	}
 	return ""
@@ -99,7 +99,7 @@ func (c *Client) fail(stage string, err error) {
 			c.report("authentication", "required", err)
 		}
 		c.setSessionSID("", err)
-		c.failures <- &terminalFailure{err, stage}
+		c.failures <- &operationFailure{err, stage}
 		c.lifecycleCancel()
 		if errors.Is(err, auth.ErrSessionInvalid) && c.invalidateClientData != nil {
 			c.invalidateClientData()

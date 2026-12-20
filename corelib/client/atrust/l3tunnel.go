@@ -258,7 +258,7 @@ func (t *L3Tunnel) getConntrackMgr(nodeGroupID string) (*conntrackMgr, error) {
 	return manager, nil
 }
 
-func (t *L3Tunnel) evictConn(nodeGroupID string, conn *l3TunnelConn) {
+func (t *L3Tunnel) evictConn(nodeGroupID string, conn *l3TunnelConn, cause error) {
 	t.connsMu.Lock()
 	removed := false
 	if existing := t.conns[nodeGroupID]; existing == conn {
@@ -267,7 +267,11 @@ func (t *L3Tunnel) evictConn(nodeGroupID string, conn *l3TunnelConn) {
 	}
 	t.connsMu.Unlock()
 	if removed {
-		_ = conn.Close()
+		_ = conn.closeWithCause(cause)
+		// The first close wins. A planned node switch or stop carries no failure.
+		if conn.closeCause != nil && t.client != nil {
+			t.client.report("tunnel", "failed", conn.closeCause)
+		}
 	}
 }
 
@@ -287,7 +291,6 @@ func (t *L3Tunnel) evictStaleConns(bestNodes map[string]string, majorNodeGroup s
 	t.connsMu.Unlock()
 
 	for _, conn := range stale {
-
 		_ = conn.Close()
 	}
 }
@@ -311,7 +314,7 @@ forward:
 			break forward
 		}
 	}
-	t.evictConn(nodeGroupID, conn)
+	t.evictConn(nodeGroupID, conn, nil)
 	t.startReconnect(nodeGroupID)
 }
 

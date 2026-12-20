@@ -324,7 +324,7 @@ func TestTunnelReconnectPreservesConntrackAndToken(t *testing.T) {
 	ct := manager.getOrCreate(testConntrackKey("flow"), "app", "group")
 	manager.completeAuth(ct.authID, "connect-token", nil)
 
-	tunnel.evictConn("group", conn)
+	tunnel.evictConn("group", conn, nil)
 	tunnel.startReconnect("group")
 	reconnected, err := tunnel.getConn("group")
 	if err != nil {
@@ -360,39 +360,39 @@ func TestTunnelReconnectPreservesConntrackAndToken(t *testing.T) {
 
 func TestTunnelRecoversFromReadAndHeartbeatFailures(t *testing.T) {
 	tests := []struct {
-		name  string
-		start func(*l3TunnelConn)
+		name, want string
+		start      func(*l3TunnelConn)
 	}{
 		{
-			name: "TLS EOF",
+			name: "TLS EOF", want: "l3_read_header",
 			start: func(conn *l3TunnelConn) {
 				conn.reader = bufio.NewReader(bytes.NewReader(nil))
 				go conn.readLoop()
 			},
 		},
 		{
-			name: "unknown version",
+			name: "unknown version", want: "unexpected L3 tunnel version 0xff",
 			start: func(conn *l3TunnelConn) {
 				conn.reader = bufio.NewReader(bytes.NewReader([]byte{0xff, cmdDataResp}))
 				go conn.readLoop()
 			},
 		},
 		{
-			name: "unknown command",
+			name: "unknown command", want: "unexpected L3 tunnel command 0x92",
 			start: func(conn *l3TunnelConn) {
 				conn.reader = bufio.NewReader(bytes.NewReader([]byte{l3Version, 0x92}))
 				go conn.readLoop()
 			},
 		},
 		{
-			name: "late tunnel auth",
+			name: "late tunnel auth", want: "unexpected L3 tunnel version 0x53",
 			start: func(conn *l3TunnelConn) {
 				conn.reader = bufio.NewReader(bytes.NewReader([]byte{0x53, 0x00, 0x00, 0x00}))
 				go conn.readLoop()
 			},
 		},
 		{
-			name: "truncated frame",
+			name: "truncated frame", want: "l3_read_payload",
 			start: func(conn *l3TunnelConn) {
 				conn.reader = bufio.NewReader(bytes.NewReader([]byte{l3Version, cmdDataResp, 0x00, 0x04, 0x45}))
 				go conn.readLoop()
@@ -408,7 +408,7 @@ func TestTunnelRecoversFromReadAndHeartbeatFailures(t *testing.T) {
 			},
 		},
 		{
-			name: "blocked heartbeat writer lock",
+			name: "blocked heartbeat writer lock", want: "l3_heartbeat",
 			start: func(conn *l3TunnelConn) {
 				conn.heartbeatInterval = time.Millisecond
 				conn.heartbeatMissLimit = 1
@@ -421,6 +421,12 @@ func TestTunnelRecoversFromReadAndHeartbeatFailures(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			client := newSessionTestClient()
+			var failures []string
+			client.observe = func(stage, result string, cause error) {
+				if stage == "tunnel" && result == "failed" {
+					failures = append(failures, FailureStage(cause))
+				}
+			}
 			client.BestNodes = map[string]string{"group": "node:443"}
 			manager := newConntrackMgr()
 			oldConn := &l3TunnelConn{
@@ -461,12 +467,21 @@ func TestTunnelRecoversFromReadAndHeartbeatFailures(t *testing.T) {
 				t.Fatal("failure did not establish a replacement tunnel")
 			}
 			tunnel.Close()
+			if len(failures) != 0 && test.want == "" || test.want != "" && (len(failures) != 1 || failures[0] != test.want) {
+				t.Fatalf("failure before successful recovery = %q, want %q", failures, test.want)
+			}
 		})
 	}
 }
 
 func TestTunnelRecoversFromDataWriteFailure(t *testing.T) {
 	client := newSessionTestClient()
+	var failure error
+	client.observe = func(stage, result string, cause error) {
+		if stage == "tunnel" && result == "failed" {
+			failure = cause
+		}
+	}
 	client.BestNodes = map[string]string{"group": "node:443"}
 	manager := newConntrackMgr()
 	packet := zctcpip.IPv4Packet(makeUDPPacket(12345, 53))
@@ -519,6 +534,9 @@ func TestTunnelRecoversFromDataWriteFailure(t *testing.T) {
 		t.Fatal("packet was not retried on a replacement tunnel")
 	}
 	tunnel.Close()
+	if !errors.Is(failure, net.ErrClosed) || FailureStage(failure) != "l3_write" {
+		t.Fatal("missing write failure before successful retry", failure)
+	}
 }
 
 func TestForwardFromConnStopsWhenTunnelClosesWithFullQueue(t *testing.T) {
@@ -1094,7 +1112,7 @@ func TestEvictConnClosesRemovedTunnel(t *testing.T) {
 	}
 	tunnel := &L3Tunnel{conns: map[string]*l3TunnelConn{"group": conn}}
 
-	tunnel.evictConn("group", conn)
+	tunnel.evictConn("group", conn, nil)
 
 	select {
 	case <-conn.closeCh:
