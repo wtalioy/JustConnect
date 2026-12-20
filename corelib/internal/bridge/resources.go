@@ -147,13 +147,7 @@ func (s *Session) setResources(resources corelib.Resources) Status {
 }
 
 // The caller holds s.mu.
-func (s *Session) resourceState(generation uint64) Status {
-	if s.destroyed {
-		return InvalidHandle
-	}
-	if !s.accepting() || s.generation != generation {
-		return StaleRequest
-	}
+func (s *Session) resourceState() Status {
 	if !s.resourceOperation {
 		return Unsupported
 	}
@@ -184,12 +178,11 @@ func (e *Engine) DescribeRoute(handle uint64, input []byte) ([]byte, Status) {
 	} else if strings.Trim(host, ".0123456789") == "" {
 		return nil, InvalidArgument
 	}
-	s := e.lookup(handle)
-	if s == nil {
-		return nil, InvalidHandle
+	s, status := e.lockRequest(handle, request.Generation)
+	if status != OK {
+		return nil, status
 	}
-	s.mu.Lock()
-	if status := s.resourceState(request.Generation); status != OK {
+	if status := s.resourceState(); status != OK {
 		s.mu.Unlock()
 		return nil, status
 	}
@@ -201,7 +194,7 @@ func (e *Engine) DescribeRoute(handle uint64, input []byte) ([]byte, Status) {
 	info := published.describeRoute(strings.ToLower(host), request.Protocol, int(request.Port), protection)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.resourceState(request.Generation) != OK || s.resources != published || s.policy != protection {
+	if !s.accepting() || s.generation != request.Generation || s.resources != published || s.policy != protection {
 		return nil, StaleRequest
 	}
 	data, err := json.Marshal(struct {
@@ -220,13 +213,12 @@ func (e *Engine) CopyResources(handle, generation uint64, dst []byte) (int, Stat
 	if generation == 0 {
 		return 0, InvalidArgument
 	}
-	s := e.lookup(handle)
-	if s == nil {
-		return 0, InvalidHandle
+	s, status := e.lockRequest(handle, generation)
+	if status != OK {
+		return 0, status
 	}
-	s.mu.Lock()
 	defer s.mu.Unlock()
-	if status := s.resourceState(generation); status != OK {
+	if status := s.resourceState(); status != OK {
 		return 0, status
 	}
 	published := s.resources

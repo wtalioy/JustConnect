@@ -33,26 +33,13 @@ func (e *Engine) PrepareOriginalDNS(handle uint64, input []byte) (uint64, Status
 	if err != nil {
 		return 0, InvalidArgument
 	}
-	s := e.lookup(handle)
-	if s == nil {
-		return 0, InvalidHandle
+	s, status := e.lockRequest(handle, request.Generation)
+	if status != OK {
+		return 0, status
 	}
-	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.destroyed {
-		return 0, InvalidHandle
-	}
-	if !s.accepting() || s.generation != request.Generation {
-		return 0, StaleRequest
-	}
-	if !s.captureOperation {
-		return 0, Unsupported
-	}
-	if !s.ready {
-		return 0, Busy
-	}
-	if s.protocol == nil {
-		return 0, Unsupported
+	if status := s.captureReady(); status != OK {
+		return 0, status
 	}
 	if s.policy == nil {
 		return 0, InvalidArgument

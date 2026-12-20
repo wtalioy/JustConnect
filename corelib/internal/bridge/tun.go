@@ -14,26 +14,13 @@ func (e *Engine) AttachTUN(handle, generation uint64, device io.ReadWriteCloser,
 	if generation == 0 || device == nil {
 		return InvalidArgument
 	}
-	s := e.lookup(handle)
-	if s == nil {
-		return InvalidHandle
+	s, status := e.lockRequest(handle, generation)
+	if status != OK {
+		return status
 	}
-	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.destroyed {
-		return InvalidHandle
-	}
-	if !s.accepting() || s.generation != generation {
-		return StaleRequest
-	}
-	if !s.captureOperation {
-		return Unsupported
-	}
-	if !s.ready {
-		return Busy
-	}
-	if s.protocol == nil {
-		return Unsupported
+	if status := s.captureReady(); status != OK {
+		return status
 	}
 	var publish func(context.Context, []netip.Addr, bool) error
 	if publishDNS {

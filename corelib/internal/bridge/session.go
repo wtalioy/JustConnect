@@ -112,6 +112,37 @@ type Session struct {
 // The run remains owned through cleanup, but cancellation closes admission immediately.
 func (s *Session) accepting() bool { return s.running && s.ctx.Err() == nil }
 
+// On success the caller owns s.mu until it finishes using this generation.
+func (e *Engine) lockRequest(handle, generation uint64) (*Session, Status) {
+	s := e.lookup(handle)
+	if s == nil {
+		return nil, InvalidHandle
+	}
+	s.mu.Lock()
+	if s.destroyed {
+		s.mu.Unlock()
+		return nil, InvalidHandle
+	}
+	if !s.accepting() || s.generation != generation {
+		s.mu.Unlock()
+		return nil, StaleRequest
+	}
+	return s, OK
+}
+
+func (s *Session) captureReady() Status {
+	if !s.captureOperation {
+		return Unsupported
+	}
+	if !s.ready {
+		return Busy
+	}
+	if s.protocol == nil {
+		return Unsupported
+	}
+	return OK
+}
+
 func (s *Session) changes() <-chan struct{} {
 	if s.changed == nil {
 		s.changed = make(chan struct{})
