@@ -195,7 +195,9 @@
       </attribute>
       <layout class="QVBoxLayout" name="logsTabLayout">
        <item>
-        <widget class="QPlainTextEdit" name="logPlainTextEdit">
+        <widget class="QTextEdit" name="logView">
+         <property name="acceptRichText"><bool>false</bool></property>
+         <property name="verticalScrollBarPolicy"><enum>Qt::ScrollBarAlwaysOn</enum></property>
          <property name="readOnly"><bool>true</bool></property>
          <property name="accessibleName"><string>Activity log</string></property>
          <property name="placeholderText"><string>Connection logs appear here</string></property>

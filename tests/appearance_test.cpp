@@ -22,7 +22,7 @@
 #include <QWindow>
 #include <QLineEdit>
 #include <QMenu>
-#include <QPlainTextEdit>
+#include <QTextEdit>
 #include <QComboBox>
 #include "presentation/widgets/alignedcheckbox.h"
 #include <QAbstractItemView>
@@ -250,7 +250,7 @@ static void textContextMenus()
     label.setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     label.setSelection(0, 7);
     QLineEdit line("example.edu");
-    QPlainTextEdit log("Connection details");
+    QTextEdit log("Connection details");
     log.setReadOnly(true);
     QSpinBox port;
     port.setRange(1, 65535);

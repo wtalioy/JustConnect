@@ -61,11 +61,11 @@ QComboBox QAbstractItemView {
 QComboBox QAbstractItemView::item { min-height: 24px; padding: 0 10px; margin: 1px 0; border: none; border-radius: 10px; }
 QComboBox QAbstractItemView::item:hover { background: #e4e7ec; }
 QComboBox QAbstractItemView::item:disabled { color: #8792a3; background: transparent; }
-QLineEdit, QSpinBox, QPlainTextEdit, QTreeWidget {
+QLineEdit, QSpinBox, QPlainTextEdit, QTextEdit, QTreeWidget {
     border: 1px solid #e0e4eb; border-radius: 10px; background: rgba(255,255,255,225); color: #182132; padding: 7px;
     selection-background-color: #dce2ff; selection-color: #182132;
 }
-QLineEdit:enabled, QPlainTextEdit:enabled { placeholder-text-color: #697487; }
+QLineEdit:enabled, QPlainTextEdit:enabled, QTextEdit:enabled { placeholder-text-color: #697487; }
 QLineEdit, QSpinBox { min-height: 20px; max-height: 20px; }
 QLineEdit { padding-left: 10px; padding-right: 10px; lineedit-clear-button-icon: url(:/resource/close.svg); }
 QLineEdit QAbstractButton { min-height: 0; min-width: 0; padding: 0; border: none; background: transparent; border-radius: 10px; }
@@ -125,7 +125,7 @@ QLabel#aboutAppName { font-size: 18pt; font-weight: 600; }
 QLabel#aboutCredit, QLabel#aboutVersion, QLabel#aboutReleaseDate { color: #616b7c; }
 QLabel#statusHintLabel { color: #535f73; font-size: 9.75pt; }
 QLabel#profileDetailLabel, QLabel#routeMessage { color: #616b7c; }
-QPlainTextEdit#logPlainTextEdit { font-size: 9pt; background: #f3f5f9; border: 1px solid transparent; }
+QTextEdit#logView { font-size: 9pt; background: #f3f5f9; border: 1px solid transparent; }
 QPushButton#controllerSettingsButton, QPushButton#clearCredentialButton, QPushButton#presetDomainsButton,
 QWidget#profileGroup QPushButton, QTabWidget QPushButton { min-height: 34px; padding: 0 10px; }
 SettingWindow > QDialogButtonBox QPushButton { min-height: 34px; }
@@ -142,6 +142,8 @@ QScrollBar:vertical { width: 11px; background: transparent; margin: 4px 3px 4px 
 QScrollBar:horizontal { height: 11px; background: transparent; margin: 2px 4px 3px 4px; }
 QScrollBar::handle { background: #c0c7d1; border-radius: 3px; }
 QScrollBar::handle:hover { background: #9aa3af; }
+/* Reserve the log gutter to avoid rewrapping the entire batch when scrolling starts. */
+QTextEdit#logView QScrollBar::handle:disabled { background: transparent; }
 QScrollBar::handle:vertical { min-height: 28px; }
 QScrollBar::handle:horizontal { min-width: 28px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
@@ -161,7 +163,7 @@ QToolButton#backButton:pressed, QToolButton#forwardButton:pressed, QToolButton#r
     background: #dce0e6;
 }
 QPushButton:flat:focus, QComboBox:focus, QLineEdit:focus, QSpinBox:focus,
-QPlainTextEdit:focus, QPlainTextEdit#logPlainTextEdit:focus, QTreeWidget:focus,
+QPlainTextEdit:focus, QTextEdit#logView:focus, QTreeWidget:focus,
 QDialog#detailsDialog QTreeWidget:focus, QTabBar::tab:focus, QToolButton:focus,
 QToolButton#profileMenuButton:focus, QToolButton#preferencesButton:focus, QToolButton#applicationMenuButton:focus,
 QToolButton#backButton:focus, QToolButton#forwardButton:focus, QToolButton#reloadButton:focus {

@@ -14,7 +14,7 @@
 #include <QFontDatabase>
 #include <QHeaderView>
 #include <QRegularExpression>
-#include <QSyntaxHighlighter>
+#include <QScrollBar>
 #include <QTabBar>
 
 using PresentationHelpers::PromptDialog;
@@ -23,32 +23,29 @@ namespace {
 constexpr int LogLimit = 1000;
 
 // Compact only the view. The clipboard keeps the date, connection ID and original message.
-QString displayLine(const QString &entry)
+void appendLogLine(QTextCursor &cursor, const QString &entry, const QTextBlockFormat &timed)
 {
     static const QRegularExpression prefix(QStringLiteral(
         R"(^\[([A-Z]+)\] \d{4}/\d{2}/\d{2} (\d{2}:\d{2}:\d{2}\.\d{3}) (?:connection=[0-9a-f]{8} event=)?)"));
     const auto match = prefix.match(entry);
-    if (!match.hasMatch()) return entry;
-    auto level = match.captured(1);
-    if (level == "WARNING") level = "WARN";
-    if (level == "CRITICAL") level = "ERROR";
-    return match.captured(2) + "  " + level.leftJustified(5) + "  " + entry.mid(match.capturedEnd());
-}
-
-class LogHighlighter final : public QSyntaxHighlighter
-{
-public:
-    using QSyntaxHighlighter::QSyntaxHighlighter;
-private:
-    void highlightBlock(const QString &text) override
-    {
-        if (text.size() < 21 || text[2] != u':' || text[5] != u':' || text[8] != u'.') return;
-        setFormat(0, 12, QColor("#616b7c"));
-        const auto level = QStringView(text).mid(14,5).trimmed();
-        setFormat(14, 5, QColor(level=="WARN" ? "#835b1d" : level=="ERROR" || level=="FATAL" ? "#a52a36"
-                               : level=="CORE" ? "#4659bb" : "#616b7c"));
+    const bool structured = match.hasMatch();
+    const auto row = structured ? timed : QTextBlockFormat{};
+    if (cursor.atStart()) cursor.setBlockFormat(row);
+    else cursor.insertBlock(row);
+    if (structured) {
+        QTextCharFormat format;
+        format.setForeground(QColor("#616b7c"));
+        cursor.insertText(match.captured(2) + "  ", format);
+        auto level = match.captured(1);
+        if (level == "WARNING") level = "WARN";
+        if (level == "CRITICAL") level = "ERROR";
+        if (level == "WARN") format.setForeground(QColor("#835b1d"));
+        else if (level == "ERROR" || level == "FATAL") format.setForeground(QColor("#a52a36"));
+        else if (level == "CORE") format.setForeground(QColor("#4659bb"));
+        cursor.insertText(level.leftJustified(7), format);
     }
-};
+    cursor.insertText(structured ? entry.mid(match.capturedEnd()) : entry, QTextCharFormat{});
+}
 }
 
 ConnectionDetailsDialog::ConnectionDetailsDialog(ConnectionDiagnostics *diagnostics, NetworkPolicySession *policy,
@@ -62,7 +59,7 @@ ConnectionDetailsDialog::ConnectionDetailsDialog(ConnectionDiagnostics *diagnost
         pendingLines = qMin<qsizetype>(LogLimit, pendingLines + logEntries.size() - before);
         if (logEntries.size() > LogLimit)
             logEntries.remove(0, logEntries.size() - LogLimit);
-        if (ui && ui->logPlainTextEdit->isVisible() && !logFlushTimer.isActive())
+        if (ui && ui->logView->isVisible() && !logFlushTimer.isActive())
             logFlushTimer.start();
     });
 }
@@ -72,10 +69,9 @@ void ConnectionDetailsDialog::setupUi()
     ui=std::make_unique<Ui::ConnectionDetailsDialog>();
     ui->setupUi(this);
     ui->profileDetailLabel->setText(summary);
-    ui->logPlainTextEdit->setMaximumBlockCount(LogLimit);
-    new LogHighlighter(ui->logPlainTextEdit->document());
+    ui->logView->document()->setMaximumBlockCount(LogLimit);
     resize(640,568);
-    ui->logPlainTextEdit->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    ui->logView->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     for (auto *report : {ui->diagnosticReport,ui->routeReport}) {
         report->header()->setSectionResizeMode(0,QHeaderView::ResizeToContents);
         report->header()->setSectionResizeMode(1,QHeaderView::Stretch);
@@ -91,7 +87,7 @@ void ConnectionDetailsDialog::setupUi()
     connect(diagnostics,&ConnectionDiagnostics::changed,this,refreshVisible);
     connect(ui->detailsTabs,&QTabWidget::currentChanged,this,[this,refreshVisible] {
         refreshVisible();
-        if (ui->logPlainTextEdit->isVisible()) flushLog();
+        if (ui->logView->isVisible()) flushLog();
     });
     connect(ui->refreshDiagnosticsButton,&QPushButton::clicked,policy,&NetworkPolicySession::refresh);
     PresentationHelpers::setButtonIcon(ui->refreshDiagnosticsButton,":/resource/refresh.svg");
@@ -116,7 +112,7 @@ void ConnectionDetailsDialog::setupUi()
 
     logFlushTimer.setSingleShot(true);
     connect(&logFlushTimer,&QTimer::timeout,this,[this] {
-        if (ui->logPlainTextEdit->isVisible()) flushLog();
+        if (ui->logView->isVisible()) flushLog();
     });
     PresentationHelpers::setButtonIcon(ui->openLogPushButton,":/resource/folder.svg");
     PresentationHelpers::setButtonIcon(ui->copyLogPushButton,":/resource/copy.svg");
@@ -234,12 +230,22 @@ void ConnectionDetailsDialog::flushLog()
 {
     logFlushTimer.stop();
     if (!pendingLines) return;
-    QStringList lines;
-    lines.reserve(pendingLines);
-    for (auto i=logEntries.size()-pendingLines; i<logEntries.size(); ++i)
-        lines.append(displayLine(logEntries.at(i)));
-    pendingLines=0;
-    ui->logPlainTextEdit->appendPlainText(lines.join(u'\n'));
+    auto *view = ui->logView;
+    auto *scroll = view->verticalScrollBar();
+    const bool follow = scroll->value() == scroll->maximum() && !view->textCursor().hasSelection();
+    const auto indent = QFontMetricsF(view->font()).horizontalAdvance("00:00:00.000  ERROR  ");
+    QTextBlockFormat timed;
+    timed.setLeftMargin(indent);
+    timed.setTextIndent(-indent);
+    timed.setLineHeight(120, QTextBlockFormat::ProportionalHeight);
+    QTextCursor cursor(view->document());
+    cursor.movePosition(QTextCursor::End);
+    cursor.beginEditBlock();
+    for (auto i = logEntries.size() - pendingLines; i < logEntries.size(); ++i)
+        appendLogLine(cursor, logEntries.at(i), timed);
+    pendingLines = 0;
+    cursor.endEditBlock();
+    if (follow) scroll->setValue(scroll->maximum());
 }
 
 void ConnectionDetailsDialog::resetLog()
@@ -247,5 +253,5 @@ void ConnectionDetailsDialog::resetLog()
     logFlushTimer.stop();
     logEntries.clear();
     pendingLines=0;
-    if (ui) ui->logPlainTextEdit->clear();
+    if (ui) ui->logView->clear();
 }

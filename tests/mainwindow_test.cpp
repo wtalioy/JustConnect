@@ -47,6 +47,8 @@
 #include <QDialogButtonBox>
 #include <QPushButton>
 #include <QPlainTextEdit>
+#include <QTextEdit>
+#include <QTextBlock>
 #include <QTabWidget>
 #include <QTreeWidget>
 #include <QStackedWidget>
@@ -1400,7 +1402,7 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     check(window.findChild<QPushButton *>("connectButton")->isVisible() && qApp->styleHints()->colorScheme()!=Qt::ColorScheme::Dark,
         "redesigned home retains one accessible main action and the light appearance");
     window.findChild<QPushButton *>("detailsButton")->click();QCoreApplication::processEvents();
-    auto *log=details->findChild<QPlainTextEdit *>("logPlainTextEdit");
+    auto *log=details->findChild<QTextEdit *>("logView");
     auto *networkProtection = window.findChild<QAction *>("inspectNetworkAction");
     check(!appMenu->actions().contains(networkProtection) && networkProtection->icon().isNull()
         && window.findChild<QMenu *>("fileMenu")->actions().contains(networkProtection)
@@ -1437,6 +1439,11 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
         && log->toPlainText().contains("disconnect.wait") && !log->toPlainText().contains("connection=58f353c7"),
         "the compact log preserves the original timestamp, connection ID and recovery step on copy");
     QCoreApplication::processEvents();
+    const auto message=log->document()->find("disconnect.wait");
+    const auto *layout=message.block().layout();
+    const auto offset=message.selectionStart()-message.block().position();
+    check(layout->lineCount()>1 && qAbs(layout->lineAt(0).cursorToX(offset)-layout->lineAt(1).x())<2,
+        "a long log entry wraps under the message and leaves the time and level columns clear");
     const auto *refresh=window.findChild<QPushButton *>("refreshDiagnosticsButton");
     for (const auto *name:{"openLogPushButton","copyLogPushButton","clearLogPushButton"}) {
         const auto *button=window.findChild<QPushButton *>(name);
@@ -1482,12 +1489,12 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     auto *clearLog = window.findChild<QPushButton *>("clearLogPushButton");
     const auto copyIcon=copyLog->icon();
     const auto previousLog=copyConnectionLog(details);
-    emit logger.entryAdded("Queued first\nQueued second");
+    emit logger.entryAdded("Queued <first>\nQueued second");
     emit logger.entryAdded("Queued third");
     copyLog->click();
-    check(QApplication::clipboard()->text()==previousLog+"\nQueued first\nQueued second\nQueued third"
-        && log->toPlainText().endsWith("Queued first\nQueued second\nQueued third"),
-        "copy includes all pending log entries in arrival order");
+    check(QApplication::clipboard()->text()==previousLog+"\nQueued <first>\nQueued second\nQueued third"
+        && log->toPlainText().endsWith("Queued <first>\nQueued second\nQueued third"),
+        "the view and copy include pending entries as literal text in arrival order");
     QPushButton confirmation;
     PresentationHelpers::setButtonIcon(&confirmation,":/resource/check.svg");
     const auto checkIcon=confirmation.icon();
@@ -1503,9 +1510,12 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     for (int i=0;i<1003;++i) emit logger.entryAdded(QString::number(i));
     waitForUi([&]{return log->toPlainText().endsWith("\n1002");});
     const auto bounded=copyConnectionLog(details);
-    check(log->blockCount()==1000 && log->toPlainText().startsWith("3\n")
+    check(log->document()->blockCount()==1000 && log->toPlainText().startsWith("3\n")
         && bounded.endsWith("\n\n"+log->toPlainText()) && !bounded.contains("Cleared before flush") && !bounded.contains(warning),
         "the live log discards cleared entries and keeps the latest 1000 lines across batches");
+    auto *scroll=log->verticalScrollBar();
+    check(scroll->maximum()>0 && scroll->value()==scroll->maximum(),"the live log follows new entries");
+    log->setTextCursor(log->document()->find("486"));
     details->reject();QCoreApplication::processEvents();
     check(window.isVisible() && !details->isVisible() && session->state()==state,"closing details preserves the accessible home and connection");
     emit logger.entryAdded("While closed\nSecond hidden line");
@@ -1516,9 +1526,11 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
         check(details->isVisible() && detailTabs->currentIndex()==0
             && session->state()==state,"reopening details resets its tab and preserves its log and session");
         detailTabs->setCurrentWidget(details->findChild<QWidget *>("logsTab"));
-        check(log->blockCount()==1000 && log->toPlainText().startsWith("5\n")
+        check(log->document()->blockCount()==1000 && log->toPlainText().startsWith("5\n")
             && log->toPlainText().endsWith("While closed\nSecond hidden line"),
             "opening the log displays the newest lines in order within the document limit");
+        check(log->textCursor().selectedText()=="486" && scroll->value()<scroll->maximum(),
+            "incoming logs preserve the selection and do not scroll past an older entry under review");
         details->reject();QCoreApplication::processEvents();
     }
     ScrollPaints editorPaints("loginTab");

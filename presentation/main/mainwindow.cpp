@@ -145,7 +145,6 @@ MainWindow::MainWindow(
     });
     connect(ui->aboutAction, &QAction::triggered, this, [this] { PresentationHelpers::showAboutDialog(this); });
 
-    details->resetLog();
     connectionUiController = new ConnectionUiController(
         this,
         ui->connectButton,
