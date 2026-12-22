@@ -6,8 +6,6 @@
 
 #include "application/savedconnectionbackend.h"
 
-class QSettings;
-
 class SavedConnectionStore : public SavedConnectionBackend
 {
 public:
@@ -36,7 +34,6 @@ public:
     bool silentStartEnabled() const override;
 
     bool setSilentStartEnabled(bool enabled) const;
-    bool migrateUpdateCheck(const QSettings &profile) const;
     bool checkUpdatesAtStartup() const;
     bool setCheckUpdatesAtStartup(bool enabled) const;
     QString language() const;

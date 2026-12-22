@@ -81,7 +81,7 @@ bool DefaultSettings::isUnconfiguredDefault(const QSettings &settings)
         // Earlier builds wrote these fields before a server was ever chosen.
         if ((key == "JustConnect/ProfileKind" && value == "Custom")
             || (key == "JustConnect/AuthType" && value.isEmpty())
-            || (key == LegacyUpdateCheck && value == "false")
+            || (key == "Common/CheckUpdateAfterStart" && value == "false")
             || (key == RememberAuthentication && value == "false")
             || (key == DomainDnsRules && value.isEmpty()))
             continue;

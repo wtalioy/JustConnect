@@ -7,7 +7,6 @@ class QString;
 
 namespace DefaultSettings
 {
-inline constexpr const char *LegacyUpdateCheck="Common/CheckUpdateAfterStart";
 inline constexpr const char *RememberAuthentication="JustConnect/RememberAuthentication";
 inline constexpr bool RememberAuthenticationByDefault=true;
 inline constexpr const char *DomainDnsRules="JustConnect/DomainDNSRules";

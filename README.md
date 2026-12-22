@@ -64,7 +64,9 @@ The portable helper is shared by all users of the portable build. To remove it, 
 
 ### Update
 
-Enable **Check for updates at startup** in **App settings** to check automatically for all connections. Choose **Check for updates → Install update** to download, verify, and install a new release. If you have a transfer or remote session in progress, choose **Later**. You can cancel the download with Esc. JustConnect disconnects after verifying the download, then installs the update and reopens. It only tries to reconnect if the saved connection was active and **Connect at startup** was enabled. The Windows installer, a writable macOS app bundle, and the Linux `.deb` support in-app updates. Linux asks for system authorization when installing. On preview and portable builds, choose **Check for updates → Open release page** to download the stable package manually.
+JustConnect checks GitHub for the latest stable release at startup by default. To turn this off for all connections, clear **App settings → Startup → Check for updates at startup**.
+
+Choose **Check for updates → Install update** to download, verify, and install a new release. If you have a transfer or remote session in progress, choose **Later**. You can cancel the download with Esc. JustConnect disconnects after verifying the download, then installs the update and reopens. It only tries to reconnect if the saved connection was active and **Connect at startup** was enabled. The Windows installer, a writable macOS app bundle, and the Linux `.deb` support in-app updates. Linux asks for system authorization when installing. On preview and portable builds, choose **Check for updates → Open release page** to download the stable package manually.
 
 ### Connect
 

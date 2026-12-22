@@ -6,12 +6,12 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
-#include "application/defaultsettings.h"
 #include "application/settingsmigrator.h"
 
 namespace
 {
-constexpr auto updateCheckKey="Global/CheckUpdateAfterStart";
+// The old CheckUpdateAfterStart key also stored the previous default on first launch.
+constexpr auto updateCheckKey="Global/CheckUpdatesAtStartup";
 
 bool writeState(const QString &path,const QVariantMap &values)
 {
@@ -190,18 +190,10 @@ bool SavedConnectionStore::setSilentStartEnabled(bool enabled) const
     return writeState(statePath,"Global/SilentStart",enabled);
 }
 
-bool SavedConnectionStore::migrateUpdateCheck(const QSettings &profile) const
-{
-    const QSettings state(statePath,QSettings::IniFormat);
-    if (state.contains(updateCheckKey)) return state.status()==QSettings::NoError;
-    const bool enabled=profile.value(DefaultSettings::LegacyUpdateCheck,false).toBool();
-    return profile.status()==QSettings::NoError && setCheckUpdatesAtStartup(enabled);
-}
-
 bool SavedConnectionStore::checkUpdatesAtStartup() const
 {
     const QSettings state(statePath,QSettings::IniFormat);
-    return state.value(updateCheckKey,false).toBool() && state.status()==QSettings::NoError;
+    return state.value(updateCheckKey,true).toBool() && state.status()==QSettings::NoError;
 }
 
 bool SavedConnectionStore::setCheckUpdatesAtStartup(bool enabled) const

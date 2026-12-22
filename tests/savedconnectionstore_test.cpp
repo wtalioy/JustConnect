@@ -59,7 +59,7 @@ bool rejectsMalformedStateAndRecovers()
     const QByteArray malformed="[unclosed group\nGlobal/SilentStart=false\n";
     {QFile file(path);if (!file.open(QIODevice::WriteOnly) || file.write(malformed)!=malformed.size()) return false;}
     const bool selected=manager.setActiveConnection(target),autoStart=manager.setAutoStartEnabled(true),silentStart=manager.setSilentStartEnabled(true);
-    if (target.isEmpty() || selected || autoStart || silentStart || read(path)!=malformed) {
+    if (target.isEmpty() || selected || autoStart || silentStart || manager.checkUpdatesAtStartup() || read(path)!=malformed) {
         qCritical()<<"malformed state must not be rewritten by selection or preference saves"<<selected<<autoStart<<silentStart<<read(path);return false;
     }
     const QByteArray repaired="[Global]\nSilentStart=false\nAutoStart=false\n[Connection]\nActive=\n";
@@ -88,24 +88,28 @@ bool closeBehaviorIsGlobalAndFailedWritesRetainThePreference()
     return !SavedConnectionStore(directory.path()).closeToTray() && manager.setCloseToTray(true) && SavedConnectionStore(directory.path()).closeToTray();
 }
 
-bool updateChecksMigrateOnceAcrossProfiles()
+bool updateChecksDefaultOnAndRespectGlobalOptOut()
 {
     QTemporaryDir folder;
     SavedConnectionStore manager(folder.path());
+    if (!manager.checkUpdatesAtStartup()) return false;
+    QSettings state(folder.filePath("state.ini"),QSettings::IniFormat);
+    state.setValue("Global/CheckUpdateAfterStart",false);
+    state.sync();
     QSettings first(manager.connectionPath(""),QSettings::IniFormat);
-    first.setValue("Common/CheckUpdateAfterStart",true);
+    first.setValue("Common/CheckUpdateAfterStart",false);
     first.sync();
     const auto before=read(first.fileName());
-    if (!manager.migrateUpdateCheck(first) || !manager.checkUpdatesAtStartup()) return false;
+    if (state.status()!=QSettings::NoError || before.isEmpty() || !manager.checkUpdatesAtStartup()
+        || !manager.setCheckUpdatesAtStartup(false)) return false;
     const auto id=manager.createConnection("school");
     if (id.isEmpty() || !manager.setActiveConnection(id)) return false;
     QSettings second(manager.connectionPath(id),QSettings::IniFormat);
-    second.setValue("Common/CheckUpdateAfterStart",false);
+    second.setValue("Common/CheckUpdateAfterStart",true);
     second.sync();
     SavedConnectionStore reopened(folder.path());
-    if (!reopened.migrateUpdateCheck(second) || !reopened.checkUpdatesAtStartup()
-        || !reopened.setCheckUpdatesAtStartup(false)) return false;
-    return manager.migrateUpdateCheck(first) && !manager.checkUpdatesAtStartup() && read(first.fileName())==before;
+    return !reopened.checkUpdatesAtStartup() && reopened.setCheckUpdatesAtStartup(true)
+        && manager.checkUpdatesAtStartup() && read(first.fileName())==before;
 }
 
 bool languageAndClosePreferencesAreGlobalAndSavedTogether()
@@ -181,5 +185,8 @@ bool createsPhysicalFilesForEmptyProfiles()
 int main(int argc, char *argv[])
 {
     QCoreApplication application(argc, argv);
-    return updateChecksMigrateOnceAcrossProfiles() && languageAndClosePreferencesAreGlobalAndSavedTogether() && controllerChoiceIsGlobalAndFailedWritesPreserveIt() && closeBehaviorIsGlobalAndFailedWritesRetainThePreference() && createsIndependentEmptyConnections() && publishesDraftWithItsCredentialScope() && createsPhysicalFilesForEmptyProfiles() && rejectsMalformedStateAndRecovers() ? 0 : 1;
+    return updateChecksDefaultOnAndRespectGlobalOptOut()
+        && languageAndClosePreferencesAreGlobalAndSavedTogether() && controllerChoiceIsGlobalAndFailedWritesPreserveIt()
+        && closeBehaviorIsGlobalAndFailedWritesRetainThePreference() && createsIndependentEmptyConnections()
+        && publishesDraftWithItsCredentialScope() && createsPhysicalFilesForEmptyProfiles() && rejectsMalformedStateAndRecovers() ? 0 : 1;
 }

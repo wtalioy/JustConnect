@@ -1772,6 +1772,10 @@ int main(int argc,char **argv) {
         if (platformNoisePrevious) platformNoisePrevious(type,context,message);
     });
 #endif
+    const auto startup=app.arguments().value(1);
+    const bool afterUpdate=UpdateInstaller::isRestartOption(startup) || startup==UpdateInstaller::FailedOption;
+    if (!afterUpdate)
+        check(SavedConnectionStore().setCheckUpdatesAtStartup(false),"keep window tests independent of GitHub");
 #if defined(Q_OS_WIN) && defined(JC_SHARED_LIBRARY)
     if (app.arguments().contains("--native-startup")) {
         const auto module = QStringLiteral(JC_SHARED_LIBRARY).toStdWString();
@@ -1789,8 +1793,7 @@ int main(int argc,char **argv) {
         return 0;
     }
 #endif
-    const auto startup=app.arguments().value(1);
-    if (UpdateInstaller::isRestartOption(startup) || startup==UpdateInstaller::FailedOption) {
+    if (afterUpdate) {
         QApplication::setApplicationVersion("0.1.0");
         SavedConnectionStore store;
         QSettings profile(store.connectionPath(""),QSettings::IniFormat);
@@ -1856,6 +1859,8 @@ int main(int argc,char **argv) {
         // Layout and preferences are isolated from real system watchers.
         MainWindow window(&logger,&log,nullptr,[](CoreEngine *,NetworkPolicySession *) -> NetworkAccess * { return nullptr; });
         check(window.isVisible(),"normal startup must show the main window");
+        check(window.findChild<UpdateChecker *>()->versionInfo().updateState==VersionInfo::UpdateState::Disabled,
+            "turning off startup checks leaves the updater idle");
         settings.sync();
         check(settings.value("JustConnect/ServerAddress")=="vpn.fudan.edu.cn"
             && settings.value("JustConnect/AuthType")=="httpsOauth2",

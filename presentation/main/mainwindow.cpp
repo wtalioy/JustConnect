@@ -48,9 +48,6 @@ MainWindow::MainWindow(
     savedConnections = coordinator->connectionSettingsService();
 
     upgradeSettings();
-    const SavedConnectionStore preferences;
-    if (!savedConnections->usesOverrideConfiguration() && !preferences.migrateUpdateCheck(*savedConnections->settings()))
-        qWarning() << "Could not migrate the startup update preference";
 
 #ifndef Q_OS_MACOS
     // On macOS Qt would replace the Dock icon supplied by the app bundle.
@@ -213,7 +210,7 @@ MainWindow::MainWindow(
     if (updateFailed) QTimer::singleShot(0,this,[this,reason=arguments.value(2)] {
         showUpdateFailure(reason);
     });
-    else if (!afterUpdate && preferences.checkUpdatesAtStartup())
+    else if (!afterUpdate && SavedConnectionStore().checkUpdatesAtStartup())
     {
         updateChecker->check();
     }
