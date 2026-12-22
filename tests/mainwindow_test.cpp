@@ -416,9 +416,10 @@ static void localProxyDetails(MainWindow &window,bool enableHttp) {
         && !window.findChild<QAction *>("inspectNetworkAction")->isEnabled(),
         "local sessions explain proxy DNS without offering system controls");
     const auto controls=details->findChild<QWidget *>("overviewTab")->findChildren<QPushButton *>();
-    check(localEntry()=="SOCKS5 "+profile.proxy.socksBind+(enableHttp ? " · HTTP "+profile.proxy.httpBind : QString())
+    check(hint->isVisible() && hint->text().contains("Details") && !hint->text().contains("Copy")
+        && localEntry()=="SOCKS5 "+profile.proxy.socksBind+(enableHttp ? " · HTTP "+profile.proxy.httpBind : QString())
         && std::none_of(controls.cbegin(),controls.cend(),[](auto *button){return button->isVisible();}),
-        "the local overview shows each live proxy address directly with no extra actions");
+        "the home points to the visible proxy addresses in Details without offering a copy action");
     const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
     if (enableHttp) {
         QSettings saved(SavedConnectionStore().connectionPath(""),QSettings::IniFormat);
