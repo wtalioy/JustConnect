@@ -27,7 +27,7 @@ private:
         const QString &message
     );
 
-    void publishEntry(const QString &entry);
+    void publishEntry(QString entry);
     void writeStandardOutput(const QString &output);
 
     QTextStream standardOutput;

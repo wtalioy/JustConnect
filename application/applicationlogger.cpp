@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QIODevice>
 #include <QRecursiveMutex>
+#include <QRegularExpression>
 
 #include <cstdio>
 
@@ -98,8 +99,17 @@ void ApplicationLogger::qtMessageHandler(
     }
 }
 
-void ApplicationLogger::publishEntry(const QString &entry)
+void ApplicationLogger::publishEntry(QString entry)
 {
+    // Platform and Qt messages can include URLs, home paths or an entire credential header.
+    static const QRegularExpression sensitive(QStringLiteral(R"(
+          \b(?:https?|wss?|socks5h?|file)://[^\s"<>]+
+        | (?:[a-z]:[\\/]+Users[\\/]+|/(?:home|Users)/)[^/\\\r\n]+
+        | (\b(?:user(?:name)?|account|password|passwd|(?:access_|refresh_|id_)?token|client_secret|
+                otp|totp|authorization|cookie|session_?id)["']?\h*[:=]\h*)
+          (?:"(?:\\.|[^"\\\r\n])*"|[^\r\n]+)
+    )"), QRegularExpression::CaseInsensitiveOption | QRegularExpression::ExtendedPatternSyntaxOption);
+    entry.replace(sensitive, QStringLiteral("\\1[redacted]"));
     emit entryAdded(entry);
     writeStandardOutput(entry);
 }

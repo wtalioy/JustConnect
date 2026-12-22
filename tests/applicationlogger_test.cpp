@@ -50,6 +50,25 @@ bool publishesQtAndCoreEntries()
     }
     return true;
 }
+
+bool protectsSharedLogs()
+{
+    ApplicationLogger logger;
+    QStringList entries;
+    QObject::connect(&logger, &ApplicationLogger::entryAdded, &logger,
+                     [&entries](const QString &entry) { entries.append(entry); });
+    qWarning().noquote() << "web status=403 https://private.invalid/callback?code=fixture link_failed";
+    qWarning().noquote() << R"(file C:\Users\private name\app.log /home/private/app.log /Users/private/app.log)";
+    logger.appendCoreOutput("stage=sign_in user:private\nAuthorization: Bearer private\nCookie: sid=private\n"
+                            R"({"access_token":"private","password":"a \"private\" value","status":403})");
+    const QString recovery = "connection=fedcba98 event=disconnect.wait network=released core=stopping "
+                             "core_step=closing_listeners elapsed_ms=3004";
+    qWarning().noquote() << recovery;
+    const auto text = entries.join('\n');
+    return entries.size()==4 && !text.contains("private") && !text.contains("code=fixture")
+        && text.contains("status=403") && text.contains("link_failed") && text.contains("stage=sign_in")
+        && text.contains("[redacted]") && text.contains(R"("status":403)") && text.endsWith(recovery);
+}
 }
 
 int main(int argc, char *argv[])
@@ -57,5 +76,5 @@ int main(int argc, char *argv[])
     QCoreApplication app(argc, argv);
     QCoreApplication::setApplicationName("LoggerTest");
     QCoreApplication::setApplicationVersion("1.0");
-    return publishesQtAndCoreEntries() ? 0 : 1;
+    return publishesQtAndCoreEntries() && protectsSharedLogs() ? 0 : 1;
 }
