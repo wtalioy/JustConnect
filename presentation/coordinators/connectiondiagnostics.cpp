@@ -362,7 +362,8 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields(bool forSharin
         const auto proxyOptions = connection->proxyOptions();
         const auto entry = ready ? localEntry(proxyOptions.socksBind,proxyOptions.httpBind) : tr("Not active");
         QList<Field> result{{tr("Routing mode"),tr("Local proxy only")},{tr("Local entry"),entry}};
-        if (!recoveryCode.isEmpty()) result.append({tr("Recovery"), tr("In progress"), recoveryCode});
+        if (connection->state() == ConnectionState::Stopping)
+            result.append({tr("Current status"), tr("Disconnecting"), recoveryCode});
         appendEvents(result);
         result.append({tr("System capture"),tr("Off")});
         result.append({tr("Campus exit"),ready ? tr("Campus tunnel") : inactiveExit});

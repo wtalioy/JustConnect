@@ -18,7 +18,7 @@ class Engine final : public CoreEngine
 {
   public:
     int starts = 0, reads = 0;
-    bool failNetwork=false;
+    bool failNetwork=false, holdStop=false;
     bool start(const ConnectionOptions &, Operation) override
     {
         emit sessionStarted(QString::number(++starts));
@@ -26,7 +26,7 @@ class Engine final : public CoreEngine
     }
     void stop() override
     {
-        emit finished(ConnectionError::NONE);
+        if (!holdStop) emit finished(ConnectionError::NONE);
     }
     void respond(const QJsonObject &) override
     {
@@ -245,14 +245,22 @@ try
     emit connection.diagnostic("transport_connected");
     emit connection.diagnostic("persistence_failed");
     emit connection.diagnostic("user:do-not-export");
+    engine->holdStop=true;
     connection.stop();
+    const auto stopping=diagnostics.fields();
+    check(stopping.contains({"Current status","Disconnecting",{}})
+        && diagnostics.report().contains("Current status: Disconnecting · network=released core=stopping elapsed_ms="),
+        "the local overview and log identify a pending stop even after tunnel establishment");
+    engine->holdStop=false;
+    emit engine->finished(ConnectionError::NONE);
     report=diagnostics.report();
     check(report.contains("First failure: Default tunnel node") && report.contains("Latest failure: Certificate name mismatch")
         && report.contains("Last session step: Tunnel established · transport_connected") && report.contains("Latest notice: Could not save sign-in data")
         && !report.contains("do-not-export") && !report.contains("setup_restore_failed"),
         "unknown data, progress, notices and teardown preserve both the first failure and the most recent one");
     check(report.contains("Local entry: Not active") && report.contains("Campus exit: Not active")
-        && report.contains("Current status: Disconnected") && !report.contains("11080"),
+        && report.contains("Current status: Disconnected") && !report.contains("Disconnecting")
+        && !report.contains("elapsed_ms=") && !report.contains("11080"),
         "disconnection is explicit even if the last step was tunnel establishment");
     localOptions.proxy.httpBind.clear();
     check(connection.start(localOptions,{}),"start SOCKS only");

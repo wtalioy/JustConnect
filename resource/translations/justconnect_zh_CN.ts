@@ -893,6 +893,10 @@ This connection remains usable. You may need to sign in again later.</source>
         <translation>当前状态</translation>
     </message>
     <message>
+        <source>Disconnecting</source>
+        <translation>正在断开</translation>
+    </message>
+    <message>
         <source>Disconnected</source>
         <translation>已断开</translation>
     </message>
