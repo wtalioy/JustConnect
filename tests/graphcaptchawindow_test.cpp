@@ -180,7 +180,8 @@ bool limitsCapturedPoints()
     auto *canvas=window.findChild<CaptchaCanvas *>();
     auto *reset=window.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Reset);
     const auto *ok=window.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
-    if (reset->text()!="Clear points" || reset->isFlat()!=ok->isFlat() || reset->icon().isNull()!=ok->icon().isNull()
+    if (reset->text()!="Clear" || reset->accessibleName()!="Clear points"
+        || reset->isFlat()!=ok->isFlat() || reset->icon().isNull()!=ok->icon().isNull()
         || reset->autoDefault() || reset->sizeHint().height()!=ok->sizeHint().height()) return false;
     canvas->resize(240,160);
     const QPointF position(120,80);

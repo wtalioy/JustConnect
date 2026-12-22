@@ -563,7 +563,7 @@ int main(int argc,char **argv) {
     group.setObjectName("profileGroup");
     QPushButton exportButton("Export saved",&group);
     QPushButton copyButton("Copy");
-    QPushButton domainsButton("Preset domains");
+    QPushButton domainsButton("Presets");
     domainsButton.setObjectName("presetDomainsButton");
     PresentationHelpers::setButtonIcon(&exportButton,":/resource/export.svg");
     PresentationHelpers::setButtonIcon(&copyButton,":/resource/copy.svg");

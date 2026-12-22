@@ -22,7 +22,8 @@ GraphCaptchaWindow::GraphCaptchaWindow(QWidget *parent) : QDialog(parent), ui(ne
     reset->setAutoDefault(false);
     ui->buttonBox->setTranslation([this,reset] {
         ui->buttonBox->button(QDialogButtonBox::Ok)->setText(tr("Verify"));
-        reset->setText(tr("Clear points"));
+        reset->setText(tr("Clear"));
+        reset->setAccessibleName(tr("Clear points"));
     });
     connect(ui->codeEdit, &QLineEdit::textChanged, this, &GraphCaptchaWindow::validate);
     connect(ui->canvas, &CaptchaCanvas::pointsChanged, this, &GraphCaptchaWindow::validate);

@@ -15,9 +15,9 @@ about: Report a sign-in, routing, or connection recovery problem / 反馈登录�
 
 ### Connection log / 连接日志
 
-<!-- Choose Details → Logs → Copy log and paste the result below. If disconnecting stalls, copy it while waiting.
+<!-- Choose Details → Logs → Copy and paste the result below. If disconnecting stalls, copy the log while waiting.
 After a forced quit, include the relevant lines from justconnect.log.previous. Remove any personal information and sign-in links before posting.
-打开「详情 → 日志 → 复制日志」，将内容粘贴到下方。如果卡在断开连接，请在等待时复制。
+选择「详情 → 日志 → 复制」，将内容粘贴到下方。如果卡在断开连接，请在等待时复制。
 如已强制退出，请附上 justconnect.log.previous 中故障前后的记录。发布前请检查并移除个人信息和登录链接。 -->
 
 ```text

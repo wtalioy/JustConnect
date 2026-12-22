@@ -12,8 +12,8 @@ QPushButton:pressed, QToolButton:pressed { background: #dce0e6; }
 QPushButton:focus { outline: none; border-color: #4659bb; }
 QPushButton::menu-indicator {
     /* Allow for the extra inset on newer Qt without crowding the caption. */
-    image: url(:/resource/chevron.svg); width: 18px; height: 16px;
-    subcontrol-origin: content; subcontrol-position: center right; right: -5px;
+    image: url(:/resource/chevron.svg); width: 19px; height: 16px;
+    subcontrol-origin: content; subcontrol-position: center right; right: -6px;
 }
 QToolButton#applicationMenuButton { min-width: 38px; max-width: 38px; padding: 0; }
 QPushButton:disabled, QToolButton:disabled, QComboBox:disabled,

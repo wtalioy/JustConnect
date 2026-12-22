@@ -72,7 +72,7 @@ To switch to Simplified Chinese, click the gear icon to open **App settings** an
 
 Use the built-in Fudan University profile or add one for your aTrust gateway. For a custom gateway, enter its address and port, then click **Load** next to **Sign-in method** to see the options your server offers. Choose a routing mode under **Edit connection → Routing and security**.
 
-For an existing Fudan connection, open **Preset domains** beside **Per-domain DNS** to add a missing rule. Checked domains keep their current DNS settings. Review the draft and click **Save** to apply it.
+For an existing Fudan connection, open **Presets** beside **Per-domain DNS** to add a missing rule. Checked domains keep their current DNS settings. Review the draft and click **Save** to apply it.
 
 For a second account, choose **Add connection → Use current server and sign-in method**. Check certificate and routing settings before connecting. Each connection keeps its own account and saved sign-in. Clearing the current account cache keeps the account linked.
 
@@ -105,13 +105,13 @@ After copying or importing, open **Details** to check your configured destinatio
 
 #### Check an access path
 
-While connected in either mode, open **Details → Access path**. Enter a hostname or IP address, choose the protocol and port, then select **Check rules**. JustConnect compares the current gateway grants, network protection and available DNS records. It sends no traffic to the destination and makes no DNS query. A matching rule alone cannot confirm that a service is available. The address stays out of the copied log and clears when you close the dialog or disconnect.
+While connected in either mode, open **Details → Access path**. Enter a hostname or IP address, choose the protocol and port, then select **Check**. JustConnect compares the current gateway grants, network protection and available DNS records. It sends no traffic to the destination and makes no DNS query. A matching rule alone cannot confirm that a service is available. The address stays out of the copied log and clears when you close the dialog or disconnect.
 
 ### Report a problem
 
-When the problem occurs, choose **Details → Logs → Copy log** and paste the result into a [connection issue](https://github.com/wtalioy/JustConnect/issues/new?template=connection.md). Include what you did and when it failed. If disconnecting stalls, copy the log while the app is still waiting.
+When the problem occurs, choose **Details → Logs → Copy** and paste the result into a [connection issue](https://github.com/wtalioy/JustConnect/issues/new?template=connection.md). Include what you did and when it failed. If disconnecting stalls, copy the log while the app is still waiting.
 
-If you had to force quit, restart once and choose **Details → Logs → Open log file**. In the same folder, look for `justconnect.log.previous` and include the entries around the failure.
+If you had to force quit, restart once and choose **Details → Logs → Open file**. In the same folder, look for `justconnect.log.previous` and include the entries around the failure.
 
 ## License and credits
 

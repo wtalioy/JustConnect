@@ -963,9 +963,9 @@ static void languagePreferences(MainWindow &window) {
             for (int y=0;y<glyph.height();++y)
                 check(glyph.pixelColor(x,y).alpha()==0,"text buttons reserve a consistent gap after the vector icon");
     }
-    check(copy->text()==QStringLiteral("复制日志")
-        && QAccessible::queryAccessibleInterface(copy)->text(QAccessible::Name)==copy->text() && !copy->icon().pixmap(18,18).isNull(),
-        "a single copy action retains a visible translated label, accessible name and rendered glyph");
+    check(copy->text()==QStringLiteral("复制") && !copy->icon().pixmap(18,18).isNull()
+        && QAccessible::queryAccessibleInterface(copy)->text(QAccessible::Name)==QStringLiteral("复制日志"),
+        "the short translated copy label retains its full spoken action and glyph");
     const auto translatedLog=copyConnectionLog(details);
     check(translatedLog.contains(QString::fromUtf8("首次失败: 默认隧道节点拒绝了域名请求"))
         && translatedLog.contains("socks_destination_denied")
@@ -977,6 +977,8 @@ static void languagePreferences(MainWindow &window) {
         "subsequent details and update status use the selected language without a network check");
     changeLanguageFromSettings(window,"en");
     const auto englishLog=copyConnectionLog(details);
+    check(copy->text()=="Copy" && QAccessible::queryAccessibleInterface(copy)->text(QAccessible::Name)=="Copy log",
+        "the visible and spoken copy labels switch back with the open log");
     check(englishLog.contains("First failure: Default tunnel node")
         && englishLog.contains("Latest notice: Could not save sign-in data"),
         "changing back retains the first failure and the notice");
@@ -1096,7 +1098,8 @@ static void authenticationLanguageChangesPreserveData(MainWindow &window) {
             if (frame.pixelColor(x,y).lightness()<130) ++cursorPixels;
     check(cursorPixels>=8,"keyboard position stays visible on a white image");
     auto *captchaActions=captcha->findChild<QDialogButtonBox *>();
-    check(captchaActions->button(QDialogButtonBox::Reset)->text()==QString::fromUtf8("清空选点")
+    check(captchaActions->button(QDialogButtonBox::Reset)->text()==QStringLiteral("清空")
+        && captchaActions->button(QDialogButtonBox::Reset)->accessibleName()==QStringLiteral("清空选点")
         && captchaActions->button(QDialogButtonBox::Ok)->text()==QString::fromUtf8("验证"),
         "image verification keeps distinct localized clear and submit actions");
     for (auto action : {QDialogButtonBox::Reset,QDialogButtonBox::Ok,QDialogButtonBox::Cancel}) {

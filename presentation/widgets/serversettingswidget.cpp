@@ -229,7 +229,8 @@ void ServerSettingsWidget::retranslate() {
     caPem->setAccessibleName(tr("Server CA"));
     caPem->setPlaceholderText(tr("Optional server CA in PEM format. Leave empty to use system trust."));
     domainDnsLabel->setText(tr("Per-domain DNS"));
-    presetDomains->setText(tr("Preset domains"));
+    presetDomains->setText(tr("Presets"));
+    presetDomains->setAccessibleName(tr("Preset domains"));
     presetDomains->setToolTip(tr("Select a domain to add it to the draft. Checked domains already have a rule."));
     presetDomains->setAccessibleDescription(presetDomains->toolTip());
     updateRoutingFields();

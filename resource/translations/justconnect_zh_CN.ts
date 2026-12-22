@@ -1198,8 +1198,8 @@ Network recovery is complete. Choose “Local proxy only” in connection settin
         <translation>编辑连接</translation>
     </message>
     <message>
-        <source>Unexpected error. To report it, open Details → Logs and choose Copy log.</source>
-        <translation>出现意外错误。如需反馈，请打开“详情 → 日志”，点击“复制日志”。</translation>
+        <source>Unexpected error. To report it, choose Details → Logs → Copy.</source>
+        <translation>出现意外错误。如需反馈，请选择“详情 → 日志 → 复制”。</translation>
     </message>
     <message>
         <source>Connection failed</source>
@@ -1327,6 +1327,10 @@ The account stays linked. To use another account, add a connection.</source>
         <translation>验证码过长</translation>
     </message>
     <message>
+        <source>Clear</source>
+        <translation>清空</translation>
+    </message>
+    <message>
         <source>Clear points</source>
         <translation>清空选点</translation>
     </message>
@@ -1400,6 +1404,10 @@ The account stays linked. To use another account, add a connection.</source>
         <translation>日志文件创建失败。</translation>
     </message>
     <message>
+        <source>Copy</source>
+        <translation>复制</translation>
+    </message>
+    <message>
         <source>Copy log</source>
         <translation>复制日志</translation>
     </message>
@@ -1408,8 +1416,12 @@ The account stays linked. To use another account, add a connection.</source>
         <translation>复制系统信息、连接状态和当前列表中所有日志的完整内容。</translation>
     </message>
     <message>
-        <source>Clear view</source>
-        <translation>清空显示</translation>
+        <source>Clear</source>
+        <translation>清空</translation>
+    </message>
+    <message>
+        <source>Clear log view</source>
+        <translation>清空日志视图</translation>
     </message>
     <message>
         <source>Clear this view without deleting log files.</source>
@@ -1438,6 +1450,10 @@ The account stays linked. To use another account, add a connection.</source>
     <message>
         <source>Activity log</source>
         <translation>运行日志</translation>
+    </message>
+    <message>
+        <source>Open file</source>
+        <translation>打开文件</translation>
     </message>
     <message>
         <source>Open log file</source>
@@ -1496,8 +1512,12 @@ The account stays linked. To use another account, add a connection.</source>
         <translation>访问路径</translation>
     </message>
     <message>
+        <source>Check</source>
+        <translation>检查</translation>
+    </message>
+    <message>
         <source>Check rules</source>
-        <translation>查看规则</translation>
+        <translation>检查规则</translation>
     </message>
     <message>
         <source>Hostname or IP address</source>
@@ -2979,6 +2999,10 @@ Some system settings may have changed. Check them before retrying.</source>
     <message>
         <source>You can choose “Local proxy only” to leave system DNS unchanged.</source>
         <translation>也可以选择“仅本地代理”，保留系统 DNS 设置。</translation>
+    </message>
+    <message>
+        <source>Presets</source>
+        <translation>预设</translation>
     </message>
     <message>
         <source>Preset domains</source>
