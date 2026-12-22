@@ -1421,6 +1421,9 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
         "overview opens without a focused diagnostics cell or version footer");
     auto *detailTabs=details->findChild<QTabWidget *>("detailsTabs");
     check(detailTabs && detailTabs->count()==3 && !details->findChild<QPushButton *>("proxyButton"),"details separates overview, access path and logs and has no manual proxy action");
+    // Capture the resting icon before the first copy can start its confirmation animation.
+    auto *copyLog = details->findChild<QPushButton *>("copyLogPushButton");
+    const auto copyIcon=copyLog->icon();
     check(copyConnectionLog(details).contains("DNS sources: Unknown") && !window.findChild<QPushButton *>("refreshDiagnosticsButton")->isEnabled(),
         "offline diagnostics copy real unknown states and do not offer network refresh");
     window.findChild<QPushButton *>("diagnosticRulesButton")->click();
@@ -1486,9 +1489,7 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     detailTabs->setCurrentWidget(details->findChild<QWidget *>("logsTab"));
     check(!log->toPlainText().contains("QFont::setPointSize: Point size <= 0"),
         "drawing the home and menus does not pass an invalid point size to Qt");
-    auto *copyLog = window.findChild<QPushButton *>("copyLogPushButton");
     auto *clearLog = window.findChild<QPushButton *>("clearLogPushButton");
-    const auto copyIcon=copyLog->icon();
     const auto previousLog=copyConnectionLog(details);
     emit logger.entryAdded("Queued <first>\nQueued second");
     emit logger.entryAdded("Queued third");
