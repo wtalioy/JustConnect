@@ -71,13 +71,13 @@ Choose **Check for updates → Install update** to download, verify, and install
 
 To switch to Simplified Chinese, click the gear icon to open **App settings** and choose **Language → 简体中文**. You can change the language during an active connection.
 
-Use the built-in Fudan University profile or add one for your aTrust gateway. For a custom gateway, enter its address and port, then click **Load** next to **Sign-in method** to see the options your server offers. Choose a routing mode under **Edit connection → Routing and security**.
+Use the built-in Fudan University connection or add your own. Click the connection name in the upper-left corner of the home screen (for example, **Fudan**) to open the connection menu. Disconnect before adding or editing a connection.
 
-For an existing Fudan connection, open **Presets** beside **Per-domain DNS** to add a missing rule. Checked domains keep their current DNS settings. Review the draft and click **Save** to apply it.
+- **Change routing or DNS.** Choose **Edit current connection…** and scroll to **Routing and security**. For Fudan, open **Presets** beside **Per-domain DNS** to add missing rules. Checked domains keep their current settings. Click **Save** to apply your changes.
+- **Use another gateway.** Choose **Add connection…**, enter a name, and click **Continue**. Enter the server address and port, then click **Load** next to **Sign-in method** to see the available options.
+- **Add a second account.** Choose **Add connection…** and check **Use current server and sign-in method** before clicking **Continue**. Review the certificate and routing settings. Each connection keeps its own account and saved sign-in. Clearing the current account cache keeps the account linked.
 
-For a second account, choose **Add connection → Use current server and sign-in method**. Check certificate and routing settings before connecting. Each connection keeps its own account and saved sign-in. Clearing the current account cache keeps the account linked.
-
-To share a gateway, choose **Export saved → School template**. The template contains the server address, port, and sign-in type. Load the server's methods again after importing. **Personal settings** may include your username, phone number, and private routing rules. Both options use the last saved settings and exclude passwords, authenticator keys, and sign-in sessions.
+Setting up a connection with classmates? [Share or import a school template](#share-or-back-up-a-connection).
 
 #### Automatic routing
 
@@ -103,6 +103,23 @@ To undo the import, choose **Remove JustConnect rules** from the connection menu
 Apply the script in **Rule** mode. It adds a node named after your connection and uses the gateway’s campus rules, including protocol and port limits, while keeping your existing rules. If an authorized SSH destination is missing, add its IPv4 address and port under **Additional Clash destinations** (for example, `192.0.2.10:22`), then reconnect and import or copy the updated script.
 
 After copying or importing, open **Details** to check your configured destinations. A rule may already be covered, or the gateway may not grant access to the requested address and port. If campus DNS has no answer yet, retry the export without reconnecting. The copied log omits this destination list.
+
+### Share or back up a connection
+
+On the home screen, click the connection name in the upper-left corner and choose **Edit current connection…**. At the bottom of the editor, click **Export saved** between **Import** and **Reset**.
+
+- **School template** shares only the server address, port, and sign-in type.
+- **Personal settings** is for your own backup. It may include your username, phone number, and private routing rules. In JustConnect 0.1.0, **Export** creates this kind of file. Keep it private.
+
+Both options use the last saved settings and exclude passwords, authenticator keys, and sign-in sessions.
+
+**Export saved unavailable?** Disconnect first. For a new connection, click **Save**, then reopen it with **Edit current connection…**.
+
+**To import a school template** from a classmate, open the connection menu while disconnected.
+
+1. Choose **Add connection…**, enter a name, and click **Continue**.
+2. Click **Import**, select the `.ini` file, review the changes, and choose **Import into draft**.
+3. Click **Load** next to **Sign-in method**, select your method, and click **Save**.
 
 ## Troubleshooting
 
