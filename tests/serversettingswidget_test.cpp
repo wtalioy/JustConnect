@@ -83,6 +83,9 @@ int main(int argc,char **argv) {
     auto *routingHelp=editor.findChild<QLabel *>("routingModeHelp");
     check(routingHelp && routingHelp->isVisible() && routingHelp->text().contains("authorization"),
         "automatic routing explains its system scope");
+    check(dnsHelp && routingHelp->font().pointSizeF()==dnsHelp->font().pointSizeF()
+        && routingHelp->palette().windowText()==dnsHelp->palette().windowText(),
+        "routing and per-domain DNS hints use the same text size and color");
     mode->setCurrentIndex(1);
     check(routingWarning->isHidden(),"local proxy mode hides the automatic routing notice");
     localPort->setValue(32081);
@@ -104,7 +107,7 @@ int main(int argc,char **argv) {
         "local settings preserve the configured SOCKS and HTTP ports");
     check(!localPort->isHidden() && !httpPort->isHidden() && !extraRoutes->isHidden() && extraRoutes->maximumHeight()==ca->maximumHeight()
         && local.proxy.additionalClashTargets=="192.0.2.18:22","local settings expose and save extra routes with the same field style");
-    check(rules->isVisibleTo(&editor) && dnsHelp && !dnsHelp->text().contains("Clash"),
+    check(rules->isVisibleTo(&editor) && !dnsHelp->text().contains("Clash"),
         "domain DNS remains independently editable");
     app.processEvents();
     const auto snapshot=QJsonDocument::fromJson(R"JSON({
