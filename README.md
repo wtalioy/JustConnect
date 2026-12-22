@@ -20,12 +20,12 @@
 ### Keep the rest of your network running intact.
 
 - **Browse as usual.** Campus traffic goes through your school’s gateway. Other traffic keeps using your existing network setup.
-- **Clash coexistence.** JustConnect follows changes to Clash’s system proxy and TUN settings. You can keep Clash running when you connect.
+- **Clash coexistence.** Leave Clash running when you connect. Flip the system proxy or TUN switch freely as you prefer. Quit and reopen it whenever you like. Your campus connection stays up.
 - **Stay direct on Tailscale.** Avoid forcing an existing direct tailscale connection through a relay.
 
 ### Sign in once. Reconnect in a click.
 
-When **Remember authentication** is enabled and secure storage is available, click **Connect** to reuse a valid sign-in. The gateway may ask you to sign in again.
+Always remember your saved sign-in between launches. As long as it’s still valid, just click Connect.
 
 ### Lightweight. Ready to go.
 
@@ -56,7 +56,6 @@ macOS builds are not notarized. If macOS blocks the first launch, confirm you do
 - **Sign-in** requires WebKitGTK 4.1. The `.deb` installs it as a dependency. For the portable build, install it through your distribution’s package manager. On native Wayland, the sign-in page opens in a separate window. Choose **Show sign-in window** to bring it back. Closing it cancels sign-in. For an embedded page, use X11 or run JustConnect with `QT_QPA_PLATFORM=xcb` on XWayland.
 - **Automatic routing** requires polkit and an active systemd-resolved with `/etc/resolv.conf` using its DNS stub at `127.0.0.53`. The `.deb` installs the network helper. With the portable build, run `sudo ./setup-network-helper.sh` from the extracted directory after installing or upgrading.
 - **Saved sign-in** requires a Secret Service keyring. Without one, JustConnect keeps the sign-in in memory until you quit.
-- **Simplified Chinese** uses your system fonts. If you see boxes instead of Chinese characters, install a Chinese font such as WenQuanYi Micro Hei and reopen JustConnect.
 
 The `.deb` is built and tested on Debian 13. See [Building on Linux](docs/build-linux.md) for source builds and packaging details.
 
