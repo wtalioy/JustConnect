@@ -357,9 +357,8 @@ void MainWindow::updateConnectionState(ConnectionState state)
     statusDetail = detail;
     const bool needsAttention=state==ConnectionState::Failed || state==ConnectionState::Interrupted || recoveryFailed;
     if (!localProxyReady) { clashHint=nullptr; clashHintTimer.stop(); details->setClashDestinations({}); }
-    ui->statusHintLabel->setText(localProxyReady ? (clashHint ? tr(clashHint) : tr("See Details for proxy addresses."))
-                                                : needsAttention ? detail : QString());
-    ui->statusHintLabel->setVisible(needsAttention || localProxyReady);
+    ui->statusHintLabel->setText(clashHint ? tr(clashHint) : needsAttention ? detail : QString());
+    ui->statusHintLabel->setVisible(needsAttention || clashHint);
     ui->statusTitleLabel->setText(title);
     static const QIcon idleArtwork(":/resource/icon.svg");
     static const QIcon busyArtwork(":/resource/refresh.svg");

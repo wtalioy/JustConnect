@@ -2098,10 +2098,6 @@ Complete the legacy credential migration first, or add a new connection.</source
         <translation>只有设置了代理的应用才会使用此连接。系统路由和 DNS 保持不变。</translation>
     </message>
     <message>
-        <source>See Details for proxy addresses.</source>
-        <translation>在“详情”中查看代理地址。</translation>
-    </message>
-    <message>
         <source>Connection details</source>
         <translation>连接详情</translation>
     </message>

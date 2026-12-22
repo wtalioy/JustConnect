@@ -58,6 +58,7 @@ void MainWindow::showClashFeedback(const char *message)
     clashHintTimer.start(10000);
     const auto text=tr(message);
     ui->statusHintLabel->setText(text);
+    ui->statusHintLabel->show();
     QAccessibleAnnouncementEvent announcement(ui->statusHintLabel,text);
     QAccessible::updateAccessibility(&announcement);
     if (!isVisible()) showNotification(tr("Clash script"),text);

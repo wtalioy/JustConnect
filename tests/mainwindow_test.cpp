@@ -416,10 +416,10 @@ static void localProxyDetails(MainWindow &window,bool enableHttp) {
         && !window.findChild<QAction *>("inspectNetworkAction")->isEnabled(),
         "local sessions explain proxy DNS without offering system controls");
     const auto controls=details->findChild<QWidget *>("overviewTab")->findChildren<QPushButton *>();
-    check(hint->isVisible() && hint->text().contains("Details") && !hint->text().contains("Copy")
+    check(!hint->isVisible()
         && localEntry()=="SOCKS5 "+profile.proxy.socksBind+(enableHttp ? " · HTTP "+profile.proxy.httpBind : QString())
         && std::none_of(controls.cbegin(),controls.cend(),[](auto *button){return button->isVisible();}),
-        "the home points to the visible proxy addresses in Details without offering a copy action");
+        "proxy addresses appear in the overview without a home hint or extra actions");
     const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
     if (enableHttp) {
         QSettings saved(SavedConnectionStore().connectionPath(""),QSettings::IniFormat);
@@ -461,7 +461,7 @@ static void localProxyDetails(MainWindow &window,bool enableHttp) {
         };
         const auto previous=QApplication::clipboard()->text();
         script->trigger();
-        check(!script->isEnabled() && !install->isEnabled() && hint->text().contains("Reading campus rules"),
+        check(!script->isEnabled() && !install->isEnabled() && hint->isVisible() && hint->text().contains("Reading campus rules"),
             "resource reads share one busy state");
         complete(Status::Failed);
         check(script->isEnabled() && hint->text().contains("Could not read") && QApplication::clipboard()->text()==previous,
@@ -506,12 +506,12 @@ static void localProxyDetails(MainWindow &window,bool enableHttp) {
             });
             install->trigger();complete(Status::Success);
             UiWait::until(__FILE__,__LINE__,[&]{return install->isEnabled();});
-            if (!accept) check(QFileInfo(scriptPath).size()==0 && !QFileInfo::exists(scriptPath+".justconnect.bak"),
-                "cancelling import leaves the user file untouched and creates no backup");
+            if (!accept) check(!hint->isVisible() && QFileInfo(scriptPath).size()==0 && !QFileInfo::exists(scriptPath+".justconnect.bak"),
+                "cancelling import clears progress and leaves the user file untouched without a backup");
         }
         QFile result(scriptPath);
         check(result.open(QIODevice::ReadOnly) && result.readAll().contains("course.example.edu")
-            && hint->text().contains("Reactivate profiles"),"import writes the script and shows the required activation step");
+            && hint->isVisible() && hint->text().contains("Reactivate profiles"),"import writes the script and shows the required activation step");
         if (!report.isEmpty()) check(window.grab().save(QDir(report).filePath("clash-imported.png")),"capture Clash feedback");
 #endif
     }
