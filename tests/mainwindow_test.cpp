@@ -936,7 +936,7 @@ static void languagePreferences(MainWindow &window) {
         "both failure reasons fit above the fold on a short screen");
     const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
     if (!report.isEmpty()) check(details->grab().save(QDir(report).filePath("diagnostics-zh.png")),"save the translated overview");
-    for (const qreal ratio:{1.0,1.5,2.0}) {
+    for (const qreal ratio:{1.0,1.25,1.5,1.75,2.0}) {
         const auto glyph=rules->icon().pixmap(rules->iconSize(),ratio).toImage();
         check(!glyph.isNull(),"the spaced button icon renders at every supported test scale");
         bool hasInk=false;

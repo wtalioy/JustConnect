@@ -32,7 +32,7 @@ SsoLoginWebView::SsoLoginWebView(QWidget *parent,const QUrl &callback,const TlsO
     ui->backButton->setIcon(QIcon(":/resource/arrow-left.svg"));
     ui->forwardButton->setIcon(QIcon(":/resource/arrow-right.svg"));
     ui->reloadButton->setIcon(QIcon(":/resource/refresh.svg"));
-    for (auto *button:{ui->backButton,ui->forwardButton,ui->reloadButton}) button->setIconSize(QSize(18,18));
+    for (auto *button:{ui->backButton,ui->forwardButton,ui->reloadButton}) button->setIconSize(QSize(16,16));
     browser=new SignInBrowser(ui->browserHost,callbackUrl,tls,[this](const QUrl &url,bool mainFrame) {
         if (!mainFrame && (url==QUrl("about:blank") || url==QUrl("about:srcdoc"))) return true;
         if (!isAllowedUrl(url)) {if (mainFrame) showNavigationError();return false;}

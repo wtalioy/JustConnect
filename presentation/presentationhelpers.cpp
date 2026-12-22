@@ -90,8 +90,7 @@ public:
     explicit ButtonIcon(const QString &path) : icon(path) {}
     QIconEngine *clone() const override {return new ButtonIcon(*this);}
     void paint(QPainter *painter,const QRect &rect,QIcon::Mode mode,QIcon::State state) override {
-        auto glyph=rect;glyph.setWidth(qRound(rect.width()*18.0/22.0));
-        icon.paint(painter,glyph,Qt::AlignCenter,mode,state);
+        icon.paint(painter,rect,Qt::AlignLeft|Qt::AlignVCenter,mode,state);
     }
     QPixmap pixmap(const QSize &size,QIcon::Mode mode,QIcon::State state) override {
         QPixmap result(size);result.fill(Qt::transparent);QPainter painter(&result);
@@ -298,8 +297,9 @@ bool PresentationHelpers::setTreeRows(QTreeWidget *tree,const QList<QStringList>
 
 void PresentationHelpers::setButtonIcon(QAbstractButton *button,const QString &path)
 {
-    // Qt's button label adds 4 px; reserve another 4 px while preserving an 18 px vector glyph at every scale.
-    button->setIcon(QIcon(new ButtonIcon(path)));button->setIconSize(QSize(22,18));
+    button->setIcon(QIcon(new ButtonIcon(path)));
+    // Leave 4 px after the square glyph in addition to Qt's icon-to-text gap.
+    button->setIconSize(QSize(20,16));
 }
 
 std::function<void(const QString &)> PresentationHelpers::copyWithFeedback(QAbstractButton *button)

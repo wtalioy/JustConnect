@@ -564,6 +564,7 @@ int main(int argc,char **argv) {
     QPushButton exportButton("Export saved",&group);
     QPushButton copyButton("Copy");
     QPushButton domainsButton("Preset domains");
+    domainsButton.setObjectName("presetDomainsButton");
     PresentationHelpers::setButtonIcon(&exportButton,":/resource/export.svg");
     PresentationHelpers::setButtonIcon(&copyButton,":/resource/copy.svg");
     for (auto *button:{&exportButton,&copyButton,&domainsButton}) {
@@ -571,6 +572,8 @@ int main(int argc,char **argv) {
         button->resize(button->sizeHint());
         checkMenuSpacing(*button,7);
     }
+    check(domainsButton.height()==exportButton.height(),
+        "preset domains uses the compact height of the export action");
     preset.setText("A longer preset");QCoreApplication::processEvents();
     check(preset.width()>shortWidth,"the selector grows naturally with its caption");
     const auto windowWidth=inputs.width();const QString longName(100,'W');
