@@ -4,7 +4,6 @@
 #include <QCloseEvent>
 #include <QDebug>
 #include <QDesktopServices>
-#include <QHash>
 #include <QMenu>
 #include <QSettings>
 #include <QStyle>
@@ -20,6 +19,7 @@
 #include "infrastructure/update/updatechecker.h"
 #include "infrastructure/update/updateinstaller.h"
 #include "presentation/appearance/applicationappearance.h"
+#include "presentation/coordinators/connectiondiagnostics.h"
 #include "presentation/coordinators/connectionuicontroller.h"
 #include "presentation/dialogs/applicationpreferencesdialog.h"
 #include "presentation/dialogs/connectiondetailsdialog.h"
@@ -401,27 +401,10 @@ void MainWindow::updateConnectionState(ConnectionState state)
 
 void MainWindow::updateMaintenanceDetails()
 {
-    static const QHash<QString, const char *> results{
-        {"running", QT_TR_NOOP("In progress")}, {"succeeded", QT_TR_NOOP("Succeeded")},
-        {"failed", QT_TR_NOOP("Failed")}, {"required", QT_TR_NOOP("Sign in again")},
-        {"disabled", QT_TR_NOOP("Disabled")}, {"unavailable", QT_TR_NOOP("Unavailable")},
-    };
     auto detail = statusDetail;
-    const auto mode = connectionSession->keepAliveOptions().mode;
-    const QPair<QString, QString> maintenance[]{{"renewal",tr("Session renewal")},
-        {"traffic",mode=="target" ? tr("Traffic keepalive (HTTP GET)") : mode=="off" ? tr("Traffic keepalive") : tr("Traffic keepalive (campus DNS)")},
-        {"nodes",tr("Node maintenance")},{"tunnel",tr("Tunnel maintenance")}};
-    bool trafficUnavailable = false;
-    for (const auto &[stage,label]:maintenance) {
-        const auto observed=connectionSession->observation(stage);
-        if (observed.result.isEmpty()) continue;
-        detail += tr("\nLast %1: %2").arg(label, tr(results.value(observed.result, QT_TR_NOOP("Unknown"))));
-        if (observed.observedAt.isValid()) detail += " · "+observed.observedAt.toLocalTime().toString(Qt::ISODate);
-        if (stage=="traffic") trafficUnavailable = observed.result=="unavailable";
-    }
-    if (trafficUnavailable) detail += tr("\nNo authorized probe resource or campus DNS is available. Check the target and gateway authorization.");
+    for (const auto &field : coordinator->diagnostics()->maintenance())
+        detail += tr("\nLast %1: %2").arg(field.label, field.value);
     if (trayIcon) trayIcon->setToolTip(QApplication::applicationName()+" · "+statusTitle+"\n"+detail);
-    details->setConnectionStatus(detail);
 }
 
 void MainWindow::restoreWindow()

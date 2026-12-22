@@ -13,7 +13,8 @@
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QHeaderView>
-#include <QMenu>
+#include <QRegularExpression>
+#include <QSyntaxHighlighter>
 #include <QTabBar>
 
 using PresentationHelpers::PromptDialog;
@@ -21,6 +22,33 @@ using PresentationHelpers::PromptDialog;
 namespace {
 constexpr int LogLimit = 1000;
 
+// Compact only the view. The clipboard keeps the date, connection ID and original message.
+QString displayLine(const QString &entry)
+{
+    static const QRegularExpression prefix(QStringLiteral(
+        R"(^\[([A-Z]+)\] \d{4}/\d{2}/\d{2} (\d{2}:\d{2}:\d{2}\.\d{3}) (?:connection=[0-9a-f]{8} event=)?)"));
+    const auto match = prefix.match(entry);
+    if (!match.hasMatch()) return entry;
+    auto level = match.captured(1);
+    if (level == "WARNING") level = "WARN";
+    if (level == "CRITICAL") level = "ERROR";
+    return match.captured(2) + "  " + level.leftJustified(5) + "  " + entry.mid(match.capturedEnd());
+}
+
+class LogHighlighter final : public QSyntaxHighlighter
+{
+public:
+    using QSyntaxHighlighter::QSyntaxHighlighter;
+private:
+    void highlightBlock(const QString &text) override
+    {
+        if (text.size() < 21 || text[2] != u':' || text[5] != u':' || text[8] != u'.') return;
+        setFormat(0, 12, QColor("#616b7c"));
+        const auto level = QStringView(text).mid(14,5).trimmed();
+        setFormat(14, 5, QColor(level=="WARN" ? "#835b1d" : level=="ERROR" || level=="FATAL" ? "#a52a36"
+                               : level=="CORE" ? "#4659bb" : "#616b7c"));
+    }
+};
 }
 
 ConnectionDetailsDialog::ConnectionDetailsDialog(ConnectionDiagnostics *diagnostics, NetworkPolicySession *policy,
@@ -28,10 +56,12 @@ ConnectionDetailsDialog::ConnectionDetailsDialog(ConnectionDiagnostics *diagnost
     : QDialog(parent), diagnostics(diagnostics), policy(policy), logFile(logFile)
 {
     connect(logger,&ApplicationLogger::entryAdded,this,[this](const QString &entry) {
-        if (entry.contains(u'\n')) pendingLogEntries.append(entry.split(u'\n'));
-        else pendingLogEntries.append(entry);
-        if (pendingLogEntries.size() > LogLimit)
-            pendingLogEntries.remove(0, pendingLogEntries.size() - LogLimit);
+        const auto before = logEntries.size();
+        if (entry.contains(u'\n')) logEntries.append(entry.split(u'\n'));
+        else logEntries.append(entry);
+        pendingLines = qMin<qsizetype>(LogLimit, pendingLines + logEntries.size() - before);
+        if (logEntries.size() > LogLimit)
+            logEntries.remove(0, logEntries.size() - LogLimit);
         if (ui && ui->logPlainTextEdit->isVisible() && !logFlushTimer.isActive())
             logFlushTimer.start();
     });
@@ -42,8 +72,8 @@ void ConnectionDetailsDialog::setupUi()
     ui=std::make_unique<Ui::ConnectionDetailsDialog>();
     ui->setupUi(this);
     ui->profileDetailLabel->setText(summary);
-    ui->statusDetailLabel->setText(status);
     ui->logPlainTextEdit->setMaximumBlockCount(LogLimit);
+    new LogHighlighter(ui->logPlainTextEdit->document());
     resize(640,568);
     ui->logPlainTextEdit->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     for (auto *report : {ui->diagnosticReport,ui->routeReport}) {
@@ -67,32 +97,6 @@ void ConnectionDetailsDialog::setupUi()
     PresentationHelpers::setButtonIcon(ui->refreshDiagnosticsButton,":/resource/refresh.svg");
     PresentationHelpers::setButtonIcon(ui->diagnosticRulesButton,":/resource/rules.svg");
     connect(ui->diagnosticRulesButton,&QPushButton::clicked,this,&ConnectionDetailsDialog::networkProtectionRequested);
-    PresentationHelpers::setButtonIcon(ui->copyDiagnosticsButton,":/resource/copy.svg");
-    const auto copy=PresentationHelpers::copyWithFeedback(ui->copyDiagnosticsButton);
-    const auto copyReport=[this,copy] {
-        copy(this->diagnostics->report());
-    };
-    copyMenu=new QMenu(ui->copyDiagnosticsButton);
-    connect(copyMenu,&QMenu::aboutToShow,this,[this,copy,copyReport] {
-        copyMenu->clear();
-        const auto endpoints=this->diagnostics->localEndpoints();
-        if (!endpoints.socksBind.isEmpty()) {
-            copyMenu->addAction(tr("SOCKS5 URL · %1").arg(endpoints.socksBind),this,[this,copy] {
-                const auto address=this->diagnostics->localEndpoints().socksBind;
-                if (!address.isEmpty()) copy("socks5h://"+address);
-            });
-            if (!endpoints.httpBind.isEmpty())
-                copyMenu->addAction(tr("HTTP URL · %1").arg(endpoints.httpBind),this,[this,copy] {
-                    const auto address=this->diagnostics->localEndpoints().httpBind;
-                    if (!address.isEmpty()) copy("http://"+address);
-                });
-            copyMenu->addSeparator();
-        }
-        copyMenu->addAction(tr("Diagnostic summary"),this,copyReport);
-    });
-    connect(ui->copyDiagnosticsButton,&QPushButton::clicked,this,[this,copyReport] {
-        if (!ui->copyDiagnosticsButton->menu()) copyReport();
-    });
 
     PresentationHelpers::setButtonIcon(ui->routeButton,":/resource/network.svg");
     const auto edited=[this] {
@@ -118,10 +122,12 @@ void ConnectionDetailsDialog::setupUi()
     PresentationHelpers::setButtonIcon(ui->copyLogPushButton,":/resource/copy.svg");
     PresentationHelpers::setButtonIcon(ui->clearLogPushButton,":/resource/clear.svg");
     connect(ui->openLogPushButton,&QPushButton::clicked,this,&ConnectionDetailsDialog::openLogFile);
-    connect(ui->clearLogPushButton,&QPushButton::clicked,this,&ConnectionDetailsDialog::clearLog);
+    connect(ui->clearLogPushButton,&QPushButton::clicked,this,&ConnectionDetailsDialog::resetLog);
     connect(ui->copyLogPushButton,&QPushButton::clicked,this,[this,copyLog=PresentationHelpers::copyWithFeedback(ui->copyLogPushButton)] {
         flushLog();
-        copyLog(ui->logPlainTextEdit->toPlainText());
+        auto log=this->diagnostics->report();
+        if (!logEntries.isEmpty()) log += "\n\n" + logEntries.join(u'\n');
+        copyLog(log);
     });
 }
 
@@ -170,12 +176,6 @@ void ConnectionDetailsDialog::setConnectionSummary(const QString &text)
     if (ui) ui->profileDetailLabel->setText(text);
 }
 
-void ConnectionDetailsDialog::setConnectionStatus(const QString &text)
-{
-    status=text;
-    if (ui) ui->statusDetailLabel->setText(text);
-}
-
 void ConnectionDetailsDialog::setClashDestinations(const QJsonObject &destinations)
 {
     if (clashDestinations==destinations) return;
@@ -188,7 +188,7 @@ void ConnectionDetailsDialog::updateDiagnostics()
     QList<QStringList> rows;
     const auto fields = diagnostics->fields();
     for (const auto &field:fields) rows.append(QStringList{field.label,field.value});
-    // Keep configured targets out of the shareable diagnostic summary.
+    // Export targets belong in the local overview only.
     if (!clashDestinations.isEmpty()) {
         const auto label=[](const QJsonValue &status) {
             if (status=="included") return tr("Included");
@@ -217,15 +217,9 @@ void ConnectionDetailsDialog::updateDiagnostics()
             item->setData(1,Qt::AccessibleDescriptionRole,code);
     }
     const auto local=diagnostics->usesLocalProxy();
-    const auto endpoints=diagnostics->localEndpoints();
     ui->diagnosticRulesButton->setVisible(!local);
     ui->refreshDiagnosticsButton->setVisible(!local);
-    const bool ready=!endpoints.socksBind.isEmpty();
-    ui->proxySetupHelp->setVisible(ready);
-    if (!ready) copyMenu->close();
-    if (bool(ui->copyDiagnosticsButton->menu())!=ready)
-        ui->copyDiagnosticsButton->setMenu(ready ? copyMenu : nullptr);
-    ui->copyDiagnosticsButton->setText(ready ? tr("Copy") : tr("Copy diagnostics"));
+    ui->proxySetupHelp->setVisible(diagnostics->localProxyReady());
     ui->refreshDiagnosticsButton->setEnabled(!policy->currentGeneration().isEmpty() && !policy->isBusy());
 }
 
@@ -239,22 +233,19 @@ void ConnectionDetailsDialog::openLogFile()
 void ConnectionDetailsDialog::flushLog()
 {
     logFlushTimer.stop();
-    if (pendingLogEntries.isEmpty()) return;
-    const auto text=pendingLogEntries.join(u'\n');
-    pendingLogEntries.clear();
-    ui->logPlainTextEdit->appendPlainText(text);
-}
-
-void ConnectionDetailsDialog::clearLog()
-{
-    logFlushTimer.stop();
-    pendingLogEntries.clear();
-    if (ui) ui->logPlainTextEdit->clear();
+    if (!pendingLines) return;
+    QStringList lines;
+    lines.reserve(pendingLines);
+    for (auto i=logEntries.size()-pendingLines; i<logEntries.size(); ++i)
+        lines.append(displayLine(logEntries.at(i)));
+    pendingLines=0;
+    ui->logPlainTextEdit->appendPlainText(lines.join(u'\n'));
 }
 
 void ConnectionDetailsDialog::resetLog()
 {
-    clearLog();
-    pendingLogEntries.append(ConnectionDiagnostics::environment());
-    if (ui && ui->logPlainTextEdit->isVisible()) flushLog();
+    logFlushTimer.stop();
+    logEntries.clear();
+    pendingLines=0;
+    if (ui) ui->logPlainTextEdit->clear();
 }

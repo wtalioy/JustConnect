@@ -47,7 +47,7 @@
         <widget class="QLabel" name="proxySetupHelp">
          <property name="secondary" stdset="0"><bool>true</bool></property>
          <property name="wordWrap"><bool>true</bool></property>
-         <property name="text"><string>Send campus hostnames to the proxy. In Firefox, enable “Proxy DNS when using SOCKS v5”. For curl, use the SOCKS5 URL with socks5h://.</string></property>
+         <property name="text"><string>Send campus hostnames to the proxy. In Firefox, enable “Proxy DNS when using SOCKS v5”. For curl, prefix the SOCKS5 address with socks5h://.</string></property>
         </widget>
        </item>
        <item>
@@ -71,12 +71,6 @@
           <widget class="QPushButton" name="refreshDiagnosticsButton">
            <property name="autoDefault"><bool>false</bool></property>
            <property name="text"><string>Refresh</string></property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QPushButton" name="copyDiagnosticsButton">
-           <property name="autoDefault"><bool>false</bool></property>
-           <property name="text"><string>Copy diagnostics</string></property>
           </widget>
          </item>
          <item>
@@ -201,12 +195,6 @@
       </attribute>
       <layout class="QVBoxLayout" name="logsTabLayout">
        <item>
-        <widget class="QLabel" name="statusDetailLabel">
-         <property name="secondary" stdset="0"><bool>true</bool></property>
-         <property name="wordWrap"><bool>true</bool></property>
-        </widget>
-       </item>
-       <item>
         <widget class="QPlainTextEdit" name="logPlainTextEdit">
          <property name="readOnly"><bool>true</bool></property>
          <property name="accessibleName"><string>Activity log</string></property>
@@ -214,24 +202,18 @@
         </widget>
        </item>
        <item>
-        <widget class="QLabel" name="logPrivacyHint">
-         <property name="secondary" stdset="0"><bool>true</bool></property>
-         <property name="wordWrap"><bool>true</bool></property>
-         <property name="text"><string>Review logs before sharing. Overview offers a redacted summary.</string></property>
-        </widget>
-       </item>
-       <item>
         <layout class="QHBoxLayout" name="logActions">
          <property name="spacing"><number>8</number></property>
          <item>
-          <widget class="QPushButton" name="openLogPushButton">
-           <property name="text"><string>Open log file</string></property>
+          <widget class="QPushButton" name="copyLogPushButton">
+           <property name="text"><string>Copy log</string></property>
+           <property name="toolTip"><string>Copy system and connection details with the full text of the displayed entries.</string></property>
            <property name="autoDefault"><bool>false</bool></property>
           </widget>
          </item>
          <item>
-          <widget class="QPushButton" name="copyLogPushButton">
-           <property name="text"><string>Copy log</string></property>
+          <widget class="QPushButton" name="openLogPushButton">
+           <property name="text"><string>Open log file</string></property>
            <property name="autoDefault"><bool>false</bool></property>
           </widget>
          </item>
@@ -242,7 +224,8 @@
          </item>
          <item>
           <widget class="QPushButton" name="clearLogPushButton">
-           <property name="text"><string>Clear displayed log</string></property>
+           <property name="text"><string>Clear view</string></property>
+           <property name="toolTip"><string>Clear this view without deleting log files.</string></property>
            <property name="autoDefault"><bool>false</bool></property>
           </widget>
          </item>

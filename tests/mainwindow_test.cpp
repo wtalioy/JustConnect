@@ -179,6 +179,16 @@ public:
     void activate(const QUuid &,const ConnectionOptions &) override {}
     void stop(const QUuid &) override {}
 };
+static QString copyConnectionLog(QDialog *details)
+{
+    auto *tabs=details->findChild<QTabWidget *>("detailsTabs");
+    auto *previous=tabs->currentWidget();
+    tabs->setCurrentWidget(details->findChild<QWidget *>("logsTab"));
+    details->findChild<QPushButton *>("copyLogPushButton")->click();
+    tabs->setCurrentWidget(previous);
+    return QApplication::clipboard()->text();
+}
+
 static void recoveryStatus(ApplicationLogger &logger,ApplicationLogFile &log) {
     MainWindow window(&logger,&log,nullptr,[](CoreEngine *,NetworkPolicySession *) -> NetworkAccess * {return new RecoveryNetwork;});
     auto *session=window.findChild<ConnectionSession *>();auto *network=static_cast<RecoveryNetwork *>(session->findChild<NetworkAccess *>());
@@ -202,6 +212,15 @@ static void recoveryStatus(ApplicationLogger &logger,ApplicationLogFile &log) {
     const auto accessible=QAccessible::queryAccessibleInterface(title);
     check(accessible && accessible->text(QAccessible::Name)==title->text(),
         "a screen reader receives the actual incomplete-recovery state");
+    window.findChild<QPushButton *>("detailsButton")->click();
+    auto *details=window.findChild<ConnectionDetailsDialog *>();
+    const auto copied=copyConnectionLog(details);
+    check(copied.contains("Recovery: Retry network recovery · network=retry_required.timed_out")
+        && copied.contains("event=network.prepare status=failed changes_possible=false")
+        && copied.contains("event=network.restore network=retry_required.timed_out")
+        && copied.contains("status=timed_out changes_possible=true") && copied.contains("elapsed_ms="),
+        "the copied log pairs current recovery state with the original failure and timed-out cleanup");
+    details->reject();
     session->stop();
     bool errorShown=false;QTimer acknowledgeError;
     QObject::connect(&acknowledgeError,&QTimer::timeout,&window,[&]{
@@ -383,12 +402,21 @@ static void localProxyDetails(MainWindow &window,bool enableHttp) {
         "the window and tray identify the proxy without assuming a client");
     window.findChild<QPushButton *>("detailsButton")->click();
     auto *details=window.findChild<QDialog *>("detailsDialog");
-    auto *copy=details->findChild<QPushButton *>("copyDiagnosticsButton");
     auto *help=details->findChild<QLabel *>("proxySetupHelp");
-    auto *menu=copy->menu();
-    check(menu && copy->text()=="Copy" && help->isVisible() && help->text().contains("socks5h://")
+    auto *destinations=details->findChild<QTreeWidget *>("diagnosticReport");
+    const auto localEntry=[&] {
+        const auto entries=destinations->findItems("Local entry",Qt::MatchExactly);
+        check(entries.size()==1,"one overview row owns the local addresses");
+        return entries.first()->text(1);
+    };
+    check(help->isVisible() && help->text().contains("socks5h://")
         && !details->findChild<QPushButton *>("diagnosticRulesButton")->isVisible()
-        && !window.findChild<QAction *>("inspectNetworkAction")->isEnabled(),"a single copy menu replaces system controls for a local session");
+        && !window.findChild<QAction *>("inspectNetworkAction")->isEnabled(),
+        "local sessions explain proxy DNS without offering system controls");
+    const auto controls=details->findChild<QWidget *>("overviewTab")->findChildren<QPushButton *>();
+    check(localEntry()=="SOCKS5 "+profile.proxy.socksBind+(enableHttp ? " · HTTP "+profile.proxy.httpBind : QString())
+        && std::none_of(controls.cbegin(),controls.cend(),[](auto *button){return button->isVisible();}),
+        "the local overview shows each live proxy address directly with no extra actions");
     const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
     if (enableHttp) {
         QSettings saved(SavedConnectionStore().connectionPath(""),QSettings::IniFormat);
@@ -414,25 +442,12 @@ static void localProxyDetails(MainWindow &window,bool enableHttp) {
     }
     if (enableHttp && !report.isEmpty()) check(window.grab().save(QDir(report).filePath("proxy-ready.png"))
         && details->grab().save(QDir(report).filePath("proxy-details.png")),"save proxy UI evidence");
-    menu->popup(copy->mapToGlobal(QPoint(0,copy->height())));
-    QCoreApplication::processEvents();
-    const auto actions=menu->actions();
-    check(actions.size()==(enableHttp ? 4 : 3) && actions[0]->text().contains(profile.proxy.socksBind)
-        && (!enableHttp || actions[1]->text().contains(profile.proxy.httpBind))
-        && actions[actions.size()-2]->isSeparator() && actions.last()->text()=="Diagnostic summary","menu identifies each live address and separates the diagnostic summary");
-    if (enableHttp && !report.isEmpty()) check(menu->grab().save(QDir(report).filePath("proxy-copy-menu.png")),"save copy menu");
-    menu->close();
-    actions[0]->trigger();
-    check(QApplication::clipboard()->text()=="socks5h://"+profile.proxy.socksBind,"copied SOCKS URL delegates hostname lookup");
-    if (enableHttp) {
-        actions[1]->trigger();
-        check(QApplication::clipboard()->text()=="http://"+profile.proxy.httpBind,"copy the enabled HTTP listener");
-    }
-    actions.last()->trigger();
-    check(QApplication::clipboard()->text().contains("Routing mode: Local proxy only"),"the same menu copies diagnostics");
+    const auto sessionLog=copyConnectionLog(details);
+    check(sessionLog.contains("Routing mode: Local proxy only") && sessionLog.contains(localEntry())
+        && sessionLog.contains("event=start mode=local_proxy") && sessionLog.contains("event=ready"),
+        "one log includes both current listeners and earlier connection events");
     auto *script=window.findChild<QAction *>("copyClashScriptAction");
     auto *install=window.findChild<QAction *>("importClashScriptAction");
-    auto *destinations=details->findChild<QTreeWidget *>("diagnosticReport");
     check(script->isVisible() && script->isEnabled() && install->isVisible(),"a ready local proxy offers script export");
     if (enableHttp) {
         using Status=CoreEngine::RequestStatus;
@@ -470,8 +485,9 @@ static void localProxyDetails(MainWindow &window,bool enableHttp) {
             && destinations->findItems("No gateway grant",Qt::MatchExactly).size()==1
             && !QApplication::clipboard()->text().contains("192.0.2.19"),
             "a retry replaces all earlier outcomes with the actual entries, coverage and omissions");
-        actions.last()->trigger();
-        check(QApplication::clipboard()->text()==previous,"the diagnostic summary omits configured export targets");
+        const auto log=copyConnectionLog(details);
+        check(!log.contains("course.example.edu") && !log.contains("library.example.edu") && !log.contains("192.0.2.19")
+            && log.startsWith(sessionLog),"copying the log omits configured export targets and preserves earlier evidence");
         if (!report.isEmpty()) check(details->grab().save(QDir(report).filePath("clash-destinations.png")),"capture rule outcomes");
 #if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
         const auto scriptPath=ClashExtension::vergeGlobalScriptPath();
@@ -500,7 +516,7 @@ static void localProxyDetails(MainWindow &window,bool enableHttp) {
     UiWait::until(__FILE__,__LINE__,[&]{return !session->isActive();});
     check(destinations->findItems("Clash export",Qt::MatchExactly).isEmpty(),"disconnect removes configured targets");
     check(indicator->grab().toImage()==idle,"disconnect restores the idle artwork with no ready badge");
-    check(!copy->menu() && copy->text()=="Copy diagnostics" && !help->isVisible() && !tray->toolTip().contains("Local proxy ready"),
+    check(localEntry()=="Not active" && !help->isVisible() && !tray->toolTip().contains("Local proxy ready"),
         "disconnect removes both stale URLs and the ready state");
     check(!details->findChild<QPushButton *>("diagnosticRulesButton")->isVisible()
         && !details->findChild<QPushButton *>("refreshDiagnosticsButton")->isVisible()
@@ -614,14 +630,10 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
         if (name==profile && i==0) {
             window.findChild<QPushButton *>("detailsButton")->click();
             auto *details=window.findChild<QDialog *>("detailsDialog");
-            details->findChild<QPushButton *>("copyDiagnosticsButton")->click();
-            const auto summary=QApplication::clipboard()->text();
-            details->findChild<QTabWidget *>("detailsTabs")->setCurrentWidget(details->findChild<QWidget *>("logsTab"));
-            details->findChild<QPushButton *>("copyLogPushButton")->click();
-            const auto log=QApplication::clipboard()->text();
-            for (const auto &text : {summary,log})
-                check(text.startsWith("JustConnect") && !text.contains(profile) && !text.contains("vpn.other-campus.invalid")
-                    && !text.contains(namedProfile.fileName()),"the copied header and profile switch omit personal paths, names and addresses");
+            const auto log=copyConnectionLog(details);
+            check(log.startsWith(report) && log.startsWith("JustConnect") && !log.contains(profile)
+                && !log.contains("vpn.other-campus.invalid") && !log.contains("setup_restore_failed")
+                && !log.contains(namedProfile.fileName()),"a profile switch clears previous log entries and omits personal paths, names and addresses");
             details->reject();
         }
         if (name==profile) emit session->diagnostic("setup_restore_failed");
@@ -914,14 +926,15 @@ static void languagePreferences(MainWindow &window) {
         && window.findChild<QSystemTrayIcon *>()->toolTip().contains(QString::fromUtf8("尚未连接")),"saving Chinese updates the existing main window and tray without recreating them");
     window.findChild<QPushButton *>("detailsButton")->click();
     auto *details=window.findChild<QDialog *>("detailsDialog");
-    auto *copy=window.findChild<QPushButton *>("copyDiagnosticsButton");
+    auto *copy=window.findChild<QPushButton *>("copyLogPushButton");
     auto *refresh=window.findChild<QPushButton *>("refreshDiagnosticsButton");
     auto *rules=window.findChild<QPushButton *>("diagnosticRulesButton");
-    check(copy->x()>refresh->x() && copy->x()-refresh->geometry().right()<=9 && rules->x()>copy->x(),
-        "refresh and copy form one compact group before the rules action");
-    for (auto *button : {refresh,copy,rules})
+    check(rules->x()>refresh->geometry().right()
+        && details->findChild<QWidget *>("overviewTab")->findChildren<QPushButton *>().size()==2,
+        "only refresh and network protection remain on the automatic overview");
+    for (auto *button : {refresh,rules})
         check(!button->text().isEmpty() && !button->isFlat() && !button->icon().isNull()
-            && button->height()==copy->height() && button->iconSize()==copy->iconSize()
+            && button->height()==refresh->height() && button->iconSize()==refresh->iconSize()
             && button->width()>=button->sizeHint().width(),"overview actions share labeled, unclipped buttons");
     auto *overview=details->findChild<QTreeWidget *>("diagnosticReport");
     details->resize(details->width(),460);
@@ -947,22 +960,22 @@ static void languagePreferences(MainWindow &window) {
             for (int y=0;y<glyph.height();++y)
                 check(glyph.pixelColor(x,y).alpha()==0,"text buttons reserve a consistent gap after the vector icon");
     }
-    check(copy->text()==QCoreApplication::translate("ConnectionDetailsDialog","Copy diagnostics")
+    check(copy->text()==QStringLiteral("复制日志")
         && QAccessible::queryAccessibleInterface(copy)->text(QAccessible::Name)==copy->text() && !copy->icon().pixmap(18,18).isNull(),
         "a single copy action retains a visible translated label, accessible name and rendered glyph");
-    copy->click();
-    check(QApplication::clipboard()->text().contains(QString::fromUtf8("首次失败: 默认隧道节点拒绝了域名请求"))
-        && QApplication::clipboard()->text().contains("socks_destination_denied")
-        && QApplication::clipboard()->text().contains(QString::fromUtf8("未能保存登录信息")),
+    const auto translatedLog=copyConnectionLog(details);
+    check(translatedLog.contains(QString::fromUtf8("首次失败: 默认隧道节点拒绝了域名请求"))
+        && translatedLog.contains("socks_destination_denied")
+        && translatedLog.contains(QString::fromUtf8("未能保存登录信息")),
         "the same codes acquire translated reasons when changing language");
     check(details->isVisible() && details->windowTitle()==QString::fromUtf8("连接详情")
         && window.findChild<QAction *>("checkUpdateAction")->toolTip().contains(QString::fromUtf8("已禁用"))
         && overview->findItems(QStringLiteral("解析来源"),Qt::MatchExactly).size()==1,
         "subsequent details and update status use the selected language without a network check");
     changeLanguageFromSettings(window,"en");
-    copy->click();
-    check(QApplication::clipboard()->text().contains("First failure: Default tunnel node")
-        && QApplication::clipboard()->text().contains("Latest notice: Could not save sign-in data"),
+    const auto englishLog=copyConnectionLog(details);
+    check(englishLog.contains("First failure: Default tunnel node")
+        && englishLog.contains("Latest notice: Could not save sign-in data"),
         "changing back retains the first failure and the notice");
     check(details->isVisible() && details->windowTitle()=="Connection details" && action->text()=="Connect"
         && window.findChild<QAction *>("checkUpdateAction")->toolTip().contains("Disabled")
@@ -1405,8 +1418,7 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
         "overview opens without a focused diagnostics cell or version footer");
     auto *detailTabs=details->findChild<QTabWidget *>("detailsTabs");
     check(detailTabs && detailTabs->count()==3 && !details->findChild<QPushButton *>("proxyButton"),"details separates overview, access path and logs and has no manual proxy action");
-    window.findChild<QPushButton *>("copyDiagnosticsButton")->click();
-    check(QApplication::clipboard()->text().contains("DNS sources: Unknown") && !window.findChild<QPushButton *>("refreshDiagnosticsButton")->isEnabled(),
+    check(copyConnectionLog(details).contains("DNS sources: Unknown") && !window.findChild<QPushButton *>("refreshDiagnosticsButton")->isEnabled(),
         "offline diagnostics copy real unknown states and do not offer network refresh");
     window.findChild<QPushButton *>("diagnosticRulesButton")->click();
     auto *rules=window.findChild<NetworkPolicyWindow *>();
@@ -1415,14 +1427,21 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     const auto detailsReport=qEnvironmentVariable("JC_UI_REPORT_DIR");
     if (!detailsReport.isEmpty()) check(details->grab().save(QDir(detailsReport).filePath("diagnostics.png")),"save the native diagnostic layout");
     detailTabs->setCurrentWidget(details->findChild<QWidget *>("logsTab"));check(log->isVisible(),"the bounded log is available in one tab change");
-    check(log->toPlainText().startsWith("JustConnect") && log->toPlainText().contains("Before details\nSecond startup line"),
-        "the first log view includes the environment and entries received before opening details");
+    const auto offlineLog=QApplication::clipboard()->text();
+    check(offlineLog.startsWith("JustConnect") && offlineLog.count(ConnectionDiagnostics::environment())==1
+        && offlineLog.contains("Before details\nSecond startup line") && log->toPlainText().contains("Before details\nSecond startup line"),
+        "the first copy includes one environment header and entries received before opening details");
+    const QString warning="[WARNING] 2026/12/20 17:02:17.213 connection=58f353c7 event=disconnect.wait network=released core=stopping core_step=closing_listeners elapsed_ms=3004";
+    emit logger.entryAdded(warning);
+    check(copyConnectionLog(details).endsWith(warning) && log->toPlainText().contains("17:02:17.213  WARN")
+        && log->toPlainText().contains("disconnect.wait") && !log->toPlainText().contains("connection=58f353c7"),
+        "the compact log preserves the original timestamp, connection ID and recovery step on copy");
     QCoreApplication::processEvents();
-    const auto *summaryCopy=window.findChild<QPushButton *>("copyDiagnosticsButton");
+    const auto *refresh=window.findChild<QPushButton *>("refreshDiagnosticsButton");
     for (const auto *name:{"openLogPushButton","copyLogPushButton","clearLogPushButton"}) {
         const auto *button=window.findChild<QPushButton *>(name);
         check(!button->isDefault() && !button->isFlat() && !button->text().isEmpty() && !button->icon().isNull()
-            && button->iconSize()==summaryCopy->iconSize() && button->height()==summaryCopy->height()
+            && button->iconSize()==refresh->iconSize() && button->height()==refresh->height()
             && button->width()>=button->sizeHint().width(),"log actions match the overview and never become the default action");
     }
     if (!detailsReport.isEmpty()) check(details->grab().save(QDir(detailsReport).filePath("details-logs.png")),"save the native log layout and toolbar");
@@ -1462,10 +1481,11 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     auto *copyLog = window.findChild<QPushButton *>("copyLogPushButton");
     auto *clearLog = window.findChild<QPushButton *>("clearLogPushButton");
     const auto copyIcon=copyLog->icon();
+    const auto previousLog=copyConnectionLog(details);
     emit logger.entryAdded("Queued first\nQueued second");
     emit logger.entryAdded("Queued third");
     copyLog->click();
-    check(QApplication::clipboard()->text()==log->toPlainText()
+    check(QApplication::clipboard()->text()==previousLog+"\nQueued first\nQueued second\nQueued third"
         && log->toPlainText().endsWith("Queued first\nQueued second\nQueued third"),
         "copy includes all pending log entries in arrival order");
     QPushButton confirmation;
@@ -1482,7 +1502,9 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     clearLog->click();
     for (int i=0;i<1003;++i) emit logger.entryAdded(QString::number(i));
     waitForUi([&]{return log->toPlainText().endsWith("\n1002");});
-    check(log->blockCount()==1000 && log->toPlainText().startsWith("3\n"),
+    const auto bounded=copyConnectionLog(details);
+    check(log->blockCount()==1000 && log->toPlainText().startsWith("3\n")
+        && bounded.endsWith("\n\n"+log->toPlainText()) && !bounded.contains("Cleared before flush") && !bounded.contains(warning),
         "the live log discards cleared entries and keeps the latest 1000 lines across batches");
     details->reject();QCoreApplication::processEvents();
     check(window.isVisible() && !details->isVisible() && session->state()==state,"closing details preserves the accessible home and connection");
@@ -1914,11 +1936,20 @@ int main(int argc,char **argv) {
             QObject::disconnect(progress);
             check(progressUpdates==0,"maintenance observations do not redraw connection progress");
             window.findChild<QPushButton *>("detailsButton")->click();
-            const auto detail=window.findChild<QLabel *>("statusDetailLabel")->text();
-            check(detail.contains("Last Session renewal: Succeeded") && detail.contains("Last Traffic keepalive (campus DNS): Unavailable")
-                && detail.contains("authorized") && detail.contains(observedAt.toLocalTime().toString(Qt::ISODate))
-                && window.findChild<QSystemTrayIcon *>()->toolTip().contains(detail),
-                "window and tray distinguish observed renewal from unavailable traffic probing and show its time");
+            auto *overview=window.findChild<QTreeWidget *>("diagnosticReport");
+            const auto renewal=overview->findItems("Session renewal", Qt::MatchExactly);
+            const auto traffic=overview->findItems("Traffic keepalive (campus DNS)",Qt::MatchExactly);
+            const auto time=observedAt.toLocalTime().toString(Qt::ISODate);
+            const auto trayDetail=window.findChild<QSystemTrayIcon *>()->toolTip();
+            const auto log=copyConnectionLog(window.findChild<ConnectionDetailsDialog *>());
+            check(renewal.size()==1 && renewal.first()->text(1)=="Succeeded · "+time
+                && traffic.size()==1 && traffic.first()->text(1).contains("Unavailable · "+time)
+                && traffic.first()->text(1).contains("authorized")
+                && trayDetail.contains("Last Session renewal: "+renewal.first()->text(1))
+                && trayDetail.contains("Last Traffic keepalive (campus DNS): "+traffic.first()->text(1))
+                && log.contains("Session renewal: "+renewal.first()->text(1))
+                && log.contains("Traffic keepalive (campus DNS): "+traffic.first()->text(1)),
+                "overview, tray and copied log distinguish renewal from unavailable traffic probing with its time");
             window.findChild<ConnectionDetailsDialog *>()->reject();
         }
         auto *preferencesAction=window.findChild<QAction *>("preferencesAction");

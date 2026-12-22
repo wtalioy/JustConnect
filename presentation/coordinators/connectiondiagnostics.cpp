@@ -156,6 +156,7 @@ ConnectionDiagnostics::ConnectionDiagnostics(CoreEngine *core, ConnectionSession
         emit changed();
     });
     connect(connection, &ConnectionSession::progressChanged, this, &ConnectionDiagnostics::changed);
+    connect(connection, &ConnectionSession::observationsChanged, this, &ConnectionDiagnostics::changed);
     connect(policy, &NetworkPolicySession::changed, this, [this] {
         if (this->policy->isPolicyUpdating()) clearRoute();
         const bool current = !generation.isEmpty() && this->policy->currentGeneration() == generation;
@@ -283,9 +284,34 @@ bool ConnectionDiagnostics::usesLocalProxy() const
     return connection && connection->usesLocalProxy();
 }
 
-ProxyOptions ConnectionDiagnostics::localEndpoints() const
+bool ConnectionDiagnostics::localProxyReady() const
 {
-    return connection && connection->localProxyReady() ? connection->proxyOptions() : ProxyOptions{};
+    return connection && connection->localProxyReady();
+}
+
+QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::maintenance() const
+{
+    static const QHash<QString, const char *> results{
+        {"running", QT_TR_NOOP("In progress")}, {"succeeded", QT_TR_NOOP("Succeeded")},
+        {"failed", QT_TR_NOOP("Failed")}, {"required", QT_TR_NOOP("Sign in again")},
+        {"disabled", QT_TR_NOOP("Disabled")}, {"unavailable", QT_TR_NOOP("Unavailable")},
+    };
+    QList<Field> rows;
+    if (!connection) return rows;
+    const auto mode = connection->keepAliveOptions().mode;
+    const QPair<QString, QString> stages[]{{"renewal",tr("Session renewal")},
+        {"traffic",mode=="target" ? tr("Traffic keepalive (HTTP GET)") : mode=="off" ? tr("Traffic keepalive") : tr("Traffic keepalive (campus DNS)")},
+        {"nodes",tr("Node maintenance")},{"tunnel",tr("Tunnel maintenance")}};
+    for (const auto &[stage,label] : stages) {
+        const auto observed = connection->observation(stage);
+        if (observed.result.isEmpty()) continue;
+        auto value = tr(results.value(observed.result, QT_TR_NOOP("Unknown")));
+        if (observed.observedAt.isValid()) value += " · " + observed.observedAt.toLocalTime().toString(Qt::ISODate);
+        if (stage=="traffic" && observed.result=="unavailable")
+            value += tr("\nNo authorized probe resource or campus DNS is available. Check the target and gateway authorization.");
+        rows.append({label, value});
+    }
+    return rows;
 }
 
 QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields(bool forSharing) const
@@ -332,14 +358,15 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields(bool forSharin
         return http.isEmpty() ? tr("SOCKS5 %1").arg(socks) : tr("SOCKS5 %1 · HTTP %2").arg(socks,http);
     };
     if (usesLocalProxy()) {
-        const bool ready = connection->localProxyReady();
-        const auto proxyOptions = localEndpoints();
+        const bool ready = localProxyReady();
+        const auto proxyOptions = connection->proxyOptions();
         const auto entry = ready ? localEntry(proxyOptions.socksBind,proxyOptions.httpBind) : tr("Not active");
         QList<Field> result{{tr("Routing mode"),tr("Local proxy only")},{tr("Local entry"),entry}};
         if (!recoveryCode.isEmpty()) result.append({tr("Recovery"), tr("In progress"), recoveryCode});
         appendEvents(result);
         result.append({tr("System capture"),tr("Off")});
         result.append({tr("Campus exit"),ready ? tr("Campus tunnel") : inactiveExit});
+        result.append(maintenance());
         return result;
     }
     const auto model = confirmedModel;
@@ -411,6 +438,7 @@ QList<ConnectionDiagnostics::Field> ConnectionDiagnostics::fields(bool forSharin
                                         : tr("System routing");
     result.append({tr("Ordinary exit"),ordinary});
     result.insert(showRecoveryFirst ? afterConflict : result.size(),{tr("Recovery"),recovery,recoveryCode});
+    result.append(maintenance());
     return result;
 }
 

@@ -257,7 +257,7 @@ try
     localOptions.proxy.httpBind.clear();
     check(connection.start(localOptions,{}),"start SOCKS only");
     emit engine->connectionEstablished();
-    check(diagnostics.localEndpoints().httpBind.isEmpty() && !diagnostics.report().contains("HTTP")
+    check(diagnostics.localProxyReady() && connection.proxyOptions().httpBind.isEmpty() && !diagnostics.report().contains("HTTP")
         && !diagnostics.report().contains("Disconnected")
         && !diagnostics.report().contains("failure:") && !diagnostics.report().contains("persistence_failed")
         && diagnostics.report().contains("SOCKS5 127.0.0.1:11080"),"disabled HTTP has no URL or usage example");

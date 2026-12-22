@@ -448,7 +448,7 @@ void ConnectionUiController::showConnectionError(ConnectionError error)
                 emit configurationRequested();
             return;
         }
-        message = tr("Unexpected error. Open Details and review the diagnostic summary before sharing it.");
+        message = tr("Unexpected error. To report it, open Details → Logs and choose Copy log.");
         break;
     case ConnectionError::NONE:
         return;

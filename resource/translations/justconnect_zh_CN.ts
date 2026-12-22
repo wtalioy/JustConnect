@@ -900,6 +900,56 @@ This connection remains usable. You may need to sign in again later.</source>
         <source>Last session step</source>
         <translation>上次进度</translation>
     </message>
+    <message>
+        <source>Succeeded</source>
+        <translation>成功</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>失败</translation>
+    </message>
+    <message>
+        <source>Sign in again</source>
+        <translation>需要重新认证</translation>
+    </message>
+    <message>
+        <source>Disabled</source>
+        <translation>已禁用</translation>
+    </message>
+    <message>
+        <source>Unavailable</source>
+        <translation>不可用</translation>
+    </message>
+    <message>
+        <source>Session renewal</source>
+        <translation>会话续期</translation>
+    </message>
+    <message>
+        <source>Traffic keepalive (HTTP GET)</source>
+        <translation>流量保活（HTTP GET）</translation>
+    </message>
+    <message>
+        <source>Traffic keepalive</source>
+        <translation>流量保活</translation>
+    </message>
+    <message>
+        <source>Traffic keepalive (campus DNS)</source>
+        <translation>流量保活（校园 DNS）</translation>
+    </message>
+    <message>
+        <source>Node maintenance</source>
+        <translation>节点维护</translation>
+    </message>
+    <message>
+        <source>Tunnel maintenance</source>
+        <translation>隧道维护</translation>
+    </message>
+    <message>
+        <source>
+No authorized probe resource or campus DNS is available. Check the target and gateway authorization.</source>
+        <translation>
+缺少获授权的探测资源或校园解析能力，请检查目标与服务器授权。</translation>
+    </message>
 </context>
 <context>
     <name>ConnectionUiController</name>
@@ -1144,8 +1194,8 @@ Network recovery is complete. Choose “Local proxy only” in connection settin
         <translation>编辑连接</translation>
     </message>
     <message>
-        <source>Unexpected error. Open Details and review the diagnostic summary before sharing it.</source>
-        <translation>发生意外错误。请打开“详情”，检查诊断摘要后再分享。</translation>
+        <source>Unexpected error. To report it, open Details → Logs and choose Copy log.</source>
+        <translation>出现意外错误。如需反馈，请打开“详情 → 日志”，点击“复制日志”。</translation>
     </message>
     <message>
         <source>Connection failed</source>
@@ -1350,8 +1400,16 @@ The account stays linked. To use another account, add a connection.</source>
         <translation>复制日志</translation>
     </message>
     <message>
-        <source>Clear displayed log</source>
-        <translation>清空显示的日志</translation>
+        <source>Copy system and connection details with the full text of the displayed entries.</source>
+        <translation>复制系统信息、连接状态和当前列表中所有日志的完整内容。</translation>
+    </message>
+    <message>
+        <source>Clear view</source>
+        <translation>清空显示</translation>
+    </message>
+    <message>
+        <source>Clear this view without deleting log files.</source>
+        <translation>仅清空当前显示，保留日志文件。</translation>
     </message>
     <message>
         <source>Overview</source>
@@ -1368,10 +1426,6 @@ The account stays linked. To use another account, add a connection.</source>
     <message>
         <source>Network protection</source>
         <translation>网络保护</translation>
-    </message>
-    <message>
-        <source>Copy diagnostics</source>
-        <translation>复制诊断</translation>
     </message>
     <message>
         <source>Logs</source>
@@ -1394,28 +1448,8 @@ The account stays linked. To use another account, add a connection.</source>
         <translation>连接详情</translation>
     </message>
     <message>
-        <source>Send campus hostnames to the proxy. In Firefox, enable “Proxy DNS when using SOCKS v5”. For curl, use the SOCKS5 URL with socks5h://.</source>
-        <translation>请将校园域名交给代理解析。Firefox 请勾选“使用 SOCKS v5 时代理 DNS 查询”。使用 curl 时请复制以 socks5h:// 开头的 SOCKS5 地址。</translation>
-    </message>
-    <message>
-        <source>Copy</source>
-        <translation>复制</translation>
-    </message>
-    <message>
-        <source>SOCKS5 URL · %1</source>
-        <translation>SOCKS5 地址 · %1</translation>
-    </message>
-    <message>
-        <source>HTTP URL · %1</source>
-        <translation>HTTP 地址 · %1</translation>
-    </message>
-    <message>
-        <source>Diagnostic summary</source>
-        <translation>诊断摘要</translation>
-    </message>
-    <message>
-        <source>Review logs before sharing. Overview offers a redacted summary.</source>
-        <translation>分享前请检查日志。可在“概览”复制脱敏的诊断摘要。</translation>
+        <source>Send campus hostnames to the proxy. In Firefox, enable “Proxy DNS when using SOCKS v5”. For curl, prefix the SOCKS5 address with socks5h://.</source>
+        <translation>请将校园域名交给代理解析。Firefox 请勾选“使用 SOCKS v5 时代理 DNS 查询”。使用 curl 时，请在 SOCKS5 地址前加上 socks5h://。</translation>
     </message>
     <message>
         <source>Clash export</source>
@@ -1673,58 +1707,8 @@ The account stays linked. To use another account, add a connection.</source>
         <translation>请检查网络和账号设置，在“详情”中查看日志。</translation>
     </message>
     <message>
-        <source>In progress</source>
-        <translation>进行中</translation>
-    </message>
-    <message>
-        <source>Succeeded</source>
-        <translation>成功</translation>
-    </message>
-    <message>
-        <source>Failed</source>
-        <translation>失败</translation>
-    </message>
-    <message>
         <source>Disabled</source>
         <translation>已禁用</translation>
-    </message>
-    <message>
-        <source>Unavailable</source>
-        <translation>不可用</translation>
-    </message>
-    <message>
-        <source>Session renewal</source>
-        <translation>会话续期</translation>
-    </message>
-    <message>
-        <source>Traffic keepalive (HTTP GET)</source>
-        <translation>流量保活（HTTP GET）</translation>
-    </message>
-    <message>
-        <source>Traffic keepalive</source>
-        <translation>流量保活</translation>
-    </message>
-    <message>
-        <source>Traffic keepalive (campus DNS)</source>
-        <translation>流量保活（校园 DNS）</translation>
-    </message>
-    <message>
-        <source>Node maintenance</source>
-        <translation>节点维护</translation>
-    </message>
-    <message>
-        <source>Tunnel maintenance</source>
-        <translation>隧道维护</translation>
-    </message>
-    <message>
-        <source>Unknown</source>
-        <translation>未知</translation>
-    </message>
-    <message>
-        <source>
-No authorized probe resource or campus DNS is available. Check the target and gateway authorization.</source>
-        <translation>
-缺少获授权的探测资源或校园解析能力，请检查目标与服务器授权。</translation>
     </message>
     <message>
         <source>No server configured</source>

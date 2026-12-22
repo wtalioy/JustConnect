@@ -86,7 +86,7 @@ JustConnect chooses temporary loopback ports for browser integration. To use fix
 
 #### Local proxy only
 
-Select **Local proxy only**, click **Connect** and sign in. Once the proxy is ready, open **Details → Overview → Copy** and choose **SOCKS5 URL** or, if enabled, **HTTP URL**. For apps with separate fields, use `127.0.0.1` and the port shown for that protocol. Your app handles routing. JustConnect leaves system routes, DNS and proxy settings alone and needs no privileged network helper.
+Select **Local proxy only**, click **Connect** and sign in. Once the proxy is ready, **Details → Overview → Local entry** shows the SOCKS5 address and the HTTP address if enabled. Use the host and port shown for your protocol. Your app handles routing. JustConnect leaves system routes, DNS and proxy settings alone and needs no privileged network helper.
 
 Send campus hostnames through the proxy so JustConnect can resolve them with campus DNS. If Firefox connects directly to JustConnect over SOCKS5, enable **Proxy DNS when using SOCKS v5**.
 
@@ -101,15 +101,17 @@ To undo the import, choose **Remove JustConnect rules** from the connection menu
 
 Apply the script in **Rule** mode. It adds a node named after your connection and uses the gateway’s campus rules, including protocol and port limits, while keeping your existing rules. If an authorized SSH destination is missing, add its IPv4 address and port under **Additional Clash destinations** (for example, `192.0.2.10:22`), then reconnect and import or copy the updated script.
 
-After copying or importing, open **Details** to check your configured destinations. A rule may already be covered, or the gateway may not grant access to the requested address and port. If campus DNS has no answer yet, retry the export without reconnecting. The diagnostic summary omits this destination list.
+After copying or importing, open **Details** to check your configured destinations. A rule may already be covered, or the gateway may not grant access to the requested address and port. If campus DNS has no answer yet, retry the export without reconnecting. The copied log omits this destination list.
 
 #### Check an access path
 
-While connected in either mode, open **Details → Access path**. Enter a hostname or IP address, choose the protocol and port, then select **Check rules**. JustConnect compares the current gateway grants, network protection and available DNS records. It sends no traffic to the destination and makes no DNS query. A matching rule alone cannot confirm that a service is available. The address stays out of copied diagnostics and clears when you close the dialog or disconnect.
+While connected in either mode, open **Details → Access path**. Enter a hostname or IP address, choose the protocol and port, then select **Check rules**. JustConnect compares the current gateway grants, network protection and available DNS records. It sends no traffic to the destination and makes no DNS query. A matching rule alone cannot confirm that a service is available. The address stays out of the copied log and clears when you close the dialog or disconnect.
 
-To [report a connection problem](https://github.com/wtalioy/JustConnect/issues/new?template=connection.md), open **Details → Overview** and choose **Copy diagnostics** or **Copy → Diagnostic summary**. Review the summary before posting. Keep raw logs, account details and sign-in links private.
+### Report a problem
 
-If disconnecting stalls, copy the diagnostic summary while the app is waiting. For local troubleshooting, **Details → Logs → Open log file** opens `justconnect.log`. On restart or when the log reaches 1 MiB, JustConnect keeps the last segment as `justconnect.log.previous` in the same folder. After a forced quit, check that file before restarting again. Match the `connection` value across entries to see which step was still pending.
+When the problem occurs, choose **Details → Logs → Copy log** and paste the result into a [connection issue](https://github.com/wtalioy/JustConnect/issues/new?template=connection.md). Include what you did and when it failed. If disconnecting stalls, copy the log while the app is still waiting.
+
+If you had to force quit, restart once and choose **Details → Logs → Open log file**. In the same folder, look for `justconnect.log.previous` and include the entries around the failure.
 
 ## License and credits
 

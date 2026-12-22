@@ -17,13 +17,14 @@ class ConnectionDiagnostics final : public QObject
     static QString environment();
     QString report() const;
     bool usesLocalProxy() const;
-    ProxyOptions localEndpoints() const;
+    bool localProxyReady() const;
     struct Field {
         QString label, value, code;
         bool operator==(const Field &other) const {
             return label == other.label && value == other.value && code == other.code;
         }
     };
+    QList<Field> maintenance() const;
     QList<Field> fields(bool forSharing = false) const;
     bool routeAvailable() const;
     bool routePending() const { return routeStatus == CoreEngine::RequestStatus::Pending; }

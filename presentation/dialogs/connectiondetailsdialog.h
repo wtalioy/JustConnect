@@ -10,7 +10,6 @@ class ApplicationLogFile;
 class ApplicationLogger;
 class ConnectionDiagnostics;
 class NetworkPolicySession;
-class QMenu;
 namespace Ui { class ConnectionDetailsDialog; }
 
 class ConnectionDetailsDialog final : public QDialog {
@@ -24,7 +23,6 @@ public:
     void resetLog();
     void setClashDestinations(const QJsonObject &destinations);
     void setConnectionSummary(const QString &summary);
-    void setConnectionStatus(const QString &status);
 signals:
     void networkProtectionRequested();
 protected:
@@ -34,15 +32,14 @@ private:
     void updateDiagnostics();
     void updateRoute();
     void flushLog();
-    void clearLog();
 
     std::unique_ptr<Ui::ConnectionDetailsDialog> ui;
     ConnectionDiagnostics *diagnostics;
     NetworkPolicySession *policy;
-    QString summary, status;
-    QMenu *copyMenu = nullptr;
+    QString summary;
     QJsonObject clashDestinations;
     ApplicationLogFile *logFile;
     QTimer logFlushTimer;
-    QStringList pendingLogEntries;
+    QStringList logEntries;
+    qsizetype pendingLines = 0;
 };

@@ -13,8 +13,13 @@ about: Report a sign-in, routing, or connection recovery problem / 反馈登录�
 <!-- If known, mention whether the official client works and which proxy app or mode you used.
 如已测试，请说明官方客户端能否使用，以及代理软件和模式。 -->
 
-### Diagnostic summary / 诊断摘要
+### Connection log / 连接日志
 
-<!-- Open Details → Overview and copy the diagnostic summary after the issue occurs.
-Review it before posting. Leave out raw logs, account details, sign-in links and configuration files.
-复现后打开「详情 → 概览」，复制诊断摘要。请先检查内容，勿公开原始日志、账号、登录链接或配置文件。 -->
+<!-- Choose Details → Logs → Copy log and paste the result below. If disconnecting stalls, copy it while waiting.
+After a forced quit, include the relevant lines from justconnect.log.previous. Remove any personal information and sign-in links before posting.
+打开「详情 → 日志 → 复制日志」，将内容粘贴到下方。如果卡在断开连接，请在等待时复制。
+如已强制退出，请附上 justconnect.log.previous 中故障前后的记录。发布前请检查并移除个人信息和登录链接。 -->
+
+```text
+
+```
