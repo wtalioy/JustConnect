@@ -222,7 +222,16 @@ try
     network->activation={};
     check(connection.start({}, {}) && !diagnostics.report().contains("HTTP 18080") && !diagnostics.report().contains("DNS conflict"),
         "a new generation cannot borrow a previous connection's display snapshot");
-    connection.stop();
+    emit engine->connectionEstablished();
+    emit engine->diagnostic("campus_dns_unreachable");
+    emit engine->diagnostic("network_snapshot_failed");
+    emit network->restartRequired(connection.currentAttempt(), "private-scope");
+    report = diagnostics.report();
+    check(!connection.isActive() && report.contains("Result: Network connection failed")
+        && report.contains("First failure: Campus DNS unreachable")
+        && report.contains("Latest failure: Could not read the original network after retries · network_snapshot_failed")
+        && report.contains("Recovery: Network recovery complete") && !report.contains("private-scope"),
+        "with reconnect disabled, report the final network read failure separately from earlier DNS failures");
     ConnectionOptions localOptions;
     localOptions.routingMode=RoutingMode::LocalProxy;
     localOptions.proxy.socksBind="127.0.0.1:11080";

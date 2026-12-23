@@ -485,6 +485,10 @@ This connection remains usable. You may need to sign in again later.</source>
         <translation>校园 DNS 不可达</translation>
     </message>
     <message>
+        <source>Could not read the original network after retries</source>
+        <translation>重试后仍无法读取原网络状态</translation>
+    </message>
+    <message>
         <source>Campus DNS not configured</source>
         <translation>未配置校园 DNS</translation>
     </message>

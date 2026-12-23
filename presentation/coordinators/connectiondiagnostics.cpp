@@ -60,6 +60,7 @@ const QHash<QString,Event> events{
     {"tcp_tunnel_domain_denied_default_node", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Default tunnel node denied a domain request")}},
     {"tcp_tunnel_ip_denied_default_node", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Default tunnel node denied an IP request")}},
     {"campus_dns_unreachable", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Campus DNS unreachable")}},
+    {"network_snapshot_failed", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Could not read the original network after retries")}},
     {"campus_dns_unconfigured", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Campus DNS not configured")}},
     {"l3_dns_destination_unauthorized", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","No gateway grant for the DNS destination")}},
     {"setup_manifest_failed", {Failure, QT_TRANSLATE_NOOP("ConnectionDiagnostics","Gateway information unavailable")}},

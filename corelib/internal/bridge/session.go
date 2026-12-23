@@ -343,6 +343,10 @@ func (s *Session) Observe(stage, result string, cause error) Status {
 	if !s.accepting() {
 		return Cancelled
 	}
+	return s.pushObservation(stage, result, detail)
+}
+
+func (s *Session) pushObservation(stage, result, detail string) Status {
 	if s.sequence >= math.MaxUint64-1 {
 		return Limit
 	}

@@ -171,9 +171,9 @@ func jc_go_network_snapshot(abi C.uint32_t, output *C.uint8_t, capacity C.uint32
 	if abi != bridge.ABIVersion {
 		return C.int32_t(bridge.ABIMismatch)
 	}
-	snapshot, err := engine.NetworkSnapshot()
-	if err != nil {
-		return C.int32_t(bridge.Internal)
+	snapshot, status := engine.NetworkSnapshot()
+	if status != bridge.OK {
+		return C.int32_t(status)
 	}
 	data, err := json.Marshal(map[string]any{"schema_version": bridge.ABIVersion, "observed_at": time.Now().UTC().Format(time.RFC3339Nano), "network": snapshot})
 	if err != nil {

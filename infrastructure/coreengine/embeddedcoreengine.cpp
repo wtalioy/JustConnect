@@ -502,7 +502,12 @@ void EmbeddedCoreEngine::startWorker() {
         const bool stale = !active || stopping;
         const auto operation = kind == Snapshot::Network ? "networkSnapshot"
             : kind == Snapshot::Resources ? "resourcesSnapshot" : "coexistenceSnapshot";
-        emit snapshotReady(kind, generation, stale ? QJsonObject{} : snapshot, stale ? RequestStatus::Stale : requestStatus(status, operation));
+        auto result = stale ? RequestStatus::Stale : requestStatus(status, operation);
+        if (!stale && kind == Snapshot::Network && status == JC_NETWORK_FAILURE) {
+            result = RequestStatus::NetworkFailure;
+            emit diagnostic("network_snapshot_failed");
+        }
+        emit snapshotReady(kind, generation, stale ? QJsonObject{} : snapshot, result);
     }, Qt::QueuedConnection);
     connect(pump, &CoreEventPump::routeResult, this, [this](quint64 id, const QString &generation, quint64 request, const QJsonObject &route, int status) {
         if (id != serial) return;
@@ -768,7 +773,7 @@ void EmbeddedCoreEngine::deliver(quint64 id, const QJsonObject &event, const QJs
     else if (type == "observation") {
         const auto stage=event["stage"].toString(), result=event["result"].toString();
         const auto observed=QDateTime::fromString(event["observed_at"].toString(),Qt::ISODateWithMs);
-        if (QStringList{"authentication","restore","renewal","traffic","nodes","tunnel"}.contains(stage)
+        if (QStringList{"authentication","restore","renewal","traffic","nodes","tunnel","network_snapshot"}.contains(stage)
             && QStringList{"running","succeeded","failed","required","disabled","unavailable","unknown"}.contains(result) && observed.isValid()) {
             if (result == "failed" || (result == "unavailable" && event.contains("message"))) {
                 const auto detail = ("result=" + result + ' ' + event["message"].toString()).trimmed();

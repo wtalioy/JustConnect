@@ -15,7 +15,7 @@ class CoreEngine : public QObject
     Q_OBJECT
 public:
     enum class Operation { Connect, AuthMethods };
-    enum class RequestStatus { Success, Pending, Stale, Invalid, Unavailable, Limit, Failed };
+    enum class RequestStatus { Success, Pending, Stale, Invalid, Unavailable, Limit, Failed, NetworkFailure };
     Q_ENUM(RequestStatus)
     enum class Snapshot { Network, Resources, Coexistence };
     Q_ENUM(Snapshot)
