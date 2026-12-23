@@ -21,6 +21,88 @@
 #include <cstdlib>
 #include <iostream>
 static void check(bool ok,const char *message) { if (!ok) { std::cerr<<message<<'\n'; std::exit(1); } }
+static void writeFile(const QString &name, const QByteArray &content)
+{
+    QFile file(name);
+    check(file.open(QIODevice::WriteOnly) && file.write(content)==content.size() && file.flush(),"write the fixture script");
+}
+
+static bool checkClashScripts(const QString &standalone,const QString &imported)
+{
+    const auto node=QStandardPaths::findExecutable("node");
+    if (node.isEmpty()) {
+        std::cout << "Node unavailable, skipping JavaScript execution" << std::endl;
+        return true;
+    }
+    const auto checks=standalone.toUtf8()+R"JS(
+const assert = require('node:assert/strict');
+{
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  const script = fs.readFileSync(process.argv[2], 'utf8');
+  const code = `{
+    ${script};
+    JSON.stringify(main({proxies: []}, 'Current profile') || '')
+  }`;
+  const result = JSON.parse(vm.runInNewContext(code));
+  assert.equal(result.name, 'Current profile');
+  assert.equal(result.calls, 1);
+  assert.equal(result.originalValue, 'keep');
+  assert.deepEqual(result.proxies, [{name:'Fudan', type:'socks5', server:'127.0.0.1', port:32084, udp:true}]);
+  assert.ok(result.rules[0].endsWith(',Fudan'));
+  assert.equal(result.rules.at(-1), 'MATCH,DIRECT');
+}
+const original = {name:"复旦大学", type:"http", server:"example.net", port:80};
+const groups = [{name:"复旦大学 2", type:"select", proxies:["DIRECT"]}];
+const rules = ["DOMAIN-SUFFIX,example.edu,DIRECT", "MATCH,DIRECT"];
+const dns = {enable:true};
+const config = main({proxies:[original], "proxy-groups":groups, rules, dns});
+assert.deepEqual(config.proxies,[original,{name:"复旦大学 3",type:"socks5",server:"127.0.0.1",port:32081,udp:true}]);
+const exported = config.rules.slice(0, -rules.length);
+assert.equal(exported.length, 5);
+assert.ok(exported.every(rule => rule.endsWith(",复旦大学 3")));
+assert.ok(exported.some(rule => rule.includes("(NETWORK,TCP),(DST-PORT,443-444)") &&
+  rule.includes("(DOMAIN-SUFFIX,campus.example.edu),(NOT,((DOMAIN,campus.example.edu)))")));
+assert.ok(exported.some(rule => rule.includes("(NETWORK,TCP),(DST-PORT,8443),(DOMAIN,alias.example.edu)")));
+assert.ok(exported.some(rule => rule.includes("(DOMAIN,library.example.edu)")));
+assert.ok(!exported.some(rule => rule.includes("(DOMAIN-SUFFIX,library.example.edu)")));
+for (const cidr of ["192.0.2.18/31","192.0.2.20/32"]) {
+  assert.ok(exported.some(rule => rule.includes("(NETWORK,UDP),(DST-PORT,53),(IP-CIDR," + cidr + ",no-resolve)")));
+}
+assert.deepEqual(config.rules.slice(-rules.length), rules);
+assert.equal(config["proxy-groups"],groups);
+assert.equal(config.dns,dns);
+const once = JSON.stringify(config);
+assert.equal(JSON.stringify(main(config)),once);
+function existingScript(config) {
+  config.rules = ["DOMAIN,keep.example,DIRECT", "MATCH,DIRECT"];
+  addJustConnect(config);
+  return config;
+}
+assert.deepEqual(existingScript({}).rules.slice(-2), ["DOMAIN,keep.example,DIRECT", "MATCH,DIRECT"]);
+)JS";
+    const auto file=imported+".cjs";
+    writeFile(file,checks);
+    QProcess js;
+    js.setStandardInputFile(QProcess::nullDevice());
+    js.setProcessChannelMode(QProcess::MergedChannels);
+    js.start(node,{file,imported});
+    if (!js.waitForStarted(5000)) {
+        std::cerr << "Cannot start Node: " << js.errorString().toStdString() << '\n';
+        return false;
+    }
+    if (!js.waitForFinished(20000)) {
+        std::cerr << "Waiting for Node: " << js.errorString().toStdString() << '\n' << js.readAll().toStdString();
+        return false;
+    }
+    if (js.exitStatus()!=QProcess::NormalExit || js.exitCode()!=0) {
+        std::cerr << "Node exited with code " << js.exitCode() << '\n' << js.readAll().toStdString();
+        return false;
+    }
+    std::cout << "Both Clash checks passed" << std::endl;
+    return true;
+}
+
 int main(int argc,char **argv) {
     QApplication app(argc,argv);
     ApplicationAppearance::install();
@@ -120,7 +202,8 @@ int main(int argc,char **argv) {
     })JSON").object();
     const auto script=ClashExtension::prepare(local,"复旦大学",snapshot).script();
     check(ClashExtension::prepare(local,"Fudan",{}).script().isEmpty() && !script.isEmpty(),"export requires a live resource snapshot");
-    check(ClashExtension::prepare(local,"Fudan",snapshot).script().contains("\"name\":\"Fudan\""),"export uses the current connection name");
+    const auto initialExport=ClashExtension::prepare(local,"Fudan",snapshot);
+    check(initialExport.script().contains("\"name\":\"Fudan\""),"export uses the current connection name");
 
     auto authentication=local;
     authentication.endpoint.server="alias.example.edu";
@@ -132,10 +215,6 @@ int main(int argc,char **argv) {
         "the script excludes sign-in names and never embeds individual export outcomes");
 
     const auto globalScript = directory.filePath("Script.js");
-    const auto writeFile = [](const QString &name, const QByteArray &content) {
-        QFile file(name);
-        check(file.open(QIODevice::WriteOnly) && file.write(content)==content.size() && file.flush(),"write the fixture script");
-    };
     const auto read = [](const QString &name) {
         QFile file(name);
         check(file.open(QIODevice::ReadOnly),"read the fixture script");
@@ -147,7 +226,6 @@ int main(int argc,char **argv) {
         "  originalValue: addJustConnect, rules: ['MATCH,DIRECT']}); // no final newline";
     writeFile(globalScript,original);
     using ImportResult = ClashExtension::ImportResult;
-    const auto initialExport=ClashExtension::prepare(local,"Fudan",snapshot);
     check(!ClashExtension::hasIntegration(globalScript) && ClashExtension::removeScript(globalScript)==ImportResult::Conflict
         && read(globalScript)==original,"an unmanaged user script cannot be removed");
     check(ClashExtension::importScript(globalScript,ClashExtension::prepare({},"Fudan",snapshot))==ImportResult::Unavailable && read(globalScript)==original,
@@ -163,74 +241,16 @@ int main(int argc,char **argv) {
     auto dnsPermissions = snapshot["domain_dns_permissions"].toObject();
     dnsPermissions["late.example.edu"] = dnsPermissions["alias.example.edu"];
     changedSnapshot["domain_dns_permissions"] = dnsPermissions;
-    check(ClashExtension::importScript(globalScript,ClashExtension::prepare(local,"Fudan",changedSnapshot))==ImportResult::Saved,"refresh the imported SOCKS port and DNS grants");
+    const auto refreshed=ClashExtension::prepare(local,"Fudan",changedSnapshot);
+    check(ClashExtension::importScript(globalScript,refreshed)==ImportResult::Saved,"refresh the imported SOCKS port and DNS grants");
     const auto updatedImport = read(globalScript);
     check(updatedImport.contains("32084") && !updatedImport.contains("32081") && read(globalScript+".justconnect.bak")==original,
         "refresh replaces only the managed rules and retains the original backup");
     const auto lateRule = "(NETWORK,TCP),(DST-PORT,8443),(DOMAIN,late.example.edu)";
-    check(updatedImport.contains(lateRule) && ClashExtension::prepare(local,"Fudan",changedSnapshot).script().contains(lateRule),
+    check(updatedImport.contains(lateRule) && refreshed.script().contains(lateRule),
         "a newly resolved DNS grant reaches both copy and import with the same limits");
 
-    const auto node=QStandardPaths::findExecutable("node");
-    if (!node.isEmpty()) {
-        // Run both checks in one process, keeping the imported profile in its own JS context.
-        const auto checks = directory.filePath("verify.cjs");
-        writeFile(checks,script.toUtf8()+R"JS(
-const assert = require('node:assert/strict');
-{
-  const fs = require('node:fs');
-  const vm = require('node:vm');
-  const script = fs.readFileSync(process.argv[2], 'utf8');
-  const code = `try {
-    ${script};
-    JSON.stringify(main({proxies: []}, 'Current profile') || '')
-  } catch (error) { throw error; }`;
-  const result = JSON.parse(vm.runInNewContext(code));
-  assert.equal(result.name, 'Current profile');
-  assert.equal(result.calls, 1);
-  assert.equal(result.originalValue, 'keep');
-  assert.deepEqual(result.proxies, [{name:'Fudan', type:'socks5', server:'127.0.0.1', port:32084, udp:true}]);
-  assert.ok(result.rules[0].endsWith(',Fudan'));
-  assert.equal(result.rules.at(-1), 'MATCH,DIRECT');
-}
-const original = {name:"复旦大学", type:"http", server:"example.net", port:80};
-const groups = [{name:"复旦大学 2", type:"select", proxies:["DIRECT"]}];
-const rules = ["DOMAIN-SUFFIX,example.edu,DIRECT", "MATCH,DIRECT"];
-const dns = {enable:true};
-const config = main({proxies:[original], "proxy-groups":groups, rules, dns});
-assert.deepEqual(config.proxies,[original,{name:"复旦大学 3",type:"socks5",server:"127.0.0.1",port:32081,udp:true}]);
-const exported = config.rules.slice(0, -rules.length);
-assert.equal(exported.length, 5);
-assert.ok(exported.every(rule => rule.endsWith(",复旦大学 3")));
-assert.ok(exported.some(rule => rule.includes("(NETWORK,TCP),(DST-PORT,443-444)") &&
-  rule.includes("(DOMAIN-SUFFIX,campus.example.edu),(NOT,((DOMAIN,campus.example.edu)))")));
-assert.ok(exported.some(rule => rule.includes("(NETWORK,TCP),(DST-PORT,8443),(DOMAIN,alias.example.edu)")));
-assert.ok(exported.some(rule => rule.includes("(DOMAIN,library.example.edu)")));
-assert.ok(!exported.some(rule => rule.includes("(DOMAIN-SUFFIX,library.example.edu)")));
-for (const cidr of ["192.0.2.18/31","192.0.2.20/32"]) {
-  assert.ok(exported.some(rule => rule.includes("(NETWORK,UDP),(DST-PORT,53),(IP-CIDR," + cidr + ",no-resolve)")));
-}
-assert.deepEqual(config.rules.slice(-rules.length), rules);
-assert.equal(config["proxy-groups"],groups);
-assert.equal(config.dns,dns);
-const once = JSON.stringify(config);
-assert.equal(JSON.stringify(main(config)),once);
-function existingScript(config) {
-  config.rules = ["DOMAIN,keep.example,DIRECT", "MATCH,DIRECT"];
-  addJustConnect(config);
-  return config;
-}
-assert.deepEqual(existingScript({}).rules.slice(-2), ["DOMAIN,keep.example,DIRECT", "MATCH,DIRECT"]);
-)JS");
-        std::cout << "Checking imported and standalone Clash rules with Node" << std::endl;
-        QProcess js;
-        js.setProcessChannelMode(QProcess::ForwardedChannels);
-        js.start(node,{checks,globalScript});
-        check(js.waitForStarted(),"start JavaScript runtime");
-        check(js.waitForFinished(),"Clash script test finished");
-        check(js.exitStatus()==QProcess::NormalExit && js.exitCode()==0,"evaluate imported and standalone Clash rules");
-        std::cout << "Both Clash checks passed" << std::endl;
-    }
+    check(checkClashScripts(script,globalScript),"evaluate imported and standalone Clash rules");
     const auto editedOutside = updatedImport + "\n// new user content outside the managed script\n";
     writeFile(globalScript,editedOutside);
     check(ClashExtension::importScript(globalScript,initialExport)==ImportResult::Conflict

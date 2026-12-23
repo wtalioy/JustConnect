@@ -1,22 +1,16 @@
 #include "application/coexistencenetworkaccess.h"
 #include "application/networkpolicysession.h"
 #include <QCoreApplication>
-#include <QElapsedTimer>
+#include "uiwait.h"
 #include <QMutex>
 #include <QMutexLocker>
 #include <QSemaphore>
-#include <QThread>
-#include <functional>
 #include <algorithm>
 
 namespace {
 void check(bool condition, const char *message) { if (!condition) qFatal("%s", message); }
-void until(const std::function<bool()> &condition) {
-    QElapsedTimer time; time.start();
-    bool done = condition();
-    while (!done && time.elapsed() < 3000) { QCoreApplication::processEvents(); QThread::msleep(1); done = condition(); }
-    check(done, "asynchronous coexistence operation did not finish");
-}
+#define until(...) UiWait::until(__FILE__, __LINE__, __VA_ARGS__, 3000)
+
 class Proxy final : public SystemProxyBackend {
 public:
     QMutex mutex;

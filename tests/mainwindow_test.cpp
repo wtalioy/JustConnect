@@ -1728,6 +1728,128 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     window.resize(original);
 }
 
+static void windowActions(MainWindow &window)
+{
+    window.showMinimized();QCoreApplication::processEvents();
+    check(window.isVisible(),"minimization must not hide the only window");
+    window.showMaximized();window.showMinimized();
+    window.findChild<QAction *>("trayShowAction")->trigger();QCoreApplication::processEvents();
+    check(window.isVisible() && !window.isMinimized() && window.isMaximized(),"tray restoration preserves the user's maximized state");
+    window.showNormal();
+    QDialog prompt(&window);
+    prompt.open();
+    prompt.showMinimized();
+    window.restoreWindow();
+    check(QApplication::activeModalWidget()==&prompt && prompt.isVisible() && !prompt.isMinimized(),
+        "reopening brings back the pending prompt without dismissing it");
+    prompt.reject();
+    QCoreApplication::processEvents();
+    if (QSystemTrayIcon::isSystemTrayAvailable()) {
+        window.close();QCoreApplication::processEvents();
+        check(window.isHidden(),"default close hides the window when a system tray is available");
+    }
+    window.show();
+#ifdef Q_OS_MACOS
+    if (QGuiApplication::platformName()=="cocoa") waitForBlendedNativeFrame(window,true);
+#endif
+    auto *inspectNetwork = window.findChild<QAction *>("inspectNetworkAction");
+    check(inspectNetwork, "network inspection is reachable from the main menu");
+    inspectNetwork->trigger();
+    QPointer<NetworkPolicyWindow> inspection = window.findChild<NetworkPolicyWindow *>();
+    check(inspection && inspection->isVisible(), "network inspection opens without an active connection");
+    inspectNetwork->trigger();
+    check(window.findChildren<NetworkPolicyWindow *>().size() == 1, "reopening network inspection reuses its window");
+    inspection->close();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    check(!inspection, "closed network inspection releases its window");
+}
+
+static void applicationPreferences(MainWindow &window,const QString &startup)
+{
+    QTcpServer stalledGateway;
+    auto *connection=window.findChild<ConnectionSession *>();
+    const bool activePreferences=startup=="--active-preferences";
+    if (activePreferences) {
+        check(stalledGateway.listen(QHostAddress::LocalHost),"isolated active preference gateway");
+        ConnectionOptions profile;profile.endpoint.server="127.0.0.1";profile.endpoint.port=stalledGateway.serverPort();
+        check(connection && connection->start(profile,{}),"start a cancellable real core operation before editing preferences");
+        auto *core=connection->findChild<CoreEngine *>();
+        check(core,"session owns its core event source");
+        const auto observedAt=QDateTime::currentDateTimeUtc();
+        int progressUpdates=0;
+        const auto progress=QObject::connect(connection,&ConnectionSession::progressChanged,
+            &window,[&]{++progressUpdates;});
+        emit core->observation("renewal","succeeded",observedAt);
+        emit core->observation("traffic","unavailable",observedAt);
+        QObject::disconnect(progress);
+        check(progressUpdates==0,"maintenance observations do not redraw connection progress");
+        window.findChild<QPushButton *>("detailsButton")->click();
+        auto *overview=window.findChild<QTreeWidget *>("diagnosticReport");
+        const auto renewal=overview->findItems("Session renewal", Qt::MatchExactly);
+        const auto traffic=overview->findItems("Traffic keepalive (campus DNS)",Qt::MatchExactly);
+        const auto time=observedAt.toLocalTime().toString(Qt::ISODate);
+        const auto trayDetail=window.findChild<QSystemTrayIcon *>()->toolTip();
+        const auto log=copyConnectionLog(window.findChild<ConnectionDetailsDialog *>());
+        check(renewal.size()==1 && renewal.first()->text(1)=="Succeeded · "+time
+            && traffic.size()==1 && traffic.first()->text(1).contains("Unavailable · "+time)
+            && traffic.first()->text(1).contains("authorized")
+            && trayDetail.contains("Last Session renewal: "+renewal.first()->text(1))
+            && trayDetail.contains("Last Traffic keepalive (campus DNS): "+traffic.first()->text(1))
+            && log.contains("Session renewal: "+renewal.first()->text(1))
+            && log.contains("Traffic keepalive (campus DNS): "+traffic.first()->text(1)),
+            "overview, tray and copied log distinguish renewal from unavailable traffic probing with its time");
+        window.findChild<ConnectionDetailsDialog *>()->reject();
+    }
+    auto *preferencesAction=window.findChild<QAction *>("preferencesAction");
+    check(preferencesAction,"application preferences must be discoverable without a preset configuration");
+    preferencesAction->trigger();
+    auto *preferences=window.findChild<QDialog *>("applicationSettingsDialog");
+    check(preferences && preferences->isVisible(),"application preferences open independently of preset settings");
+    if (activePreferences) {
+        check(!preferences->findChild<QLineEdit *>("usernameLineEdit")
+            && preferences->findChild<QComboBox *>("languageComboBox")->isEnabled(),"application settings remain independent and editable during a connection");
+        window.findChild<QAction *>("settingAction")->trigger();
+        auto *editor=window.findChild<SettingWindow *>();
+        check(editor && editor!=preferences && !editor->findChild<QLineEdit *>("usernameLineEdit")->isEnabled()
+            && editor->findChild<QLabel *>("profileReadOnlyHint")->isVisible(),
+            "the separate active connection editor remains read-only");
+        editor->reject();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+    }
+    if (startup=="--preferences-failure") {
+        check(SavedConnectionStore().setCloseToTray(true),"prepare previous global preference");
+        const auto state=QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)).filePath("state.ini");
+        QFile input(state);check(input.open(QIODevice::ReadOnly),"read original preference");const auto original=input.readAll();input.close();
+        check(QFile::remove(state) && QDir().mkdir(state),"inject isolated preference storage failure");
+        preferences->findChild<QComboBox *>("languageComboBox")->setCurrentIndex(1);
+        preferences->findChild<QComboBox *>("closeBehaviorComboBox")->setCurrentIndex(1);
+        check(ApplicationLanguage::instance().current()=="en" && preferences->isVisible()
+            && preferences->findChild<QComboBox *>("closeBehaviorComboBox")->currentIndex()==0
+            && preferences->findChild<QComboBox *>("languageComboBox")->currentIndex()==0
+            && !preferences->findChild<QLabel *>("preferenceError")->isHidden(),
+            "failed immediate preference saves restore both controls and show the error");
+        check(QDir().rmdir(state),"remove isolated failure fixture");
+        QFile restore(state);check(restore.open(QIODevice::WriteOnly) && restore.write(original)==original.size(),"restore original preference fixture");restore.close();
+        check(SavedConnectionStore().closeToTray(),"failed save cannot replace the previous preference");
+    } else {
+        preferences->findChild<QComboBox *>("closeBehaviorComboBox")->setCurrentIndex(1);
+        check(window.isVisible() && !SavedConnectionStore().closeToTray(),"general preferences persist immediately without closing or disconnecting");
+        if (startup!="--close-exits") check(SavedConnectionStore().setCloseToTray(true),"restore default preference for explicit exit tests");
+    }
+    preferences->reject();
+    QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+    if (activePreferences) {
+        const auto state=connection->state();
+        const auto source=SavedConnectionStore().connectionPath("");QFile profileFile(source);check(profileFile.open(QIODevice::ReadOnly),"read active public profile");
+        const auto unchanged=profileFile.readAll();profileFile.close();
+        changeLanguageFromSettings(window,"zh_CN");
+        check(connection->isActive() && connection->state()==state && window.findChild<QPushButton *>("connectButton")->text()==QString::fromUtf8("取消"),"language changes preserve an active pending connection and its cancel action");
+        changeLanguageFromSettings(window,"en");
+        check(profileFile.open(QIODevice::ReadOnly) && profileFile.readAll()==unchanged,"global language changes do not rewrite the preset profile");profileFile.close();
+        check(connection->isActive() && connection->state()==ConnectionState::Starting,"preference saves must not stop or restart the active session");
+        connection->stop();
+    }
+}
+
 int main(int argc,char **argv) {
     QTemporaryDir home;
 #if defined(Q_OS_LINUX)
@@ -1736,8 +1858,9 @@ int main(int argc,char **argv) {
     if (argc==1) qputenv("APPDATA",home.path().toUtf8());
 #endif
     QApplication app(argc,argv);
+    const auto startup=app.arguments().value(1);
 #ifdef Q_OS_UNIX
-    if (app.arguments().contains("--external-signal")) {
+    if (startup=="--external-signal") {
         QProcess child;child.start(app.applicationFilePath(),{"--wait-for-signal"});
         check(child.waitForStarted(10000),"external signal child startup");
         QByteArray output;
@@ -1782,12 +1905,11 @@ int main(int argc,char **argv) {
         if (platformNoisePrevious) platformNoisePrevious(type,context,message);
     });
 #endif
-    const auto startup=app.arguments().value(1);
     const bool afterUpdate=UpdateInstaller::isRestartOption(startup) || startup==UpdateInstaller::FailedOption;
     if (!afterUpdate)
         check(SavedConnectionStore().setCheckUpdatesAtStartup(false),"keep window tests independent of GitHub");
 #if defined(Q_OS_WIN) && defined(JC_SHARED_LIBRARY)
-    if (app.arguments().contains("--native-startup")) {
+    if (startup=="--native-startup") {
         const auto module = QStringLiteral(JC_SHARED_LIBRARY).toStdWString();
         const auto unloaded = [&] { return !GetModuleHandleW(module.c_str()); };
         check(unloaded(),"startup fixture must begin without the core DLL");
@@ -1803,6 +1925,23 @@ int main(int argc,char **argv) {
         return 0;
     }
 #endif
+    if (startup=="--update-quit") {
+        bool settled=false;
+        {
+            MainWindow window(&logger,&log,nullptr,[](CoreEngine *,NetworkPolicySession *) -> NetworkAccess * { return nullptr; });
+            PresentationHelpers::UpdateProgressDialog progress(&window);
+            progress.setModal(true);
+            progress.show();
+            progress.prepareToInstall();
+            check(!progress.close(),"preparing an update must resist user cancellation");
+            QObject::connect(&window,&MainWindow::shutdownSettled,&window,[&](bool ok) {settled=ok;});
+            QTimer::singleShot(0,&window,&MainWindow::gracefullyQuit);
+            QTimer::singleShot(10000,&window,[] {check(false,"preparing an update blocked process exit");});
+            check(app.exec()==0 && settled,"the installer must see the app exit after ordered cleanup");
+        }
+        check(QDir(configRoot).removeRecursively(),"clean the isolated update exit profile");
+        return 0;
+    }
     if (afterUpdate) {
         QApplication::setApplicationVersion("0.1.0");
         SavedConnectionStore store;
@@ -1850,9 +1989,9 @@ int main(int argc,char **argv) {
     {
         SavedConnectionStore manager;
         QSettings settings(manager.connectionPath(""),QSettings::IniFormat);
-        const bool native = app.arguments().contains("--native-home");
-        if (app.arguments().contains("--chinese-startup")) check(manager.setApplicationPreferences("zh_CN",true),"prepare persisted Chinese preference");
-        if (app.arguments().contains("--invalid-language")) {
+        const bool native = startup=="--native-home";
+        if (startup=="--chinese-startup") check(manager.setApplicationPreferences("zh_CN",true),"prepare persisted Chinese preference");
+        if (startup=="--invalid-language") {
             QSettings state(QDir(configRoot).filePath("state.ini"),QSettings::IniFormat);state.setValue("Global/Language","unsupported");state.sync();
         }
         QLocale::setDefault(QLocale(QLocale::Chinese,QLocale::China));
@@ -1865,7 +2004,7 @@ int main(int argc,char **argv) {
             menuProfile=manager.createConnection("menu-fixture");
             check(!menuProfile.isEmpty(),"create an isolated profile for menu switching");
         }
-        if (app.arguments().size()==1) recoveryStatus(logger,log);
+        if (startup.isEmpty()) recoveryStatus(logger,log);
         // Layout and preferences are isolated from real system watchers.
         MainWindow window(&logger,&log,nullptr,[](CoreEngine *,NetworkPolicySession *) -> NetworkAccess * { return nullptr; });
         check(window.isVisible(),"normal startup must show the main window");
@@ -1879,24 +2018,24 @@ int main(int argc,char **argv) {
         check(options.tls.verify && options.tls.allowUnverifiedNodes && options.behavior.rememberAuthentication != native,
             "Fudan starts with tunnel verification skipped and preserves any saved authentication opt-out");
         check(window.focusWidget()==window.centralWidget(),"startup leaves focus on the home surface");
-        if (native || app.arguments().size()==1) accessPath(window,logger,log);
-        if (app.arguments().size()==1) {
+        if (native || startup.isEmpty()) accessPath(window,logger,log);
+        if (startup.isEmpty()) {
             localProxyDetails(window,true);
             localProxyDetails(window,false);
             window.findChild<ConnectionSession *>()->selectProfile(options.routingMode);
             check(window.findChild<QAction *>("inspectNetworkAction")->isEnabled(),
                 "returning to the automatic profile restores network protection");
         }
-        if (app.arguments().contains("--auth-language")) authenticationLanguageChangesPreserveData(window);
-        if (app.arguments().contains("--profile-language")) {
+        if (startup=="--auth-language") authenticationLanguageChangesPreserveData(window);
+        if (startup=="--profile-language") {
             controllerLanguageChangesPreserveData(window);
             profileSetupLanguageChangesPreserveData(window);
         }
-        if (app.arguments().contains("--chinese-startup")) {
+        if (startup=="--chinese-startup") {
             check(ApplicationLanguage::instance().current()=="zh_CN" && window.findChild<QPushButton *>("connectButton")->text()==QString::fromUtf8("连接"),"a new process restores the saved Chinese preference");
             changeLanguageFromSettings(window,"en");
         }
-        if (app.arguments().contains("--invalid-language")) {
+        if (startup=="--invalid-language") {
             check(ApplicationLanguage::instance().current()=="en" && manager.language()=="unsupported","invalid preferences fall back to English without overwriting evidence");
             window.findChild<QAction *>("preferencesAction")->trigger();
             auto *invalid=window.findChild<QDialog *>("applicationSettingsDialog");
@@ -1918,136 +2057,22 @@ int main(int argc,char **argv) {
             profileMenusKeepTheirActions(window,menuProfile);
         }
         check(window.findChild<QLabel *>("statusTitleLabel")->text()!="Connected","disconnected cannot claim campus readiness");
-        window.showMinimized();QCoreApplication::processEvents();
-        check(window.isVisible(),"minimization must not hide the only window");
-        window.showMaximized();window.showMinimized();
-        window.findChild<QAction *>("trayShowAction")->trigger();QCoreApplication::processEvents();
-        check(window.isVisible() && !window.isMinimized() && window.isMaximized(),"tray restoration preserves the user's maximized state");
-        window.showNormal();
-        QDialog prompt(&window);
-        prompt.open();
-        prompt.showMinimized();
-        window.restoreWindow();
-        check(QApplication::activeModalWidget()==&prompt && prompt.isVisible() && !prompt.isMinimized(),
-            "reopening brings back the pending prompt without dismissing it");
-        prompt.reject();
-        const bool tray=QSystemTrayIcon::isSystemTrayAvailable();
-        if (tray) {
-            window.close();QCoreApplication::processEvents();
-            check(window.isHidden(),"default close hides the window when a system tray is available");
-        }
-        window.show();
-#ifdef Q_OS_MACOS
-        if (native) waitForBlendedNativeFrame(window,true);
-#endif
-        auto *inspectNetwork = window.findChild<QAction *>("inspectNetworkAction");
-        check(inspectNetwork, "network inspection is reachable from the main menu");
-        inspectNetwork->trigger();
-        QPointer<NetworkPolicyWindow> inspection = window.findChild<NetworkPolicyWindow *>();
-        check(inspection && inspection->isVisible(), "network inspection opens without an active connection");
-        inspectNetwork->trigger();
-        check(window.findChildren<NetworkPolicyWindow *>().size() == 1, "reopening network inspection reuses its window");
-        inspection->close();
-        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-        check(!inspection, "closed network inspection releases its window");
-        QTcpServer stalledGateway;
-        auto *connection=window.findChild<ConnectionSession *>();
-        const bool activePreferences=app.arguments().contains("--active-preferences");
-        if (activePreferences) {
-            check(stalledGateway.listen(QHostAddress::LocalHost),"isolated active preference gateway");
-            ConnectionOptions profile;profile.endpoint.server="127.0.0.1";profile.endpoint.port=stalledGateway.serverPort();
-            check(connection && connection->start(profile,{}),"start a cancellable real core operation before editing preferences");
-            auto *core=connection->findChild<CoreEngine *>();
-            check(core,"session owns its core event source");
-            const auto observedAt=QDateTime::currentDateTimeUtc();
-            int progressUpdates=0;
-            const auto progress=QObject::connect(connection,&ConnectionSession::progressChanged,
-                &window,[&]{++progressUpdates;});
-            emit core->observation("renewal","succeeded",observedAt);
-            emit core->observation("traffic","unavailable",observedAt);
-            QObject::disconnect(progress);
-            check(progressUpdates==0,"maintenance observations do not redraw connection progress");
-            window.findChild<QPushButton *>("detailsButton")->click();
-            auto *overview=window.findChild<QTreeWidget *>("diagnosticReport");
-            const auto renewal=overview->findItems("Session renewal", Qt::MatchExactly);
-            const auto traffic=overview->findItems("Traffic keepalive (campus DNS)",Qt::MatchExactly);
-            const auto time=observedAt.toLocalTime().toString(Qt::ISODate);
-            const auto trayDetail=window.findChild<QSystemTrayIcon *>()->toolTip();
-            const auto log=copyConnectionLog(window.findChild<ConnectionDetailsDialog *>());
-            check(renewal.size()==1 && renewal.first()->text(1)=="Succeeded · "+time
-                && traffic.size()==1 && traffic.first()->text(1).contains("Unavailable · "+time)
-                && traffic.first()->text(1).contains("authorized")
-                && trayDetail.contains("Last Session renewal: "+renewal.first()->text(1))
-                && trayDetail.contains("Last Traffic keepalive (campus DNS): "+traffic.first()->text(1))
-                && log.contains("Session renewal: "+renewal.first()->text(1))
-                && log.contains("Traffic keepalive (campus DNS): "+traffic.first()->text(1)),
-                "overview, tray and copied log distinguish renewal from unavailable traffic probing with its time");
-            window.findChild<ConnectionDetailsDialog *>()->reject();
-        }
-        auto *preferencesAction=window.findChild<QAction *>("preferencesAction");
-        check(preferencesAction,"application preferences must be discoverable without a preset configuration");
-        const auto openPreferences=[&] {
-            preferencesAction->trigger();
-            auto *dialog=window.findChild<QDialog *>("applicationSettingsDialog");
-            check(dialog && dialog->isVisible(),"application preferences open independently of preset settings");
-            return dialog;
-        };
-        auto *preferences=openPreferences();
-        if (activePreferences) {
-            check(!preferences->findChild<QLineEdit *>("usernameLineEdit")
-                && preferences->findChild<QComboBox *>("languageComboBox")->isEnabled(),"application settings remain independent and editable during a connection");
-            window.findChild<QAction *>("settingAction")->trigger();
-            auto *editor=window.findChild<SettingWindow *>();
-            check(editor && editor!=preferences && !editor->findChild<QLineEdit *>("usernameLineEdit")->isEnabled()
-                && editor->findChild<QLabel *>("profileReadOnlyHint")->isVisible(),
-                "the separate active connection editor remains read-only");
-            editor->reject();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
-        }
-        if (app.arguments().contains("--preferences-failure")) {
-            check(SavedConnectionStore().setCloseToTray(true),"prepare previous global preference");
-            const auto state=QDir(configRoot).filePath("state.ini");
-            QFile input(state);check(input.open(QIODevice::ReadOnly),"read original preference");const auto original=input.readAll();input.close();
-            check(QFile::remove(state) && QDir().mkdir(state),"inject isolated preference storage failure");
-            preferences->findChild<QComboBox *>("languageComboBox")->setCurrentIndex(1);
-            preferences->findChild<QComboBox *>("closeBehaviorComboBox")->setCurrentIndex(1);
-            check(ApplicationLanguage::instance().current()=="en" && preferences->isVisible()
-                && preferences->findChild<QComboBox *>("closeBehaviorComboBox")->currentIndex()==0
-                && preferences->findChild<QComboBox *>("languageComboBox")->currentIndex()==0
-                && !preferences->findChild<QLabel *>("preferenceError")->isHidden(),
-                "failed immediate preference saves restore both controls and show the error");
-            check(QDir().rmdir(state),"remove isolated failure fixture");
-            QFile restore(state);check(restore.open(QIODevice::WriteOnly) && restore.write(original)==original.size(),"restore original preference fixture");restore.close();
-            check(SavedConnectionStore().closeToTray(),"failed save cannot replace the previous preference");
-        } else {
-            preferences->findChild<QComboBox *>("closeBehaviorComboBox")->setCurrentIndex(1);
-            check(window.isVisible() && !SavedConnectionStore().closeToTray(),"general preferences persist immediately without closing or disconnecting");
-            if (!app.arguments().contains("--close-exits")) check(SavedConnectionStore().setCloseToTray(true),"restore default preference for explicit exit tests");
-        }
-        preferences->reject();
-        QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
-        if (activePreferences) {
-            const auto state=connection->state();
-            const auto source=manager.connectionPath("");QFile profileFile(source);check(profileFile.open(QIODevice::ReadOnly),"read active public profile");
-            const auto unchanged=profileFile.readAll();profileFile.close();
-            changeLanguageFromSettings(window,"zh_CN");
-            check(connection->isActive() && connection->state()==state && window.findChild<QPushButton *>("connectButton")->text()==QString::fromUtf8("取消"),"language changes preserve an active pending connection and its cancel action");
-            changeLanguageFromSettings(window,"en");
-            check(profileFile.open(QIODevice::ReadOnly) && profileFile.readAll()==unchanged,"global language changes do not rewrite the preset profile");profileFile.close();
-            check(connection->isActive() && connection->state()==ConnectionState::Starting,"preference saves must not stop or restart the active session");
-            connection->stop();
-        }
-        bool quitIntercepted=false;
+        if (native || startup.isEmpty()) windowActions(window);
+        if (native || startup.isEmpty() || startup=="--active-preferences" || startup=="--preferences-failure" || startup=="--close-exits")
+            applicationPreferences(window,startup);
+        bool settled=false;
+        QObject::connect(&window,&MainWindow::shutdownSettled,&window,[&](bool ok) {settled=ok;});
         QElapsedTimer idleQuit;
         TerminationRequests termination;
         QObject::connect(&app, &QGuiApplication::commitDataRequest, &window, &MainWindow::endSystemSession);
         QObject::connect(&termination,&TerminationRequests::requested,&window,[&] {
             check(QThread::currentThread()==app.thread(),"termination request must reach the GUI thread");
-            quitIntercepted=true;window.gracefullyQuit();
+            window.gracefullyQuit();
         });
         QTimer::singleShot(0,&app,[&] {
-            if (app.arguments().contains("--close-exits")) {quitIntercepted=true;window.close();return;}
-            if (app.arguments().contains("--close-without-tray")) {
-                check(!tray && manager.closeToTray(),"exercise the default close preference without a system tray");
+            if (startup=="--close-exits") {window.close();return;}
+            if (startup=="--close-without-tray") {
+                check(!QSystemTrayIcon::isSystemTrayAvailable() && manager.closeToTray(),"exercise the default close preference without a system tray");
                 auto *access=window.findChild<CredentialAccess *>();
                 emit access->temporarySignInStored();
                 emit access->temporarySignInStored();
@@ -2055,14 +2080,13 @@ int main(int argc,char **argv) {
                 check(prompts.size()==1 && prompts.first()->isVisible() && !prompts.first()->isModal()
                     && prompts.first()->text().contains("Secret Service keyring"),"temporary saves show one nonblocking notice per launch");
                 prompts.first()->close();
-                quitIntercepted=true;window.close();return;
+                window.close();return;
             }
-            if (app.arguments().contains("--wait-for-signal")) {
+            if (startup=="--wait-for-signal") {
                 QFile output;check(output.open(stdout,QIODevice::WriteOnly),"signal child output");
                 output.write("READY\n");output.flush();return;
             }
-            if (app.arguments().contains("--system-session")) {
-                quitIntercepted=true;
+            if (startup=="--system-session") {
                 window.endSystemSession();
                 QElapsedTimer repeatedCommit;
                 repeatedCommit.start();
@@ -2071,27 +2095,25 @@ int main(int argc,char **argv) {
                     "a system session callback after cleanup must not wait for a second completion");
                 return;
             }
-            if (app.arguments().contains("--termination")) {std::raise(SIGTERM);return;}
+            if (startup=="--termination") {std::raise(SIGTERM);return;}
 #ifdef Q_OS_UNIX
-            if (app.arguments().contains("--interrupt")) {std::raise(SIGINT);return;}
-            if (app.arguments().contains("--hangup")) {std::raise(SIGHUP);return;}
+            if (startup=="--interrupt") {std::raise(SIGINT);return;}
+            if (startup=="--hangup") {std::raise(SIGHUP);return;}
 #endif
             if (native) {
-                check(!connection->isActive(), "idle menu quit must be measured without an active connection");
+                check(!window.findChild<ConnectionSession *>()->isActive(), "idle menu quit must be measured without an active connection");
                 idleQuit.start();
                 auto *exitAction = window.findChild<QAction *>("exitAction");
                 check(exitAction->menuRole() == QAction::QuitRole && exitAction->shortcut().matches(QKeySequence::Quit)
                     == QKeySequence::ExactMatch, "the native menu and Quit shortcut share the exit action");
                 exitAction->trigger();
-                quitIntercepted = true;
                 return;
             }
             QEvent quit(QEvent::Quit);
-            quitIntercepted = QCoreApplication::sendEvent(&app, &quit);
-            check(!quit.isAccepted(), "the original platform quit request is deferred until ordered cleanup");
+            check(QCoreApplication::sendEvent(&app,&quit) && !quit.isAccepted(), "the original platform quit request is deferred until ordered cleanup");
         });
         QTimer::singleShot(10000,&app,[&]{check(false,"ordered quit did not complete");});
-        check(app.exec()==0 && quitIntercepted,"application quit must enter the shared asynchronous shutdown");
+        check(app.exec()==0 && settled,"application quit must enter the shared asynchronous shutdown");
         if (native) check(idleQuit.isValid() && idleQuit.elapsed() < 1500,
             "idle menu exit reaches application shutdown promptly");
     }

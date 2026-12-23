@@ -115,6 +115,13 @@ def allocate_utun(allocator):
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     child.close()
     fds = []
+    def close_allocator():
+        parent.close()
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=5)
+        process.stdout.close()
+
     handed_off = False
     try:
         parent.settimeout(5)
@@ -165,11 +172,7 @@ def allocate_utun(allocator):
                 assert process.returncode == 0, output.decode('utf-8', errors='replace')
                 print(output.decode('utf-8'), end='', flush=True)
             finally:
-                parent.close()
-                if process.poll() is None:
-                    process.kill()
-                    process.wait(timeout=5)
-                process.stdout.close()
+                close_allocator()
         handed_off = True
         return fds[0], name, cleanup
     except BaseException:
@@ -178,11 +181,7 @@ def allocate_utun(allocator):
         raise
     finally:
         if not handed_off:
-            parent.close()
-            if process.poll() is None:
-                process.kill()
-                process.wait(timeout=5)
-            process.stdout.close()
+            close_allocator()
 
 
 def probe(uid, gid, crash, allocator):

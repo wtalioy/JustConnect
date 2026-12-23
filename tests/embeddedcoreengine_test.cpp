@@ -2,8 +2,7 @@
 #include "justconnect.h"
 
 #include <QCoreApplication>
-#include <QElapsedTimer>
-#include <QEventLoop>
+#include "uiwait.h"
 #include <QList>
 #include <QTimer>
 #include <QJsonDocument>
@@ -23,13 +22,8 @@
 static void check(bool ok, const char *message) {
     if (!ok) { std::cerr << "FAIL: " << message << '\n'; std::exit(1); }
 }
-template<class Predicate> static void until(Predicate done) {
-    QElapsedTimer timer;
-    timer.start();
-    while (!done() && timer.elapsed() < 10000)
-        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
-    check(done(), "Qt event delivery timed out");
-}
+#define until(...) UiWait::until(__FILE__, __LINE__, __VA_ARGS__)
+
 static QJsonObject response(const QJsonObject &request, const QString &action = "submit") {
     return {{"schema_version", int(JC_ABI_VERSION)}, {"generation", request["generation"]},
         {"request_id", request["request_id"]}, {"action", action}};

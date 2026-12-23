@@ -143,6 +143,19 @@ func (f *applyFixture) record(t *testing.T) *ownedState {
 	return state
 }
 
+func fixtureWithRetainedDNS(t *testing.T, iface string) *applyFixture {
+	t.Helper()
+	f := newApplyFixture(t)
+	record := &ownedState{
+		Version: stateVersion, UID: f.uid, PID: os.Getpid(),
+		DNS: &dnsOwnership{Mode: dnsModeResolved, Iface: iface, Peer: "10.22.4.2"},
+	}
+	if err := saveState(record); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
 // TestApplyRollsBackDNSWhenRouteSetupFails covers the reviewer scenario: a
 // route setup failure after DNS changes must restore DNS too.
 func TestApplyRollsBackDNSWhenRouteSetupFails(t *testing.T) {
@@ -263,63 +276,41 @@ func TestRecoverLeftoverStateLeavesOtherInterfacesAlone(t *testing.T) {
 // TestRecoverLeftoverStateBlocksOnFailedRestore: an unrestorable record keeps
 // blocking new connections until the cleanup succeeds.
 func TestRecoverLeftoverStateBlocksOnFailedRestore(t *testing.T) {
-	f := newApplyFixture(t)
-	uid := f.uid
-	record := &ownedState{
-		Version: stateVersion, UID: uid, PID: os.Getpid(),
-		DNS: &dnsOwnership{Mode: dnsModeResolved, Iface: "tun-crashed", Peer: "10.22.4.2"},
-	}
-	if err := saveState(record); err != nil {
-		t.Fatal(err)
-	}
+	f := fixtureWithRetainedDNS(t, "tun-crashed")
 	f.withdrawErr = errors.New("resolvectl revert refused")
-	if err := recoverLeftoverState(uid); err == nil {
+	if err := recoverLeftoverState(f.uid); err == nil {
 		t.Fatal("an unrestorable record must fail the recovery")
 	}
-	if state, err := loadState(uid); err != nil || state == nil {
-		t.Fatalf("the failed recovery must retain the record: %v %+v", err, state)
+	if state := f.record(t); state == nil {
+		t.Fatalf("the failed recovery must retain the record: %+v", state)
 	}
 }
 
 // TestApplyRefusesWhileRecordRetained: a retry must not overwrite a retained
 // record; the probe cleans it up first.
 func TestApplyRefusesWhileRecordRetained(t *testing.T) {
-	f := newApplyFixture(t)
-	record := &ownedState{
-		Version: stateVersion, UID: f.uid, PID: os.Getpid(),
-		DNS: &dnsOwnership{Mode: dnsModeResolved, Iface: "tun-fake", Peer: "10.22.4.2"},
-	}
-	if err := saveState(record); err != nil {
-		t.Fatal(err)
-	}
+	f := fixtureWithRetainedDNS(t, "tun-fake")
 	_, _, err := f.apply(t, []string{"10.50.0.0/16"})
 	if err == nil || !strings.Contains(err.Error(), "uncleaned ownership record") {
 		t.Fatalf("expected the apply to be refused, got %v", err)
 	}
-	if state, err := loadState(f.uid); err != nil || state == nil {
-		t.Fatalf("the retained record was damaged: %v %+v", err, state)
+	if state := f.record(t); state == nil {
+		t.Fatalf("the retained record was damaged: %+v", state)
 	}
 }
 
 // TestServeProbeCleansLeftoverRecord: the probe recovers a retained record
 // and reports the DNS mode only afterwards.
 func TestServeProbeCleansLeftoverRecord(t *testing.T) {
-	f := newApplyFixture(t)
-	record := &ownedState{
-		Version: stateVersion, UID: f.uid, PID: os.Getpid(),
-		DNS: &dnsOwnership{Mode: dnsModeResolved, Iface: "tun-crashed", Peer: "10.22.4.2"},
-	}
-	if err := saveState(record); err != nil {
-		t.Fatal(err)
-	}
+	f := fixtureWithRetainedDNS(t, "tun-crashed")
 	client, _ := newTestClient(t)
 	client.send(t, envelope(opProbe))
 	reply := client.receive(t)
 	if reply.Status != statusOK {
 		t.Fatalf("probe with a cleanable leftover record failed: %+v", reply)
 	}
-	if state, err := loadState(f.uid); err != nil || state != nil {
-		t.Fatalf("the probe left the recovered record behind: %v %+v", err, state)
+	if state := f.record(t); state != nil {
+		t.Fatalf("the probe left the recovered record behind: %+v", state)
 	}
 	client.send(t, envelope(opClose))
 	if reply := client.receive(t); reply.Status != statusOK {
@@ -334,14 +325,7 @@ func TestServeProbeCleansLeftoverRecord(t *testing.T) {
 // TestServeProbeFailsWhileRecordUnrestorable: an unrestorable record keeps
 // the probe (and therefore every new connection) blocked.
 func TestServeProbeFailsWhileRecordUnrestorable(t *testing.T) {
-	f := newApplyFixture(t)
-	record := &ownedState{
-		Version: stateVersion, UID: f.uid, PID: os.Getpid(),
-		DNS: &dnsOwnership{Mode: dnsModeResolved, Iface: "tun-crashed", Peer: "10.22.4.2"},
-	}
-	if err := saveState(record); err != nil {
-		t.Fatal(err)
-	}
+	f := fixtureWithRetainedDNS(t, "tun-crashed")
 	f.withdrawErr = errors.New("resolvectl revert refused")
 	client, _ := newTestClient(t)
 	client.send(t, envelope(opProbe))

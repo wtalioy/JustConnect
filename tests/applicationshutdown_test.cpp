@@ -3,7 +3,7 @@
 #include "application/systemproxysession.h"
 
 #include <QCoreApplication>
-#include <QElapsedTimer>
+#include "uiwait.h"
 #include <QSemaphore>
 #include <QThread>
 #include <atomic>
@@ -13,11 +13,8 @@
 static void check(bool ok,const char *message) {
     if (!ok) {std::cerr << message << '\n';std::exit(1);}
 }
-template<class Predicate> static void until(Predicate done) {
-    QElapsedTimer timer;timer.start();
-    while (!done() && timer.elapsed()<2000) {QCoreApplication::processEvents();QThread::msleep(1);}
-    check(done(),"shutdown operation timed out");
-}
+#define until(...) UiWait::until(__FILE__, __LINE__, __VA_ARGS__, 2000)
+
 class Engine : public CoreEngine {
 public:
     int starts=0,stops=0;
