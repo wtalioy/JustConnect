@@ -7,9 +7,10 @@ import (
 	"sync"
 )
 
-const streamBufferSize = 32 << 10 // io.Copy's fallback buffer size.
+// Both directions together use the space of one io.Copy fallback buffer.
+type streamBuffer [16 << 10]byte
 
-var streamBuffers = sync.Pool{New: func() any { return new([streamBufferSize]byte) }}
+var streamBuffers = sync.Pool{New: func() any { return new(streamBuffer) }}
 
 func relayStream(client io.Writer, reader io.Reader, target net.Conn, fail func(error)) {
 	var abortOnce sync.Once
@@ -44,15 +45,17 @@ func relayDirection(dst io.Writer, src io.Reader, abort func(), fail func(error)
 			abort()
 		}
 	}()
-	var buffer []byte
-	_, writesTo := src.(io.WriterTo)
-	_, readsFrom := dst.(io.ReaderFrom)
-	if !writesTo && !readsFrom {
-		poolEntry := streamBuffers.Get().(*[streamBufferSize]byte)
-		defer streamBuffers.Put(poolEntry)
-		buffer = poolEntry[:]
+	buffer := streamBuffers.Get().(*streamBuffer)
+	defer streamBuffers.Put(buffer)
+	// Managed tunnels cannot splice. bufio.WriteTo uses small reads and TCP.ReadFrom allocates its own buffer.
+	in, out := src, dst
+	if _, ok := src.(io.WriterTo); ok {
+		in = struct{ io.Reader }{src}
 	}
-	_, relayErr = io.CopyBuffer(dst, src, buffer)
+	if _, ok := dst.(io.ReaderFrom); ok {
+		out = struct{ io.Writer }{dst}
+	}
+	_, relayErr = io.CopyBuffer(out, in, buffer[:])
 	// EOF ends one direction while the peer can still be preparing its response.
 	if relayErr == nil {
 		if conn, ok := dst.(interface{ CloseWrite() error }); ok {

@@ -13,7 +13,7 @@ class ApplicationShutdown : public QObject
     Q_OBJECT
 public:
     ApplicationShutdown(ConnectionSession *connection, SystemProxySession *proxy,
-        std::function<bool()> pendingWork, QObject *parent = nullptr, int timeoutMs = 15000);
+        std::function<QString()> pendingWork = {}, QObject *parent = nullptr, int timeoutMs = 15000);
     void request();
 signals:
     void ready();
@@ -22,8 +22,8 @@ private:
     void advance();
     ConnectionSession *connection;
     SystemProxySession *proxy;
-    std::function<bool()> pendingWork;
-    QTimer poll;
+    std::function<QString()> pendingWork;
+    QTimer nextCheck;
     QElapsedTimer elapsed;
     int timeoutMs;
     bool active = false, complete = false, coreStopRequested = false;

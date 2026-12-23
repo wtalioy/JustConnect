@@ -43,7 +43,7 @@ func TestCampusAliasKeepsRealBindingAndExpiresWithIt(t *testing.T) {
 	if result.AuthenticatedData || len(result.Answer) != 2 || result.Answer[1].(*dns.A).A.String() != alias.String() || result.Answer[1].Header().Ttl > 2 {
 		t.Fatal("alias retained a DNSSEC claim or outlived its live grant", result)
 	}
-	if !reply.AuthenticatedData || len(reply.Answer) != 3 || reply.Answer[1].(*dns.A).A.String() != address.String() || r.CampusDNSRecords()["course.campus.test"][0] != address.String() {
+	if !reply.AuthenticatedData || len(reply.Answer) != 3 || reply.Answer[1].(*dns.A).A.String() != address.String() || r.DNSRecords().Campus["course.campus.test"][0] != address.String() {
 		t.Fatal("alias changed the resolver answer or its real authorization address")
 	}
 	unbound := new(dns.Msg).SetQuestion("other.campus.test.", dns.TypeA)
@@ -79,8 +79,11 @@ func testCampusDNSBindingsFollowCNAMEExpiryAndCurrentProtection(t *testing.T) {
 	if len(r.CampusResourcesForIP(t.Context(), ip)) != 1 || len(r.CampusResourcesForIP(t.Context(), netip.MustParseAddr("203.0.113.9"))) != 0 {
 		t.Fatal("CNAME destination or unrelated record granted the wrong address")
 	}
-	if records := r.CampusDNSRecords(); len(records) != 1 || len(records["alias.campus.test"]) != 1 || records["alias.campus.test"][0] != ip.String() {
+	if records := r.DNSRecords().Campus; len(records) != 1 || len(records["alias.campus.test"]) != 1 || records["alias.campus.test"][0] != ip.String() {
 		t.Fatal("resource snapshot lost the validated CNAME owner or included unrelated answers", records)
+	}
+	if name := r.DescribeName("alias.campus.test", false); name.Record != "binding" || name.Address != ip {
+		t.Fatal("rule description lost the live address for a CNAME", name)
 	}
 	sharedRequest := new(dns.Msg).SetQuestion("other.campus.test.", dns.TypeA)
 	sharedReply := new(dns.Msg).SetReply(sharedRequest)
@@ -109,17 +112,58 @@ func testCampusDNSBindingsFollowCNAMEExpiryAndCurrentProtection(t *testing.T) {
 	if len(r.CampusResourcesForIP(ctx, ip)) != 0 {
 		t.Fatal("A TTL outlived the shorter CNAME TTL")
 	}
-	if records := r.CampusDNSRecords(); len(records) != 0 {
+	if records := r.DNSRecords().Campus; len(records) != 0 {
 		t.Fatal("expired binding remained in the resource snapshot", records)
+	}
+	if name := r.DescribeName("alias.campus.test", false); name.Record != "" || name.Address.IsValid() {
+		t.Fatal("expired CNAME must also disappear from route descriptions", name)
 	}
 	reply.Answer[1].Header().Ttl = 0
 	if _, err := r.bindCampusAnswer(request, reply, nil); err != nil || len(r.CampusResourcesForIP(ctx, ip)) != 1 {
 		t.Fatal("zero-TTL answer could not hand off its first flow", err)
 	}
 	r.Close()
-	if len(r.CampusResourcesForIP(ctx, ip)) != 0 || len(r.CampusDNSRecords()) != 0 {
+	if len(r.CampusResourcesForIP(ctx, ip)) != 0 || len(r.DNSRecords().Campus) != 0 {
 		t.Fatal("closed session retained an address grant")
 	}
+}
+
+func TestDNSRecordsFollowRenewalAndPreserveOriginalDirection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := bindingResolver()
+		defer r.Close()
+		ip := netip.MustParseAddr("203.0.113.7")
+		bind := func(host string, ttl uint32, original bool) {
+			t.Helper()
+			if err := r.storeDNSBindings(host, map[netip.Addr]uint32{ip: ttl}, original); err != nil {
+				t.Fatal(err)
+			}
+		}
+		bind("original.test", 1, true)
+		before := r.DNSRecords()
+		bind("a.campus.test", 30, false)
+		both := r.DNSRecords()
+		bind("a.campus.test", 1, false)
+		time.Sleep(time.Second)
+		expired := r.DNSRecords()
+		if len(before.Campus) != 0 || len(both.Campus) != 1 || len(expired.Campus) != 0 ||
+			len(expired.Original["original.test"]) != 1 {
+			t.Fatal("shorter grant or stable original direction lost", before, both, expired)
+		}
+		bind("a.campus.test", 1, false)
+		if len(r.DNSRecords().Campus) != 1 {
+			t.Fatal("expired grant did not reappear")
+		}
+		bind("a.campus.test", 3, false)
+		time.Sleep(time.Second)
+		if len(r.DNSRecords().Campus) != 1 {
+			t.Fatal("renewed grant disappeared at its old deadline")
+		}
+		time.Sleep(2 * time.Second)
+		if len(r.DNSRecords().Campus) != 0 {
+			t.Fatal("renewal outlived its new deadline")
+		}
+	})
 }
 
 func TestCampusDNSBindingCapacityRejectsAtomicallyAndReclaimsExpiry(t *testing.T) {

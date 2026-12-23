@@ -246,7 +246,7 @@ func TestOriginalDNSKeepsRecordsAndDirectionAcrossPolicyChanges(t *testing.T) {
 	if got, err := r.OriginalDNSProtectedIP(t.Context(), address); err != nil || !got {
 		t.Fatal("original answer lost native protection", got, err)
 	}
-	if len(r.CampusResourcesForIP(t.Context(), address)) != 0 || len(r.CampusDNSRecords()) != 0 || len(r.OriginalDNSRecords()[host]) != 1 {
+	if len(r.CampusResourcesForIP(t.Context(), address)) != 0 || len(r.DNSRecords().Campus) != 0 || len(r.DNSRecords().Original[host]) != 1 {
 		t.Fatal("original answer created a campus grant or duplicate binding state")
 	}
 	for _, name := range []string{"localhost.", "outside.test."} {
@@ -305,7 +305,7 @@ func TestOriginalDNSBindingFailureExpiryAndSharedAddress(t *testing.T) {
 			if _, err := r.bindDNSAnswer(request, reply, func([]netip.Addr) error { return refused }, true); !errors.Is(err, refused) {
 				t.Fatal(err)
 			}
-			if got, _ := r.OriginalDNSProtectedIP(t.Context(), address); got || len(r.OriginalDNSRecords()) != 0 {
+			if got, _ := r.OriginalDNSProtectedIP(t.Context(), address); got || len(r.DNSRecords().Original) != 0 {
 				t.Fatal("failed publication retained an original route")
 			}
 			if _, err := r.bindDNSAnswer(request, reply, nil, true); err != nil {
@@ -330,16 +330,16 @@ func TestOriginalDNSBindingFailureExpiryAndSharedAddress(t *testing.T) {
 			if secondName != "a.original.test." {
 				expected = 2
 			}
-			if r.dnsBindingCount != expected || !slices.Equal(r.OriginalDNSRecords()["a.original.test"], []string{address.String()}) {
+			if r.dnsBindingCount != expected || !slices.Equal(r.DNSRecords().Original["a.original.test"], []string{address.String()}) {
 				t.Fatal("native direction records were overwritten or exported duplicate addresses")
 			}
-			beforeExpiry := r.OriginalDNSRecords()
+			beforeExpiry := r.DNSRecords().Original
 			r.cacheMu.Lock()
 			for i := range r.dnsBindings[address] {
 				r.dnsBindings[address][i].expires = time.Now().Add(-time.Second)
 			}
 			r.cacheMu.Unlock()
-			if original, err := r.OriginalDNSProtectedIP(t.Context(), address); err != nil || !original || !reflect.DeepEqual(r.OriginalDNSRecords(), beforeExpiry) {
+			if original, err := r.OriginalDNSProtectedIP(t.Context(), address); err != nil || !original || !reflect.DeepEqual(r.DNSRecords().Original, beforeExpiry) {
 				t.Fatal("expired records lost their original direction protection", err)
 			}
 			r.Close()
@@ -417,8 +417,8 @@ func TestOriginalDNSDirectionSurvivesExpiryAndCachePressure(t *testing.T) {
 		}
 		r.dnsBindings[address] = bindings
 	}
-	if len(r.CampusDNSRecords()) != 0 || len(r.CampusResourcesForIP(t.Context(), address)) != 0 ||
-		!slices.Equal(r.OriginalDNSRecords()["a.original.test"], []string{address.String()}) {
+	if len(r.DNSRecords().Campus) != 0 || len(r.CampusResourcesForIP(t.Context(), address)) != 0 ||
+		!slices.Equal(r.DNSRecords().Original["a.original.test"], []string{address.String()}) {
 		t.Fatal("expired campus authorization or retained original direction was exported incorrectly")
 	}
 }

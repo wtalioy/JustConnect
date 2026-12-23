@@ -1,5 +1,5 @@
 #include "authdialogcoordinator.h"
-#include "presentation/widgets/localizeddialog.h"
+#include "presentation/widgets/localizedwidget.h"
 #include "presentation/presentationhelpers.h"
 
 #include "presentation/widgets/alignedcheckbox.h"
@@ -16,6 +16,7 @@
 #include "presentation/dialogs/loginwindow/loginwindow.h"
 #include "presentation/dialogs/ssologinwebview/ssologinwebview.h"
 #include "application/coreengine.h"
+#include "corelib/abi/constants.h"
 #include <QSignalBlocker>
 
 using PresentationHelpers::PromptDialog;
@@ -69,7 +70,7 @@ void AuthDialogCoordinator::requestPhoneNumber(
         return;
     }
 
-    auto *dialog = new LocalizedDialog<QDialog>(parentWidget);
+    auto *dialog = new LocalizedWidget<QDialog>(parentWidget);
     phoneNumberDialog = dialog;
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowModality(Qt::WindowModal);
@@ -94,42 +95,26 @@ void AuthDialogCoordinator::requestPhoneNumber(
     phoneLabel->setBuddy(phoneNumberEdit);
     dialog->setTranslation([dialog,phoneLabel,countryCodeEdit,phoneNumberEdit,saveCheckBox] {
         dialog->setWindowTitle(tr("SMS verification"));phoneLabel->setText(tr("Phone number"));
+        countryCodeEdit->setAccessibleName(tr("Country code"));
         countryCodeEdit->setPlaceholderText(tr("Country"));phoneNumberEdit->setPlaceholderText(tr("Phone number"));
         saveCheckBox->setText(tr("Remember phone number"));
     });
     layout->addWidget(saveCheckBox);
 
-    auto *buttonBox = new QDialogButtonBox(
-        QDialogButtonBox::Ok | QDialogButtonBox::Cancel,
-        dialog
-    );
-    connect(
-        buttonBox,
-        &QDialogButtonBox::accepted,
-        this,
-        [this, dialog, countryCodeEdit, phoneNumberEdit, saveCheckBox]()
-        {
-            if (phoneNumberDialog!=dialog) return;
-            const QString submittedCountryCode = countryCodeEdit->text().trimmed();
-            const QString submittedPhoneNumber = phoneNumberEdit->text().trimmed();
-            if (submittedCountryCode.isEmpty() || submittedPhoneNumber.isEmpty())
-            {
-                PresentationHelpers::showMessage(
-                    dialog,
-                    tr("Warning"),
-                    tr("Country code and phone number are required.")
-                ,PromptDialog::Tone::Warning);
-                return;
-            }
-
-            emit phoneNumberSubmitted(
-                submittedCountryCode,
-                submittedPhoneNumber,
-                saveCheckBox->isChecked()
-            );
-            dialog->accept();
-        }
-    );
+    auto *buttonBox = new LocalizedButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,dialog);
+    auto *submit=buttonBox->button(QDialogButtonBox::Ok);
+    buttonBox->setTranslation([submit]{submit->setText(tr("Continue"));});
+    const auto validate=[submit,countryCodeEdit,phoneNumberEdit] {
+        submit->setEnabled(!countryCodeEdit->text().trimmed().isEmpty() && !phoneNumberEdit->text().trimmed().isEmpty());
+    };
+    connect(countryCodeEdit,&QLineEdit::textChanged,dialog,validate);
+    connect(phoneNumberEdit,&QLineEdit::textChanged,dialog,validate);
+    validate();
+    connect(buttonBox,&QDialogButtonBox::accepted,this,[this,dialog,submit,countryCodeEdit,phoneNumberEdit,saveCheckBox] {
+        if (phoneNumberDialog!=dialog || !submit->isEnabled()) return;
+        emit phoneNumberSubmitted(countryCodeEdit->text().trimmed(),phoneNumberEdit->text().trimmed(),saveCheckBox->isChecked());
+        dialog->accept();
+    });
     connect(dialog,&QDialog::finished,this,[this,dialog](int result) {
         if (phoneNumberDialog!=dialog) return;
         phoneNumberDialog=nullptr;
@@ -138,14 +123,7 @@ void AuthDialogCoordinator::requestPhoneNumber(
     connect(buttonBox, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
     layout->addWidget(buttonBox);
 
-    if (phoneNumber.isEmpty())
-    {
-        phoneNumberEdit->setFocus();
-    }
-    else
-    {
-        countryCodeEdit->setFocus();
-    }
+    (countryCode.trimmed().isEmpty() ? countryCodeEdit : phoneNumberEdit)->setFocus();
     dialog->resize(400,dialog->sizeHint().height());
     PresentationHelpers::activateWindow(parentWidget);PresentationHelpers::activateWindow(dialog);
 }
@@ -189,19 +167,22 @@ void AuthDialogCoordinator::requestAuthentication(const QJsonObject &request, co
         callback.setPath(kind=="cas" ? "/passport/v1/auth/cas" : "/passport/v1/auth/httpsOauth2");
         callback.setQuery(QString());callback.setFragment(QString());
         signIn = new SsoLoginWebView(parentWidget,callback,tls);
-        connect(signIn, &SsoLoginWebView::loginCompleted, this, [submit](const QString &url) {
-            if (!url.isEmpty()) submit({{"action", "submit"}, {"callback_url", url}});
+        connect(signIn, &SsoLoginWebView::diagnostic, this, [this,signIn](const QString &code) {
+            if (challengeDialog==signIn && signIn->isVisible()) emit browserDiagnostic(code);
+        });
+        connect(signIn, &SsoLoginWebView::loginCompleted, this, [this,signIn,submit](const QString &url) {
+            if (challengeDialog==signIn && !url.isEmpty()) submit({{"action", "submit"}, {"callback_url", url}});
         });
         dialog = signIn;
     } else if (kind == "trusted_device") {
-        auto *input=new LocalizedDialog<PromptDialog>(parentWidget,QString{},QString{},PromptDialog::Tone::Question,QString{},true);
+        auto *input=new LocalizedWidget<PromptDialog>(parentWidget,QString{},QString{},PromptDialog::Tone::Question,QString{},true);
         dialog=input;
         input->setTranslation([input] {
             input->setContent(tr("Trust this device?"),tr("The server wants to remember this device as trusted. Allow it?"),tr("Trust device"));
         });
         connect(dialog, &QDialog::accepted, this, [submit] { submit({{"action", "confirm"}}); });
     } else if (kind == "sms" || kind == "totp" || kind == "radius") {
-        auto *input=new LocalizedDialog<QDialog>(parentWidget);dialog=input;
+        auto *input=new LocalizedWidget<QDialog>(parentWidget);dialog=input;
         auto *layout = new QVBoxLayout(dialog);
         spaceForm(layout);
         auto *prompt=new QLabel(dialog);layout->addWidget(prompt);
@@ -210,24 +191,39 @@ void AuthDialogCoordinator::requestAuthentication(const QJsonObject &request, co
         layout->addWidget(code);
         auto *skip = new AlignedCheckBox(dialog);
         prompt->setBuddy(code);
-        input->setTranslation([input,prompt,skip,kind] {
-            input->setWindowTitle(kind=="sms"?tr("SMS code"):kind=="totp"?tr("Authenticator code"):tr("RADIUS passcode"));
-            prompt->setText(tr("Verification code"));skip->setText(tr("Skip future verification"));
-        });
         skip->setObjectName("skipSecondaryAuthCheckBox");
-        skip->setVisible(challenge["can_skip_secondary_auth"].toBool());
+        const bool canSkip = challenge["can_skip_secondary_auth"].toBool();
+        skip->setVisible(canSkip);
         layout->addWidget(skip);
-        auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dialog);
+        auto *buttons = new LocalizedButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dialog);
+        auto *ok = buttons->button(QDialogButtonBox::Ok);
+        buttons->setTranslation([ok]{ok->setText(tr("Verify"));});
         layout->addWidget(buttons);
-        connect(buttons, &QDialogButtonBox::accepted, dialog, [dialog, code, skip, challenge] {
-            if (code->text().trimmed().isEmpty()
-                && !(challenge["can_skip_secondary_auth"].toBool() && skip->isChecked())) return;
-            dialog->accept();
+        const auto submittedCode = [code,kind] {
+            // RADIUS can accept a passphrase with significant spaces.
+            return kind=="radius" ? code->text() : code->text().trimmed();
+        };
+        const auto validate = [prompt,code,skip,ok,canSkip,submittedCode] {
+            const auto value = submittedCode();
+            const bool tooLong = value.toUtf8().size() > JC_MAX_AUTH_CODE;
+            const bool required = !canSkip || !skip->isChecked();
+            ok->setEnabled(!tooLong && (!required || !value.trimmed().isEmpty()));
+            prompt->setText(tooLong ? tr("Verification code is too long") : tr("Verification code"));
+            code->setPlaceholderText(required ? tr("Enter the code to continue") : tr("Optional"));
+            code->setAccessibleDescription(tooLong ? prompt->text() : code->placeholderText());
+        };
+        connect(code,&QLineEdit::textChanged,dialog,validate);
+        connect(skip,&QCheckBox::toggled,dialog,validate);
+        input->setTranslation([input,skip,kind,validate] {
+            input->setWindowTitle(kind=="sms"?tr("SMS code"):kind=="totp"?tr("Authenticator code"):tr("RADIUS passcode"));
+            skip->setText(tr("Skip future verification"));
+            validate();
         });
+        connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
         connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-        connect(dialog, &QDialog::accepted, this, [submit, code, skip, challenge] {
-            submit({{"action", "submit"}, {"code", code->text()},
-                {"skip_secondary_auth", challenge["can_skip_secondary_auth"].toBool() && skip->isChecked()}});
+        connect(dialog, &QDialog::accepted, this, [submit, submittedCode, skip, canSkip, ok] {
+            if (ok->isEnabled()) submit({{"action", "submit"}, {"code", submittedCode()},
+                {"skip_secondary_auth", canSkip && skip->isChecked()}});
         });
         input->resize(400,input->sizeHint().height());
     } else {

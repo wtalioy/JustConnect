@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -28,6 +29,7 @@ const DefaultSessionRefreshInterval = 5 * time.Minute
 const DefaultNodeRefreshInterval = 5 * time.Minute
 
 var ErrLocalProxyListen = errors.New("local SOCKS5 listener unavailable")
+var ErrLocalHTTPListen = errors.New("local HTTP listener unavailable")
 
 type Options struct {
 	Client             atrust.ClientOptions
@@ -59,7 +61,8 @@ type Resources struct {
 	IPs                           []client.IPResource
 	PrivateIPRanges               [][2]netip.Addr
 	Domains                       client.DomainResources
-	LoadDomainDNSPermissions      func(context.Context) client.DomainResources
+	LoadProxyExport               func(context.Context) (client.DomainResources, map[string]string)
+	DescribeRoute                 func(string, string, int, *policy.ProtectionPolicy) dial.RouteInfo
 	DNSRecords                    map[string][]net.IP
 	CampusDNS                     string
 	CampusDNSEnabled              bool
@@ -85,18 +88,16 @@ func (s *Session) AttachTUN(device io.ReadWriteCloser, mtu uint32, publishDNSRou
 	return net.ErrClosed
 }
 
-func (s *Session) CampusDNSRecords() map[string][]string {
+func (s *Session) DNSRecords() resolve.DNSRecords {
 	if listeners := s.listeners.Load(); listeners != nil {
-		return listeners.CampusDNSRecords()
+		return listeners.DNSRecords()
 	}
-	return nil
+	return resolve.DNSRecords{}
 }
 
-func (s *Session) OriginalDNSRecords() map[string][]string {
-	if listeners := s.listeners.Load(); listeners != nil {
-		return listeners.OriginalDNSRecords()
-	}
-	return nil
+func (s *Session) CanCaptureDNS(addresses []netip.Addr, current *policy.ProtectionPolicy) bool {
+	listeners := s.listeners.Load()
+	return listeners != nil && listeners.CanCaptureDNS(addresses, current)
 }
 
 func (s *Session) PrepareOriginalDNS(sources *resolve.OriginalDNS) error {
@@ -135,7 +136,7 @@ func NewSession(options Options) *Session {
 func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 	defer func() {
 		if recover() != nil {
-			err = errors.New("core_session_panicked")
+			err = &sessionError{stage: "core_session_panicked"}
 		}
 	}()
 	ctx, cancel := context.WithCancel(parent)
@@ -144,32 +145,31 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 	var network *gvisor.Stack
 	var resolver *resolve.Resolver
 	var listeners *service.Listeners
+	closing := func(step string, release func()) {
+		defer release()
+		if report := s.options.Client.Diagnostic; report != nil {
+			report(step)
+		}
+	}
+	// Stop transport before joining listeners. Each owner must release even if another panics.
 	defer func() {
 		if ownedUnderlay != nil {
-			ownedUnderlay.Close()
+			defer closing("closing_underlay", ownedUnderlay.Close)
 		}
-	}()
-	defer func() {
 		if resolver != nil {
-			resolver.Close()
+			defer closing("closing_resolver", resolver.Close)
 		}
-	}()
-	defer func() {
 		if network != nil {
-			network.Close()
+			defer closing("closing_stack", network.Close)
 		}
-	}()
-	defer func() {
 		if listeners != nil {
-			listeners.Close()
+			defer closing("closing_listeners", listeners.Close)
 		}
-	}()
-	defer func() {
 		if vpn != nil {
-			vpn.Close()
+			defer closing("closing_transport", vpn.Close)
 		}
+		cancel()
 	}()
-	defer cancel()
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -194,7 +194,7 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 		if options.HTTP != "" {
 			reservedHTTP, err = service.ListenLoopback(ctx, options.HTTP)
 			if err != nil {
-				return fmt.Errorf("%w: %w", ErrLocalProxyListen, err)
+				return fmt.Errorf("%w: %w", ErrLocalHTTPListen, err)
 			}
 			defer func() {
 				if reservedHTTP != nil {
@@ -210,7 +210,7 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 		}
 		ownedUnderlay, err = underlay.New(options.Underlay)
 		if err != nil {
-			return fmt.Errorf("underlay_failed: %w", err)
+			return &sessionError{"underlay_failed", err}
 		}
 		clientOptions.UnderlayDialer = ownedUnderlay
 	}
@@ -218,7 +218,7 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 	if options.QueryAuthMethods {
 		methods, queryErr := vpn.GetAuthInfoList(ctx, options.Setup.ServerAddress, options.Setup.ServerPort)
 		if queryErr != nil {
-			return fmt.Errorf("auth_query_failed: %w", queryErr)
+			return &sessionError{"auth_query_failed", queryErr}
 		}
 		if observer.AuthMethods != nil {
 			return observer.AuthMethods(methods)
@@ -238,27 +238,27 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 		options.Setup.BestNodesRefreshInterval = DefaultNodeRefreshInterval
 	}
 	trafficReady := make(chan struct{})
-	var probe func(context.Context) string
+	var probe func(context.Context) (string, error)
 	options.Setup.MaintainTraffic = func(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
 		case <-trafficReady:
 		}
-		result := probe(ctx)
+		result, err := probe(ctx)
 		if ctx.Err() == nil && clientOptions.Observe != nil {
-			clientOptions.Observe("traffic", result)
+			clientOptions.Observe("traffic", result, err)
 		}
 	}
 	if _, err = vpn.SetupContext(ctx, options.Setup); err != nil {
-		return fmt.Errorf("setup_failed: %w", err)
+		return &sessionError{"setup_failed", err}
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	network, err = gvisor.NewStack(vpn)
 	if err != nil {
-		return fmt.Errorf("stack_failed: %w", err)
+		return &sessionError{"stack_failed", err}
 	}
 	domains, err := vpn.DomainResources()
 	if err != nil {
@@ -300,16 +300,19 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 		listeners, err = service.NewListeners(ctx, options.SOCKS, options.HTTP, dialer, resolver)
 	}
 	if err != nil {
-		return fmt.Errorf("listeners_failed: %w", err)
+		return &sessionError{"listeners_failed", err}
 	}
 	s.listeners.Store(listeners)
 	defer s.listeners.Store(nil)
 	if observer.Resources != nil && options.LocalProxy {
 		scoped, _ := dialer.CaptureIPResources()
-		scoped = appendProxyExportTargets(scoped, dialer, options.ProxyExportTargets)
-		observer.Resources(Resources{IPs: scoped, Domains: domains,
-			LoadDomainDNSPermissions: func(ctx context.Context) client.DomainResources {
-				return proxyExportDomainDNS(ctx, resolver, ips, dialer.OriginalAuthentication.Address)
+		targetStatus := make(map[string]string, len(options.ProxyExportTargets))
+		scoped = appendProxyExportTargets(scoped, dialer, options.ProxyExportTargets, targetStatus)
+		observer.Resources(Resources{IPs: scoped, Domains: domains, DescribeRoute: dialer.DescribeRoute,
+			LoadProxyExport: func(ctx context.Context) (client.DomainResources, map[string]string) {
+				status := maps.Clone(targetStatus)
+				permissions := proxyExportDomainDNS(ctx, resolver, ips, dialer.OriginalAuthentication.Address, status)
+				return permissions, status
 			},
 			OriginalAuthenticationAddress: dialer.OriginalAuthentication.Address, Listeners: listeners.Addresses()})
 	} else if observer.Resources != nil {
@@ -323,7 +326,7 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 			interfaceName = selected.InterfaceName()
 		}
 		scopedIPs, privateRanges := dialer.CaptureIPResources()
-		observer.Resources(Resources{IPs: scopedIPs, PrivateIPRanges: privateRanges, Domains: domains, DNSRecords: dnsResource,
+		observer.Resources(Resources{IPs: scopedIPs, PrivateIPRanges: privateRanges, Domains: domains, DNSRecords: dnsResource, DescribeRoute: dialer.DescribeRoute,
 			CampusDNS: remoteDNS, CampusDNSEnabled: !options.DisableRemoteDNS && remoteDNS != "", DomainDNSNames: domainDNSNames, UnderlayInterface: interfaceName,
 			OriginalAuthenticationAddress: dialer.OriginalAuthentication.Address,
 			Listeners:                     listeners.Addresses()})
@@ -333,7 +336,7 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 		probeDNS = authorizedDNS(remoteDNS, dialer)
 	}
 	campusProbe := dialer.CampusOnly()
-	probe = func(ctx context.Context) string {
+	probe = func(ctx context.Context) (string, error) {
 		return trafficProbe(ctx, options.KeepAliveMode, options.KeepAliveURL, probeDNS, campusProbe, resolver, clientOptions.TLSConfig)
 	}
 	close(trafficReady)
@@ -344,15 +347,15 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 		} else if options.KeepAliveMode != "target" && probeDNS == nil {
 			result = "unavailable"
 		}
-		clientOptions.Observe("traffic", result)
+		clientOptions.Observe("traffic", result, nil)
 	}
 	select {
 	case err = <-vpn.Errors():
 		return err
 	case err = <-network.Errors():
-		return fmt.Errorf("stack_failed: %w", err)
+		return &sessionError{"stack_failed", err}
 	case err = <-listeners.Errors():
-		return fmt.Errorf("listeners_failed: %w", err)
+		return &sessionError{"listeners_failed", err}
 	case <-ctx.Done():
 		return ctx.Err()
 	default:
@@ -371,8 +374,8 @@ func (s *Session) Run(parent context.Context, observer Observer) (err error) {
 	case err = <-vpn.Errors():
 		return err
 	case err = <-network.Errors():
-		return fmt.Errorf("stack_failed: %w", err)
+		return &sessionError{"stack_failed", err}
 	case err = <-listeners.Errors():
-		return fmt.Errorf("listeners_failed: %w", err)
+		return &sessionError{"listeners_failed", err}
 	}
 }

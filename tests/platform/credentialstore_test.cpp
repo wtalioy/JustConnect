@@ -115,15 +115,18 @@ int main(int argc,char **argv) {
             // No usable keyring: sign-in still works for the current session,
             // with the secret held in process memory only and no plain file.
             expect(store->read(a),CredentialStatus::NotFound,"unavailable read starts empty");
-            expect(store->write(a,original()),CredentialStatus::Success,"session-only write");
+            const auto written=store->write(a,original());
+            expect(written,CredentialStatus::Success,"session-only write");
             const auto session=store->read(a);
             expect(session,CredentialStatus::Success,"session read back");
-            require(session.value==original(),"session secret round trip");
+            require(written.sessionOnly && session.sessionOnly && session.value==original(),"session secret round trip identifies memory storage");
             expect(store->remove(a),CredentialStatus::Success,"session removal");
             expect(store->read(a),CredentialStatus::NotFound,"removed session secret");
         } else if (mode=="denied") {
             expect(store->write(a,original()),CredentialStatus::PermissionDenied,"real bus policy denies writing");
             expect(store->read(a),CredentialStatus::NotFound,"denied write created no secret");
+            expect(store->writePersistent(b,proxyRecord()),CredentialStatus::PermissionDenied,"bus policy also applies to journals");
+            expect(store->read(b),CredentialStatus::NotFound,"denied recovery write created no fallback file");
         } else if (mode=="locked") locked(*store,a);
         else if (mode=="prepare") prepare(*store,a,b);
         else if (mode=="finish") finish(*store,a,b);
@@ -143,6 +146,10 @@ int main(int argc,char **argv) {
             const auto payload=original()+QByteArray("restart sentinel");
             const auto durableCleanup=qScopeGuard([&]{store->remove(durable);});
             expect(store->writePersistent(durable,payload),CredentialStatus::Success,"durable recovery write");
+            const auto journal=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/credentials/v1/"+durable;
+            if (QFile::exists(journal))
+                require(!(QFile::permissions(journal) & (QFile::ReadGroup | QFile::WriteGroup | QFile::ReadOther | QFile::WriteOther)),
+                    "fallback journal must be private to its owner");
             const auto program=app.arguments().value(0);
             require(QProcess::execute(program,{"roundtrip-read",durable,QString::fromLatin1(payload.toHex())})==0,
                     "fresh process could not read the value written by this one");
@@ -152,11 +159,15 @@ int main(int argc,char **argv) {
             // Plain credential writes never land in a plain file, on any backend.
             const auto plain=digest(a.toUtf8()+"plain");
             const auto plainCleanup=qScopeGuard([&]{store->remove(plain);});
-            expect(store->write(plain,payload),CredentialStatus::Success,"plain credential write");
+            const auto written=store->write(plain,payload);
+            expect(written,CredentialStatus::Success,"plain credential write");
             const auto fallbackDirectory=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
             require(!QFile::exists(fallbackDirectory+"/credentials/v1/"+plain),
                     "credential write leaked into a plain file");
-            require(store->read(plain).value==payload,"session write not readable in this process");
+            const auto current=store->read(plain);
+            require(current.value==payload && current.sessionOnly==written.sessionOnly,"storage lifetime matches the same-process readback");
+            if (written.sessionOnly)
+                require(QProcess::execute(program,{"roundtrip-read",plain,{},"missing"})==0,"temporary credential survived restart");
 #endif
 #if defined(Q_OS_MACOS)
             // Read item attributes from the isolated store without requesting secret data.

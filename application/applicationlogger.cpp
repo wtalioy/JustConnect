@@ -3,9 +3,8 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QIODevice>
-#include <QMetaObject>
 #include <QRecursiveMutex>
-#include <QThread>
+#include <QRegularExpression>
 
 #include <cstdio>
 
@@ -16,7 +15,7 @@ QRecursiveMutex messageHandlerMutex;
 
 QString currentTimestamp()
 {
-    return QDateTime::currentDateTime().toString("yyyy/MM/dd hh:mm:ss");
+    return QDateTime::currentDateTime().toString("yyyy/MM/dd hh:mm:ss.zzz");
 }
 
 QString messageTypeName(QtMsgType type)
@@ -43,13 +42,7 @@ ApplicationLogger::ApplicationLogger(QObject *parent)
     : QObject(parent),
       standardOutput(stdout, QIODevice::WriteOnly)
 {
-    writeStandardOutput(
-        "=== Log started at " + currentTimestamp()
-        + " with " + QCoreApplication::applicationName()
-        + " " + QCoreApplication::applicationVersion()
-        + " ==="
-    );
-
+    writeStandardOutput(startMessage());
     {
         QMutexLocker locker(&messageHandlerMutex);
         messageHandlerTarget = this;
@@ -68,42 +61,27 @@ ApplicationLogger::~ApplicationLogger()
         }
     }
 
-    writeStandardOutput("=== Log ended at " + currentTimestamp() + " ===");
+    writeStandardOutput(endMessage());
 }
 
-void ApplicationLogger::appendMessage(const QString &prefix, const QString &message)
+QString ApplicationLogger::startMessage()
 {
-    if (QThread::currentThread() != thread())
-    {
-        QMetaObject::invokeMethod(
-            this,
-            [this, prefix, message]() { appendMessage(prefix, message); },
-            Qt::QueuedConnection
-        );
-        return;
-    }
+    return "=== Log started at " + currentTimestamp() + " with " + QCoreApplication::applicationName()
+        + " " + QCoreApplication::applicationVersion() + " ===";
+}
 
-    publishEntry(prefix + " " + currentTimestamp() + " " + message.trimmed());
+QString ApplicationLogger::endMessage()
+{
+    return "=== Log ended at " + currentTimestamp() + " ===";
 }
 
 void ApplicationLogger::appendCoreOutput(const QString &output)
 {
-    if (QThread::currentThread() != thread())
-    {
-        QMetaObject::invokeMethod(
-            this,
-            [this, output]() { appendCoreOutput(output); },
-            Qt::QueuedConnection
-        );
-        return;
-    }
-
-    QStringList lines = output.split('\n', Qt::KeepEmptyParts);
-    for (QString &line : lines)
-    {
-        line.prepend("[CORE] ");
-    }
-    publishEntry(lines.join('\n'));
+    QMutexLocker locker(&messageHandlerMutex);
+    const auto prefix = "[CORE] " + currentTimestamp() + " ";
+    auto entry = prefix + output;
+    if (output.contains(u'\n')) entry.replace(u'\n', "\n" + prefix);
+    publishEntry(entry);
 }
 
 void ApplicationLogger::qtMessageHandler(
@@ -117,17 +95,21 @@ void ApplicationLogger::qtMessageHandler(
     QMutexLocker locker(&messageHandlerMutex);
     if (messageHandlerTarget != nullptr)
     {
-        messageHandlerTarget->appendQtMessage(type, message);
+        messageHandlerTarget->publishEntry("[" + messageTypeName(type) + "] " + currentTimestamp() + " " + message.trimmed());
     }
 }
 
-void ApplicationLogger::appendQtMessage(QtMsgType type, const QString &message)
+void ApplicationLogger::publishEntry(QString entry)
 {
-    appendMessage("[" + messageTypeName(type) + "]", message);
-}
-
-void ApplicationLogger::publishEntry(const QString &entry)
-{
+    // Platform and Qt messages can include URLs, home paths or an entire credential header.
+    static const QRegularExpression sensitive(QStringLiteral(R"(
+          \b(?:https?|wss?|socks5h?|file)://[^\s"<>]+
+        | (?:[a-z]:[\\/]+Users[\\/]+|/(?:home|Users)/)[^/\\\r\n]+
+        | (\b(?:user(?:name)?|account|password|passwd|(?:access_|refresh_|id_)?token|client_secret|
+                otp|totp|authorization|cookie|session_?id)["']?\h*[:=]\h*)
+          (?:"(?:\\.|[^"\\\r\n])*"|[^\r\n]+)
+    )"), QRegularExpression::CaseInsensitiveOption | QRegularExpression::ExtendedPatternSyntaxOption);
+    entry.replace(sensitive, QStringLiteral("\\1[redacted]"));
     emit entryAdded(entry);
     writeStandardOutput(entry);
 }

@@ -16,7 +16,7 @@ runs:
         if [[ -f "$mirrors" ]]; then
           sudo sed -i -E '\#^https://archive\.ubuntu\.com/ubuntu/([[:space:]]|$)#s/priority:[0-9]+/priority:0/' "$mirrors"
         fi
-        packages=(libgl1-mesa-dev libegl-dev libxkbcommon-dev libfontconfig1-dev
+        packages=(libgl1-mesa-dev libegl-dev libxkbcommon-dev libfontconfig1-dev fonts-wqy-microhei
                   libwebkit2gtk-4.1-dev libssl-dev libx11-dev xvfb xauth)
         if [[ "$PORTABLE_PACKAGE" == 'true' ]]; then
           packages+=(patchelf)

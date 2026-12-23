@@ -39,8 +39,15 @@ JC_API int32_t jc_session_create(uint32_t abi, uint64_t *handle);
 JC_API int32_t jc_session_start(uint64_t handle, const uint8_t *config, uint32_t length, uint64_t *generation);
 /* Read the next event in FIFO order. JC_END means the session has finished
  * and no events remain. Stop wakes blocked readers and keeps terminal events.
+ * A terminal event may include cleanup[] with fixed warning codes from teardown.
  */
 JC_API int32_t jc_session_read(uint64_t handle, uint32_t wait_ms, uint8_t *output, uint32_t capacity, uint32_t *length);
+/* Coalesce host work notifications for the active session. One current or next
+ * blocking read can return JC_TIMEOUT early without consuming an event. */
+JC_API int32_t jc_session_wake_read(uint64_t handle);
+/* Non-consuming snapshot of the current cleanup step (ASCII, empty when idle).
+ * Returns JC_BUSY instead of waiting for a session lock. */
+JC_API int32_t jc_session_cleanup_step(uint64_t handle, uint8_t *output, uint32_t capacity, uint32_t *length);
 /* Respond only to a matching, already read request in the current generation. */
 JC_API int32_t jc_session_respond(uint64_t handle, const uint8_t *response, uint32_t length);
 /* Atomically replace protection rules for new connections; output the applied generation. */
@@ -59,11 +66,18 @@ JC_API int32_t jc_session_coexistence(uint64_t handle, uint64_t generation, uint
  */
 JC_API int32_t jc_session_prepare_original_dns(uint64_t handle, const uint8_t *sources, uint32_t length, uint64_t *generation);
 /* Read parsed campus resources for the requested active generation.
- * Local proxy sessions expose the SOCKS listener and exportable grants only.
+ * Local proxy sessions expose listeners, grants and optional proxy_export_status.
+ * This maps configured names and IPv4:port pairs to included, covered, dns_unavailable,
+ * unauthorized, protected or sign_in. It never grants access.
  * domain_dns_permissions contains exact names derived from authorized IPv4 DNS answers.
  * A local-proxy snapshot may perform a bounded DNS lookup while the session is active.
  */
 JC_API int32_t jc_session_resources(uint64_t handle, uint64_t generation, uint8_t *output, uint32_t capacity, uint32_t *length);
+/* Read-only match for {schema_version,generation,host,protocol,port} in the active session.
+ * Returns {schema_version,generation,grant,dns,protection,record?} with category codes only.
+ * No name lookup, network test, routing change or prediction of service availability.
+ */
+JC_API int32_t jc_session_describe_route(uint64_t handle, const uint8_t *input, uint32_t size, uint8_t *output, uint32_t capacity, uint32_t *length);
 /* Borrow a validated, nonblocking macOS utun fd for the ready generation.
  * Success owns a CLOEXEC duplicate until stop; the original fd and its flags remain
  * caller-owned. Address/routes/DNS and fd namespace ownership belong to the helper.

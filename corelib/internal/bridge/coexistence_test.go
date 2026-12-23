@@ -1,7 +1,6 @@
 package bridge
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
 
@@ -15,7 +14,7 @@ func TestCoexistenceRejectsUntrustedStateAndStaleGeneration(t *testing.T) {
 		t.Fatal(status)
 	}
 	s := e.lookup(h)
-	s.running, s.captureOperation, s.generation, s.ctx = true, true, 7, context.Background()
+	s.running, s.captureOperation, s.generation = true, true, 7
 	s.protocol = corelib.NewSession(corelib.Options{})
 	input := func(generation string, endpoints any) []byte {
 		data, _ := json.Marshal(map[string]any{"schema_version": ABIVersion, "generation": generation, "system_proxy_endpoints": endpoints, "system_proxy_managed": false})
@@ -54,7 +53,7 @@ func TestCoexistenceRejectsUntrustedStateAndStaleGeneration(t *testing.T) {
 	if _, status := e.UpdateCoexistence(h, input("7", []string{})); status != Unsupported {
 		t.Fatal("non-protocol driver accepted coexistence", status)
 	}
-	s.stopping = true
+	s.cancel()
 	if _, status := e.UpdateCoexistence(h, input("7", []string{})); status != StaleRequest {
 		t.Fatal(status)
 	}

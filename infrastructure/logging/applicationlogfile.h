@@ -3,7 +3,9 @@
 
 #include <QFile>
 #include <QObject>
-#include <QTextStream>
+#include <QRecursiveMutex>
+
+class ApplicationLogger;
 
 class ApplicationLogFile : public QObject
 {
@@ -13,14 +15,16 @@ public:
     explicit ApplicationLogFile(const QString &filePath, QObject *parent = nullptr);
     ~ApplicationLogFile() override;
 
-    QString filePath() const;
-    bool isOpen() const;
+    QString filePath() const { QMutexLocker locker(&mutex); return file.fileName(); }
+    bool isOpen() const { QMutexLocker locker(&mutex); return file.isOpen(); }
 
+    void attach(ApplicationLogger &logger);
     void appendEntry(const QString &entry);
 
 private:
+    bool rotate();
+    mutable QRecursiveMutex mutex;
     QFile file;
-    QTextStream stream;
 };
 
 #endif // APPLICATIONLOGFILE_H

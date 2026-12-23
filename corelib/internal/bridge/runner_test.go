@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	stdlog "log"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -30,6 +31,37 @@ import (
 
 type hostLogProbe struct{ written atomic.Bool }
 
+func TestGatewayRefusalReportsOnlyTheObservedSignInResult(t *testing.T) {
+	g := newGateway(t)
+	g.rejectAuth.Store(true)
+	e := New(RunProtocol)
+	h := create(t, e)
+	startProtocol(t, e, h, g.config(t))
+	rejected := false
+	for {
+		data, _, status := e.Read(h, MaxOutput, 10000)
+		var ev event
+		if status != OK || json.Unmarshal(data, &ev) != nil || strings.Contains(string(data), "private-") {
+			t.Fatal("invalid or unredacted sign-in event", status)
+		}
+		if ev.Type == "observation" && ev.Stage == "authentication" && ev.Result == "failed" {
+			rejected = true
+		}
+		if ev.Type == "authentication_cache" || ev.State == "ready" {
+			t.Fatal("a refusal must not change the saved session or become ready")
+		}
+		if ev.Type == "terminal" {
+			if !rejected || ev.Status != Internal {
+				t.Fatal("missing negative sign-in result", ev.Status)
+			}
+			if !strings.Contains(ev.Message, "setup_failed") || !strings.Contains(ev.Message, "code 42") {
+				t.Fatal("missing gateway failure detail", ev.Message)
+			}
+			return
+		}
+	}
+}
+
 func TestLocalProxyOnlyLifecycle(t *testing.T) {
 	g := newGateway(t)
 	g.probeDNS.Store(true)
@@ -45,17 +77,26 @@ func TestLocalProxyOnlyLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer occupied.Close()
-	c.Listeners.SOCKS = occupied.Addr().String()
-	c.Listeners.HTTP = ""
-	if _, status := e.Start(h, configBytes(t, c)); status != OK {
-		t.Fatal(status)
+	free := freeAddress(t)
+	for _, conflict := range []struct {
+		socks, http string
+		want        Status
+	}{
+		{occupied.Addr().String(), "", LocalProxyListen},
+		{free, occupied.Addr().String(), LocalHTTPListen},
+	} {
+		c.Listeners.SOCKS, c.Listeners.HTTP = conflict.socks, conflict.http
+		if _, status := e.Start(h, configBytes(t, c)); status != OK {
+			t.Fatal(status)
+		}
+		if event := next(t, e, h); event.State != "starting" {
+			t.Fatal(event)
+		}
+		if event := next(t, e, h); event.Type != "terminal" || event.Status != conflict.want {
+			t.Fatal("identify the occupied listener before sign-in", event)
+		}
 	}
-	if event := next(t, e, h); event.State != "starting" {
-		t.Fatal(event)
-	}
-	if event := next(t, e, h); event.Type != "terminal" || event.Status != LocalProxyListen {
-		t.Fatal("port conflict should end before sign-in", event)
-	}
+	// Reuse both ports immediately, including the SOCKS listener reserved before HTTP failed.
 	occupied.Close()
 	if _, status := e.Start(h, configBytes(t, c)); status != OK {
 		t.Fatal(status)
@@ -81,11 +122,45 @@ func TestLocalProxyOnlyLifecycle(t *testing.T) {
 	if count := g.dnsUDPPackets.Load(); count != 0 {
 		t.Fatalf("local proxy readiness must not wait for export DNS, got %d queries", count)
 	}
+	describe := func(generation uint64, host, protocol string, port int) ([]byte, Status) {
+		return e.DescribeRoute(h, []byte(fmt.Sprintf(`{"schema_version":%d,"generation":"%d","host":%q,"protocol":%q,"port":%d}`,
+			ABIVersion, generation, host, protocol, port)))
+	}
+	match := func(host, protocol string, port int, grant, dns, record string) {
+		t.Helper()
+		data, status := describe(ready.Generation, host, protocol, port)
+		var fields map[string]any
+		if status != OK || json.Unmarshal(data, &fields) != nil ||
+			fields["generation"] != strconv.FormatUint(ready.Generation, 10) ||
+			fields["grant"] != grant || fields["dns"] != dns || fields["protection"] != "none" ||
+			(record == "" && len(fields) != 5) || (record != "" && (len(fields) != 6 || fields["record"] != record)) {
+			t.Fatalf("route for %s/%d: %v %s", host, port, status, data)
+		}
+	}
+	for _, host := range []string{"", "https://portal.test/path", "example.test:80", "999.2.3.4", "fe80::1%eth0", "K.test"} {
+		if data, status := describe(ready.Generation, host, "tcp", 80); status != InvalidArgument || data != nil {
+			t.Fatal("invalid route target", host, status)
+		}
+	}
+	if _, status := describe(ready.Generation-1, "campus.test", "tcp", 80); status != StaleRequest {
+		t.Fatal("previous session accepted", status)
+	}
+	match("Alias.Test.", "tcp", 8443, "unknown", "gateway_rule", "")
+	match("host.campus.test", "tcp", 80, "domain", "gateway_rule", "")
+	match("host.campus.test", "udp", 80, "other_port", "gateway_rule", "")
+	match("192.0.2.10", "tcp", 80, "ip", "literal", "")
+	match("2001:db8::1", "udp", 53, "ipv6", "literal", "")
+	if g.dnsUDPPackets.Load() != 0 || g.udpCount.Load() != 0 || g.tcpCount.Load() != 0 {
+		t.Fatal("reading the route initiated gateway traffic")
+	}
 	g.exportDNS.Store(false) // The gateway has granted the IP but its DNS is temporarily empty.
 	first, status := readResourceBytes(e, h, ready.Generation)
 	var initial resourcesEnvelope
 	if status != OK || json.Unmarshal(first, &initial) != nil || len(initial.Resources.DomainDNSPermissions) != 0 {
 		t.Fatal("an unavailable DNS answer must not create an export grant", status, initial.Resources.DomainDNSPermissions)
+	}
+	if !maps.Equal(initial.Resources.ProxyExportStatus, map[string]string{"alias.test": "dns_unavailable", "unauthorized.test": "dns_unavailable", "host.campus.test": "covered"}) {
+		t.Fatal("distinguish existing grants from an unavailable DNS answer", initial.Resources.ProxyExportStatus)
 	}
 	g.exportDNS.Store(true)
 	data, status := readResourceBytes(e, h, ready.Generation)
@@ -97,6 +172,9 @@ func TestLocalProxyOnlyLifecycle(t *testing.T) {
 		len(snapshot.Resources.DNSRecords) != 0 || len(snapshot.Resources.PrivateIPRanges) != 0 {
 		t.Fatal("local mode must publish its listener and export grants, without system capture data", status)
 	}
+	if !maps.Equal(snapshot.Resources.ProxyExportStatus, map[string]string{"alias.test": "included", "unauthorized.test": "unauthorized", "host.campus.test": "covered"}) {
+		t.Fatal("refresh the export reasons on retry without disclosing DNS answers", snapshot.Resources.ProxyExportStatus)
+	}
 	aliases := snapshot.Resources.DomainDNSPermissions
 	if permissions := aliases["alias.test"]; len(aliases) != 1 || len(permissions) != 2 ||
 		permissions[0] != (resourcePermission{Protocol: "tcp", PortMin: 8443, PortMax: 8450}) ||
@@ -106,6 +184,9 @@ func TestLocalProxyOnlyLifecycle(t *testing.T) {
 	if count := g.dnsUDPPackets.Load(); count != 4 {
 		t.Fatalf("expected DNS queries only for names without gateway domain grants, got %d: %v", count, g.observedDNSQuestions())
 	}
+	match("alias.test", "tcp", 8443, "ip", "gateway_rule", "cache")
+	match("alias.test", "tcp", 443, "none", "gateway_rule", "cache")
+	match("unauthorized.test", "tcp", 443, "none", "gateway_rule", "cache")
 	if cached, status := readResourceBytes(e, h, ready.Generation); status != OK || !bytes.Equal(cached, data) || g.dnsUDPPackets.Load() != 4 {
 		t.Fatal("a second export must reuse current successful DNS answers", status, g.observedDNSQuestions())
 	}
@@ -174,6 +255,9 @@ func TestLocalProxyOnlyLifecycle(t *testing.T) {
 	}
 	if _, status := readResourceBytes(e, h, ready.Generation); status != StaleRequest {
 		t.Fatal("local export remained accessible after disconnect", status)
+	}
+	if data, status := describe(ready.Generation, "alias.test", "tcp", 8443); status != StaleRequest || data != nil {
+		t.Fatal("route remained accessible after disconnect", status)
 	}
 	awaitClosed(t, connection)
 }
@@ -343,6 +427,9 @@ func TestLocalProxyExportsOnlyRequestedEndpointsFromBlanketGrant(t *testing.T) {
 	var snapshot resourcesEnvelope
 	if status != OK || json.Unmarshal(data, &snapshot) != nil {
 		t.Fatal("export snapshot unavailable", status)
+	}
+	if !maps.Equal(snapshot.Resources.ProxyExportStatus, map[string]string{"192.0.2.20:80": "included", "192.0.2.20:81": "unauthorized", "192.0.2.10:80": "covered"}) {
+		t.Fatal("report each requested destination once with its exact port", snapshot.Resources.ProxyExportStatus)
 	}
 	var extra int
 	for _, row := range snapshot.Resources.IPs {
@@ -561,7 +648,8 @@ func TestProtocolListenerFailureRollsBackAndInvalidSessionStops(t *testing.T) {
 		_ = conn.Close()
 		t.Fatal("invalid session accepted")
 	}
-	if ev := next(t, e, h); ev.Type != "terminal" || ev.Status != SessionInvalid {
+	if ev := next(t, e, h); ev.Type != "terminal" || ev.Status != SessionInvalid ||
+		!strings.Contains(ev.Message, "tcp_tunnel_auth tunnel authentication failed with code 10000004") || strings.Contains(ev.Message, "private") {
 		t.Fatalf("runtime failure = %+v", ev)
 	}
 	if e.Stop(h, 1000) != OK || e.Destroy(h, 1000) != OK {
@@ -708,8 +796,12 @@ func TestProtocolReportsTrustProtocolAndNetworkFailures(t *testing.T) {
 				t.Fatal(status)
 			}
 			next(t, e, h)
-			if ev := next(t, e, h); ev.Type != "terminal" || ev.Status != test.status {
+			ev := next(t, e, h)
+			if ev.Type != "terminal" || ev.Status != test.status {
 				t.Fatalf("event=%+v", ev)
+			}
+			if strings.Contains(ev.Message, address) || !strings.Contains(ev.Message, "auth_query_failed") {
+				t.Fatal("query failure should identify its stage without the gateway address", ev.Message)
 			}
 			if g.authCount.Load() != 0 {
 				t.Fatal("failure sent authentication")
@@ -857,7 +949,8 @@ func runNativeTUNHost(t *testing.T, killed bool) (*gateway, []byte) {
 	if killed {
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) || exit.ExitCode() != -1 || ctx.Err() != nil {
-			t.Fatalf("native host did not terminate by the injected signal: %v\n%s", err, output)
+			t.Fatalf("native host did not terminate by the injected signal: %v; auth=%d TCP=%d SSH=%d UDP=%d DNS=%d\n%s",
+				err, g.authCount.Load(), g.tcpCount.Load(), g.sshCount.Load(), g.udpCount.Load(), g.dnsUDPPackets.Load(), output)
 		}
 	} else if err != nil {
 		t.Fatalf("native TUN/C ABI host: %v; auth=%d TCP=%d UDP=%d DNS-A=%d DNS-all=%d questions=%v\n%s", err, g.authCount.Load(), g.tcpCount.Load(), g.udpCount.Load(), g.nativeDNSQueries.Load(), g.dnsUDPPackets.Load(), g.observedDNSQuestions(), output)

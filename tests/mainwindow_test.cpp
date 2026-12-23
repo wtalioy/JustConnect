@@ -1,14 +1,25 @@
 #include <algorithm>
+#include <atomic>
 #include "presentation/browser/signinbrowser.h"
 #include "presentation/presentationhelpers.h"
+#include "presentation/coordinators/connectiondiagnostics.h"
+#include "presentation/coordinators/controllerselectioncoordinator.h"
 #include "presentation/main/mainwindow.h"
+#include "presentation/coordinators/authdialogcoordinator.h"
+#include "presentation/dialogs/settingwindow/settingwindow.h"
+#include "application/connectionsession.h"
+#include "application/savedconnectionservice.h"
 #include "presentation/i18n/applicationlanguage.h"
 #include "presentation/dialogs/loginwindow/loginwindow.h"
 #include "presentation/dialogs/graphcaptchawindow/graphcaptchawindow.h"
 #include "presentation/dialogs/ssologinwebview/ssologinwebview.h"
 #include "presentation/dialogs/networkpolicywindow.h"
+#include "presentation/dialogs/connectiondetailsdialog.h"
+#include "application/networkpolicysession.h"
+#include "application/systemproxysession.h"
 #include "application/applicationlogger.h"
 #include "application/defaultsettings.h"
+#include "application/clashextension.h"
 #include "tests/credentialstorefixture.h"
 #include "tests/uiwait.h"
 #include "presentation/widgets/serversettingswidget.h"
@@ -16,6 +27,7 @@
 #include "infrastructure/logging/applicationlogfile.h"
 #include "infrastructure/settings/savedconnectionstore.h"
 #include "infrastructure/update/updatechecker.h"
+#include "infrastructure/update/updateinstaller.h"
 #ifdef Q_OS_WIN
 #include <windows.h>
 #endif
@@ -30,10 +42,13 @@
 #include <QElapsedTimer>
 #include <QKeySequence>
 #include <QComboBox>
+#include <QSpinBox>
 #include <QClipboard>
 #include <QDialogButtonBox>
 #include <QPushButton>
 #include <QPlainTextEdit>
+#include <QTextEdit>
+#include <QTextBlock>
 #include <QTabWidget>
 #include <QTreeWidget>
 #include <QStackedWidget>
@@ -43,18 +58,19 @@
 #include <QToolButton>
 #include <QTcpServer>
 #include <QLabel>
+#include <QLayout>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QThread>
 #include <QProcess>
-#include <QClipboard>
 #include <QBuffer>
 #include <QCheckBox>
 #include <QLineEdit>
 #include <QKeyEvent>
 #include <QTcpSocket>
 #include <QStyleHints>
+#include <QSysInfo>
 #include <QStyle>
 #include <QStyleOption>
 #include <QLocale>
@@ -118,8 +134,16 @@ static void updateNotices(MainWindow &window)
     check(update && update->tone()==PromptDialog::Tone::Update
         && update->text().contains("0.0.3") && update->text().contains("0.0.2")
         && update->primaryButton()->text()=="Open release page" && update->primaryButton()->isDefault()
-        && update->dismissButton(),"the update describes both versions and offers the release page");
+        && update->dismissButton() && update->text().contains(QSysInfo::prettyProductName())
+        && update->text().contains("In-app updates require"),
+        "the update describes both versions, the installation requirement and the release page");
     update->dismissButton()->click();
+
+    emit checker->checkFinished(Result::InstallableUpdate,Mode::Manual,"0.0.3");
+    auto *idle=qobject_cast<PromptDialog *>(QApplication::activeModalWidget());
+    check(idle && idle->text().contains("reopen disconnected") && idle->primaryButton()->text()=="Install update"
+        && idle->dismissButton()->text()=="Later","an installable offer distinguishes the disconnected startup policy");
+    idle->dismissButton()->click();
 
     emit checker->checkFinished(Result::UpToDate,Mode::Automatic,"0.0.2");
     emit checker->checkFinished(Result::ReleaseInfo,Mode::Automatic,"0.0.2");
@@ -130,8 +154,14 @@ static void updateNotices(MainWindow &window)
 
     QApplication::setApplicationVersion("8961409-nightly");
     emit checker->checkFinished(Result::ReleaseInfo,Mode::Manual,"0.0.2");
-    acknowledgeUpdateInformation(window,"Latest stable release",
-        "You’re using JustConnect 8961409-nightly. The latest stable release is 0.0.2.");
+    auto *preview=qobject_cast<PromptDialog *>(QApplication::activeModalWidget());
+    check(preview && preview->accessibleName()=="Latest stable release"
+        && preview->text().contains("You’re using JustConnect 8961409-nightly. The latest stable release is 0.0.2.")
+        && preview->text().contains("manual download") && preview->primaryButton()->text()=="Open release page",
+        "an unordered preview offers a manual download without claiming the stable version is newer");
+    const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
+    if (!report.isEmpty()) check(preview->grab().save(QDir(report).filePath("update-preview.png")),"capture the preview download prompt");
+    preview->dismissButton()->click();
     QApplication::setApplicationVersion(version);
 
     window.findChild<QAction *>("checkUpdateAction")->trigger();
@@ -151,17 +181,48 @@ public:
     void activate(const QUuid &,const ConnectionOptions &) override {}
     void stop(const QUuid &) override {}
 };
+static QString copyConnectionLog(QDialog *details)
+{
+    auto *tabs=details->findChild<QTabWidget *>("detailsTabs");
+    auto *previous=tabs->currentWidget();
+    tabs->setCurrentWidget(details->findChild<QWidget *>("logsTab"));
+    details->findChild<QPushButton *>("copyLogPushButton")->click();
+    tabs->setCurrentWidget(previous);
+    return QApplication::clipboard()->text();
+}
+
 static void recoveryStatus(ApplicationLogger &logger,ApplicationLogFile &log) {
     MainWindow window(&logger,&log,nullptr,[](CoreEngine *,NetworkPolicySession *) -> NetworkAccess * {return new RecoveryNetwork;});
     auto *session=window.findChild<ConnectionSession *>();auto *network=static_cast<RecoveryNetwork *>(session->findChild<NetworkAccess *>());
+    auto *indicator=window.findChild<QWidget *>("statusIndicator");
+    const auto idle=indicator->grab().toImage();
     check(session->start({},{}),"start isolated network recovery presentation");
+    const auto preparing=indicator->grab().toImage();
     emit network->prepared(network->attempt,{PlatformOperationResult::Status::Failed,"fixture preparation failure",false});
     emit network->stopped(network->attempt,{PlatformOperationResult::Status::TimedOut,"fixture recovery timeout",true});
     auto *title=window.findChild<QLabel *>("statusTitleLabel");
     check(title->text()=="Recovery incomplete" && session->isActive(),"unconfirmed recovery remains visible and active");
+    const auto attention=indicator->grab().toImage();
+    check(attention!=idle && attention!=preparing,"incomplete recovery looks distinct from idle and pending states");
+    window.resize(window.minimumSize());
+    QCoreApplication::processEvents();
+    auto *hint=window.findChild<QLabel *>("statusHintLabel");
+    auto *action=window.findChild<QPushButton *>("connectButton");
+    check(hint->isVisible() && hint->height()>=hint->heightForWidth(hint->width())
+        && title->height()>=title->heightForWidth(title->width()) && hint->geometry().bottom()<action->y()
+        && action->text()=="Retry recovery","the smallest home fits the recovery explanation above the retry action");
     const auto accessible=QAccessible::queryAccessibleInterface(title);
     check(accessible && accessible->text(QAccessible::Name)==title->text(),
         "a screen reader receives the actual incomplete-recovery state");
+    window.findChild<QPushButton *>("detailsButton")->click();
+    auto *details=window.findChild<ConnectionDetailsDialog *>();
+    const auto copied=copyConnectionLog(details);
+    check(copied.contains("Recovery: Retry network recovery · network=retry_required.timed_out")
+        && copied.contains("event=network.prepare status=failed changes_possible=false")
+        && copied.contains("event=network.restore network=retry_required.timed_out")
+        && copied.contains("status=timed_out changes_possible=true") && copied.contains("elapsed_ms="),
+        "the copied log pairs current recovery state with the original failure and timed-out cleanup");
+    details->reject();
     session->stop();
     bool errorShown=false;QTimer acknowledgeError;
     QObject::connect(&acknowledgeError,&QTimer::timeout,&window,[&]{
@@ -173,6 +234,325 @@ static void recoveryStatus(ApplicationLogger &logger,ApplicationLogFile &log) {
     check(!session->isActive() && session->state()==ConnectionState::Failed && errorShown
         && title->text()=="Disconnected","confirmed recovery distinguishes released capture from its retained earlier error");
     check(accessible->text(QAccessible::Name)==title->text(),"the accessible state follows confirmed recovery");
+}
+static void accessPath(MainWindow &window,ApplicationLogger &logger,ApplicationLogFile &log) {
+    struct Engine : CoreEngine {
+        quint64 query=0;
+        bool start(const ConnectionOptions &,Operation) override { emit sessionStarted("71");return true; }
+        void stop() override { emit finished(ConnectionError::NONE); }
+        void respond(const QJsonObject &) override {}
+        void describeRoute(const QString &id,quint64 request,const QString &host,const QString &protocol,quint16 port) override {
+            check(id=="71" && host=="portal.example.edu" && protocol=="tcp" && (port==443 || port==65535),
+                "look up only the requested target in the active session");
+            query=request;
+        }
+    };
+    auto *core=new Engine;
+    ConnectionSession session(core);
+    NetworkPolicySession policy(core,[]{return DnsSnapshot{};},nullptr,[]{return false;});
+    ConnectionDiagnostics diagnostics(core,&session,&policy,window.findChild<SystemProxySession *>());
+    ConnectionDetailsDialog details(&diagnostics,&policy,&logger,&log,&window);
+    details.openDetails();
+    const auto textArea=[](QTreeWidget *tree) {
+        QStyleOptionViewItem cell;
+        cell.initFrom(tree);
+        cell.rect=QRect(0,0,160,48);
+        cell.features=QStyleOptionViewItem::HasDisplay;
+        cell.text="Label";
+        return tree->style()->subElementRect(QStyle::SE_ItemViewItemText,&cell,tree);
+    };
+    const auto overviewArea=textArea(details.findChild<QTreeWidget *>("diagnosticReport"));
+    auto *tabs=details.findChild<QTabWidget *>("detailsTabs");
+    tabs->setCurrentWidget(details.findChild<QWidget *>("routeTab"));
+    auto *host=details.findChild<QLineEdit *>("routeHost");
+    auto *protocol=details.findChild<QComboBox *>("routeProtocol");
+    auto *port=details.findChild<QSpinBox *>("routePort");
+    auto *button=details.findChild<QPushButton *>("routeButton");
+    auto *results=details.findChild<QTreeWidget *>("routeReport");
+    QCoreApplication::processEvents();
+    check(!button->isEnabled() && !results->isVisible() && details.findChild<QLabel *>("routeMessage")->text().contains("Connect"),
+        "offline rule check explains when it is available");
+    ConnectionOptions options;
+    options.routingMode=RoutingMode::LocalProxy;
+    check(session.start(options,{}),"start the isolated rule viewer");
+    emit core->connectionEstablished();
+    host->setText("https://portal.example.edu/account?private=1");
+    button->click();
+    check(!core->query && details.findChild<QLabel *>("routeMessage")->text().contains("just the hostname"),
+        "reject URLs before handing a possible path or query string to the engine");
+    host->setText(" portal.example.edu ");
+    const auto summary=diagnostics.report();
+    check(!core->query && button->isEnabled() && !button->icon().isNull() && !button->text().isEmpty()
+        && button->height()==host->height() && host->height()==protocol->height() && host->height()==port->height(),
+        "the four adjacent controls align and entering a target never queries it");
+    QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+    QApplication::sendEvent(host,&enter);
+    const auto previous=core->query;
+    check(previous && !button->isEnabled(),"Enter checks once and blocks duplicate submissions");
+    port->setValue(65535);
+    const auto *digits=port->findChild<QLineEdit *>();
+    check(digits->rect().marginsRemoved(digits->textMargins()).width()>=digits->fontMetrics().horizontalAdvance(port->text())+4,
+        "the route editor shows all five port digits next to the step buttons");
+    button->click();
+    const QJsonObject match{{"grant","domain"},{"dns","gateway_rule"},{"record","cache"},{"protection","none"}};
+    emit core->routeDescribed("71",previous,match,CoreEngine::RequestStatus::Success);
+    emit core->routeDescribed("70",core->query,match,CoreEngine::RequestStatus::Success);
+    check(!button->isEnabled() && results->topLevelItemCount()==0,"late results cannot cross edits or connections");
+    emit core->routeDescribed("71",core->query,match,CoreEngine::RequestStatus::Success);
+    check(overviewArea==textArea(results),"the initial overview and the later rule report use the same cell insets");
+    const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
+    // A scaled desktop can cap the window before the guidance fits on one line.
+    details.setFixedSize(details.size());
+    QTranslator translator;
+    check(translator.load(":/i18n/justconnect_zh_CN.qm"),"route translations");
+    for (bool chinese:{false,true}) {
+        if (chinese) qApp->installTranslator(&translator);
+        QCoreApplication::processEvents();
+        check(results->isVisible() && results->topLevelItemCount()==6 && results->topLevelItem(0)->text(0)==
+            (chinese?QString::fromUtf8("预计路径"):QString("Expected path")) &&
+            results->topLevelItem(3)->text(1).contains(chinese?QString::fromUtf8("未改动"):QString("Unchanged")) &&
+            results->topLevelItem(5)->text(1).contains("Firefox") && host->text().trimmed()=="portal.example.edu" &&
+            port->value()==65535 && button->isEnabled() && !diagnostics.report().contains("portal.example.edu"),
+            "switching language preserves the target and result without adding them to diagnostics");
+        if (!report.isEmpty()) check(details.grab().save(QDir(report).filePath(chinese?"access-path-zh.png":"access-path.png")),
+            "capture translated rule viewer");
+        auto *help=results->topLevelItem(5);
+        // A label in a fallback font can be taller than the other single-line rows.
+        for (int extraPoints:{0,3}) {
+            auto labelFont=results->font();
+            labelFont.setPointSizeF(labelFont.pointSizeF()+extraPoints);
+            help->setFont(0,labelFont);
+            QCoreApplication::processEvents();
+            const auto height=[&]{return results->visualItemRect(help).height();};
+            const auto originalSize=results->size();
+            const int originalWidth=results->columnWidth(1),originalHeight=height();
+            const int textWidth=results->fontMetrics().horizontalAdvance(help->text(1));
+            const auto wide=QSize(results->width()+textWidth+64-originalWidth,700);
+            results->resize(wide);
+            QCoreApplication::processEvents();
+            const int singleLine=height();
+            check(results->columnWidth(1)>textWidth && singleLine>0 && (textWidth<originalWidth || originalHeight>singleLine),
+                "long application guidance wraps instead of losing the last line");
+            // The whole string now fits the column, but not its padded text area.
+            results->resize(results->width()+textWidth+12-results->columnWidth(1),results->height());
+            UiWait::until(__FILE__,__LINE__,[&]{return height()>singleLine;},1000);
+            results->resize(wide);
+            UiWait::until(__FILE__,__LINE__,[&]{return height()==singleLine;},1000);
+            help->setData(0,Qt::FontRole,{});
+            results->resize(originalSize);
+        }
+        check(host->text()=="portal.example.edu" && host->cursorPosition()==0,
+            "the submitted hostname is trimmed and visible from the start");
+    }
+    qApp->removeTranslator(&translator);
+    QCoreApplication::processEvents();
+    check(diagnostics.report()==summary,"viewing a destination does not change the shared report");
+    protocol->setCurrentIndex(1);
+    check(!results->isVisible() && results->topLevelItemCount()==0,"changing transport discards the result");
+    details.reject();
+    check(host->text().isEmpty() && !host->isUndoAvailable(),"closing details clears the target and edit history");
+    details.openDetails();
+    tabs->setCurrentWidget(details.findChild<QWidget *>("routeTab"));
+    host->setText("portal.example.edu");
+    protocol->setCurrentIndex(0);
+    button->click();
+    session.stop();
+    emit core->routeDescribed("71",core->query,match,CoreEngine::RequestStatus::Success);
+    check(!button->isEnabled() && results->topLevelItemCount()==0 && host->text().isEmpty(),
+        "disconnect clears the target and invalidates an outstanding read");
+}
+
+static void localProxyDetails(MainWindow &window,bool enableHttp) {
+    auto *session=window.findChild<ConnectionSession *>();
+    auto *core=session->findChild<CoreEngine *>();
+    auto *indicator=window.findChild<QWidget *>("statusIndicator");
+    const auto idle=indicator->grab().toImage();
+    QTcpServer gateway,socks,http;
+    check(gateway.listen(QHostAddress::LocalHost) && socks.listen(QHostAddress::LocalHost)
+        && http.listen(QHostAddress::LocalHost),"isolated proxy and gateway ports");
+    ConnectionOptions profile;
+    profile.endpoint.server="127.0.0.1";profile.endpoint.port=gateway.serverPort();
+    profile.routingMode=RoutingMode::LocalProxy;
+    profile.proxy.socksBind="127.0.0.1:"+QString::number(socks.serverPort());
+    if (enableHttp) profile.proxy.httpBind="127.0.0.1:"+QString::number(http.serverPort());
+    socks.close();http.close();
+    QString generation;
+    QObject::connect(core,&CoreEngine::sessionStarted,&gateway,[&](const QString &value){generation=value;});
+    check(session->start(profile,{}),"start a local session on loopback");
+    UiWait::until(__FILE__,__LINE__,[&]{return gateway.hasPendingConnections() && !generation.isEmpty();});
+    const auto waiting=indicator->grab().toImage();
+    // Present terminal sign-in outcomes while the loopback fixture holds the handshake.
+    auto *hint=window.findChild<QLabel *>("statusHintLabel");
+    if (!enableHttp) {
+        const auto now=QDateTime::currentDateTimeUtc();
+        emit core->observation("authentication","required",now);
+        emit session->stateChanged(ConnectionState::Failed);
+        check(hint->isVisible() && hint->text().contains("Select Connect"),
+            "a session that needs sign-in again points to the primary action");
+        emit core->observation("authentication","failed",now);
+        emit session->stateChanged(ConnectionState::Failed);
+        check(hint->isVisible() && hint->text().contains("sign-in method"),
+            "a rejected sign-in leaves a specific next step after dismissing the alert");
+        emit core->observation("authentication","succeeded",now);
+    }
+    emit core->connectionEstablished();
+    const auto ready=indicator->grab().toImage();
+    check(waiting!=idle && ready!=idle && ready!=waiting,"the home distinguishes idle, sign-in and proxy readiness");
+    auto *tray=window.findChild<QSystemTrayIcon *>();
+    check(window.findChild<QLabel *>("statusTitleLabel")->text()=="Local proxy ready"
+        && tray->toolTip().contains("Local proxy ready") && !tray->toolTip().contains("Clash"),
+        "the window and tray identify the proxy without assuming a client");
+    window.findChild<QPushButton *>("detailsButton")->click();
+    auto *details=window.findChild<QDialog *>("detailsDialog");
+    auto *help=details->findChild<QLabel *>("proxySetupHelp");
+    auto *destinations=details->findChild<QTreeWidget *>("diagnosticReport");
+    const auto localEntry=[&] {
+        const auto entries=destinations->findItems("Local entry",Qt::MatchExactly);
+        check(entries.size()==1,"one overview row owns the local addresses");
+        return entries.first()->text(1);
+    };
+    check(help->isVisible() && help->text().contains("socks5h://")
+        && !details->findChild<QPushButton *>("diagnosticRulesButton")->isVisible()
+        && !window.findChild<QAction *>("inspectNetworkAction")->isEnabled(),
+        "local sessions explain proxy DNS without offering system controls");
+    const auto controls=details->findChild<QWidget *>("overviewTab")->findChildren<QPushButton *>();
+    check(!hint->isVisible()
+        && localEntry()=="SOCKS5 "+profile.proxy.socksBind+(enableHttp ? " · HTTP "+profile.proxy.httpBind : QString())
+        && std::none_of(controls.cbegin(),controls.cend(),[](auto *button){return button->isVisible();}),
+        "proxy addresses appear in the overview without a home hint or extra actions");
+    const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
+    if (enableHttp) {
+        QSettings saved(SavedConnectionStore().connectionPath(""),QSettings::IniFormat);
+        const auto original=saved.value("Common/ConnectAfterStart");
+        const auto version=QApplication::applicationVersion();
+        QApplication::setApplicationVersion("0.1.0");
+        auto *checker=window.findChild<UpdateChecker *>();
+        for (bool reconnect:{false,true}) {
+            saved.setValue("Common/ConnectAfterStart",reconnect);
+            emit checker->checkFinished(UpdateChecker::CheckResult::InstallableUpdate,UpdateChecker::CheckMode::Automatic,"0.1.1");
+            auto *prompt=qobject_cast<PromptDialog *>(QApplication::activeModalWidget());
+            check(prompt && prompt->text().contains("disconnect campus access") && prompt->dismissButton()->text()=="Later"
+                && prompt->dismissButton()->isDefault() && prompt->text().contains(reconnect ? "try to reconnect" : "reopen disconnected"),
+                "a live session gets a safe default and an accurate restart warning");
+            if (!report.isEmpty() && reconnect) check(prompt->grab().save(QDir(report).filePath("update-connected.png")),"capture update warning");
+            QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+            QApplication::sendEvent(prompt,&enter);
+            check(!prompt->isVisible() && session->localProxyReady() && !checker->hasStagedUpdate(),
+                "deferring the offer leaves campus access active and no installer staged");
+        }
+        saved.setValue("Common/ConnectAfterStart",original);
+        QApplication::setApplicationVersion(version);
+    }
+    if (enableHttp && !report.isEmpty()) check(window.grab().save(QDir(report).filePath("proxy-ready.png"))
+        && details->grab().save(QDir(report).filePath("proxy-details.png")),"save proxy UI evidence");
+    const auto sessionLog=copyConnectionLog(details);
+    check(sessionLog.contains("Routing mode: Local proxy only") && sessionLog.contains(localEntry())
+        && sessionLog.contains("event=start mode=local_proxy") && sessionLog.contains("event=ready"),
+        "one log includes both current listeners and earlier connection events");
+    auto *script=window.findChild<QAction *>("copyClashScriptAction");
+    auto *install=window.findChild<QAction *>("importClashScriptAction");
+    check(script->isVisible() && script->isEnabled() && install->isVisible(),"a ready local proxy offers script export");
+    if (enableHttp) {
+        using Status=CoreEngine::RequestStatus;
+        auto resources=QJsonObject{{"listeners",QJsonObject{{"socks",profile.proxy.socksBind}}},
+            {"domain_resources",QJsonObject{}},{"ip_resources",QJsonArray{}}};
+        const auto complete=[&](Status status) {
+            emit core->snapshotReady(CoreEngine::Snapshot::Resources,generation,{{"resources",resources}},status);
+        };
+        const auto previous=QApplication::clipboard()->text();
+        script->trigger();
+        check(!script->isEnabled() && !install->isEnabled() && hint->isVisible() && hint->text().contains("Reading campus rules"),
+            "resource reads share one busy state");
+        complete(Status::Failed);
+        check(script->isEnabled() && hint->text().contains("Could not read") && QApplication::clipboard()->text()==previous,
+            "failed resource reads keep the clipboard and offer retry");
+        script->trigger();complete(Status::Success);
+        check(hint->text().contains("No eligible") && QApplication::clipboard()->text()==previous,
+            "empty grants never replace a previous clipboard entry");
+        resources["proxy_export_status"]=QJsonObject{{"course.example.edu","dns_unavailable"}};
+        script->trigger();complete(Status::Success);
+        check(hint->text().contains("See Details") && !destinations->findItems("No DNS answer",Qt::MatchExactly).isEmpty()
+            && QApplication::clipboard()->text()==previous,"an empty export explains the missing DNS answer without touching the clipboard");
+        resources["proxy_export_status"]=QJsonObject{{"course.example.edu","included"},{"192.0.2.19:22","unauthorized"},
+            {"library.example.edu","covered"}};
+        resources["domain_resources"]=QJsonObject{{"course.example.edu",QJsonArray{
+            QJsonObject{{"protocol","tcp"},{"port_min",443},{"port_max",443}}}}};
+        script->trigger();complete(Status::Success);
+        check(hint->text().contains("script copied") && QApplication::clipboard()->text().contains("course.example.edu")
+            && QApplication::clipboard()->text().contains(QString::number(socks.serverPort())),
+            "retry uses the running endpoint even when stored defaults have a different mode");
+        check(hint->text().contains("See Details") && destinations->findItems("No DNS answer",Qt::MatchExactly).isEmpty()
+            && destinations->findItems("1 added · 1 already covered · 1 skipped",Qt::MatchExactly,1).size()==1
+            && destinations->findItems("Included",Qt::MatchExactly).size()==1
+            && destinations->findItems("Already covered",Qt::MatchExactly).size()==1
+            && destinations->findItems("No gateway grant",Qt::MatchExactly).size()==1
+            && !QApplication::clipboard()->text().contains("192.0.2.19"),
+            "a retry replaces all earlier outcomes with the actual entries, coverage and omissions");
+        const auto log=copyConnectionLog(details);
+        check(!log.contains("course.example.edu") && !log.contains("library.example.edu") && !log.contains("192.0.2.19")
+            && log.startsWith(sessionLog),"copying the log omits configured export targets and preserves earlier evidence");
+        if (!report.isEmpty()) check(details->grab().save(QDir(report).filePath("clash-destinations.png")),"capture rule outcomes");
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+        const auto scriptPath=ClashExtension::vergeGlobalScriptPath();
+        check(!scriptPath.isEmpty() && install->text().contains("Import into"),"the test Verge profile is recognized");
+        for (const bool accept:{false,true}) {
+            QTimer::singleShot(0,&window,[&] {
+                auto *prompt=qobject_cast<PromptDialog *>(QApplication::activeModalWidget());
+                check(prompt && prompt->text().contains("1 total") && prompt->text().contains("1 skipped")
+                    && prompt->text().contains("take priority") && prompt->dismissButton()->isDefault(),
+                    "review the global rule order and skipped count before confirming");
+                if (accept && !report.isEmpty()) check(prompt->grab().save(QDir(report).filePath("clash-preview.png")),"capture import preview");
+                (accept ? prompt->primaryButton() : prompt->dismissButton())->click();
+            });
+            install->trigger();complete(Status::Success);
+            UiWait::until(__FILE__,__LINE__,[&]{return install->isEnabled();});
+            if (!accept) check(!hint->isVisible() && QFileInfo(scriptPath).size()==0 && !QFileInfo::exists(scriptPath+".justconnect.bak"),
+                "cancelling import clears progress and leaves the user file untouched without a backup");
+        }
+        QFile result(scriptPath);
+        check(result.open(QIODevice::ReadOnly) && result.readAll().contains("course.example.edu")
+            && hint->isVisible() && hint->text().contains("Reactivate profiles"),"import writes the script and shows the required activation step");
+        if (!report.isEmpty()) check(window.grab().save(QDir(report).filePath("clash-imported.png")),"capture Clash feedback");
+#endif
+    }
+    session->stop();
+    UiWait::until(__FILE__,__LINE__,[&]{return !session->isActive();});
+    check(destinations->findItems("Clash export",Qt::MatchExactly).isEmpty(),"disconnect removes configured targets");
+    check(indicator->grab().toImage()==idle,"disconnect restores the idle artwork with no ready badge");
+    check(localEntry()=="Not active" && !help->isVisible() && !tray->toolTip().contains("Local proxy ready"),
+        "disconnect removes both stale URLs and the ready state");
+    check(!details->findChild<QPushButton *>("diagnosticRulesButton")->isVisible()
+        && !details->findChild<QPushButton *>("refreshDiagnosticsButton")->isVisible()
+        && !window.findChild<QAction *>("inspectNetworkAction")->isEnabled(),
+        "a stopped local proxy does not offer automatic routing controls");
+    check(!script->isVisible() && !install->isVisible() && !hint->text().contains("Clash"),"disconnect clears the script actions and success hint");
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+    if (enableHttp) {
+        auto *remove=window.findChild<QAction *>("removeClashScriptAction");
+        const auto path=ClashExtension::vergeGlobalScriptPath();
+        check(remove->isVisible() && remove->isEnabled(),"removal remains available after disconnect");
+        bool removed=false;
+        QTimer acknowledge;
+        QObject::connect(&acknowledge,&QTimer::timeout,[&] {
+            auto *dialog=qobject_cast<PromptDialog *>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            if (dialog->dismissButton()) {
+                check(dialog->text().contains("all Clash Verge Rev profiles") && dialog->dismissButton()->isDefault(),
+                    "removal is explicit about the global scope");
+            } else {
+                check(dialog->text().contains("Reactivate profiles"),"removal explains how to activate the restored script");
+                removed=true;
+            }
+            dialog->primaryButton()->click();
+        });
+        acknowledge.start(5);
+        remove->trigger();
+        UiWait::until(__FILE__,__LINE__,[&]{return removed;});
+        check(!remove->isVisible() && QFileInfo(path).size()==0 && QFileInfo::exists(path+".justconnect.bak"),
+            "removal restores the exact empty file, retains the backup and hides the action");
+    }
+#endif
+    details->reject();
 }
 static void profileMenusKeepTheirActions(MainWindow &window,const QString &profile) {
     auto *menuButton=window.findChild<QToolButton *>("profileMenuButton");
@@ -197,10 +577,11 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
     for (auto *surface : {menu,menuBarProfiles}) {
         const auto actions = surface->actions();
         const auto copyIndex = actions.indexOf(copyScript);
-        check(copyIndex>=2 && copyIndex+3<actions.size() && actions[copyIndex-2]==deleteAction
+        check(copyIndex>=2 && copyIndex+4<actions.size() && actions[copyIndex-2]==deleteAction
             && actions[copyIndex-1]->isSeparator() && actions[copyIndex+1]==importScript
-            && actions[copyIndex+2]->isSeparator() && actions[copyIndex+3]==clearCache,
-            "Copy and Import share a group between connection management and cleanup");
+            && actions[copyIndex+2]==window.findChild<QAction *>("removeClashScriptAction")
+            && actions[copyIndex+3]->isSeparator() && actions[copyIndex+4]==clearCache,
+            "Clash actions share a group between connection management and cleanup");
     }
     editAction->trigger();
     auto *editor=window.findChild<SettingWindow *>();
@@ -235,12 +616,30 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
     const auto homeActions = menu->actions();
     const auto trayActions = trayMenu->actions();
     const auto menuBarActions = menuBarProfiles->actions();
+    for (auto *action:trayActions)
+        check(action->isCheckable() && homeActions.contains(action) && menuBarActions.contains(action),
+            "all three menus share profile selection and the tray contains no editing commands");
+    auto *diagnostics=window.findChild<ConnectionDiagnostics *>();
+    auto *session=window.findChild<ConnectionSession *>();
     for (int i=0;i<10;++i) for (const auto &name:QStringList{profile,initial}) {
         auto *source=i%2?trayMenu:menu;
         QAction *choice=nullptr;
         for (auto *action:source->actions()) if (action->isCheckable() && action->text()==name) choice=action;
         check(choice,"target profile is present after rebuilding the menu");
         choice->trigger();
+        const auto report=diagnostics->report();
+        check(report.contains("Local proxy only")==(name==profile) && !report.contains("setup_restore_failed")
+            && !report.contains("32081"),"a newly selected profile shows its own mode and no previous error or inactive port");
+        if (name==profile && i==0) {
+            window.findChild<QPushButton *>("detailsButton")->click();
+            auto *details=window.findChild<QDialog *>("detailsDialog");
+            const auto log=copyConnectionLog(details);
+            check(log.startsWith(report) && log.startsWith("JustConnect") && !log.contains(profile)
+                && !log.contains("vpn.other-campus.invalid") && !log.contains("setup_restore_failed")
+                && !log.contains(namedProfile.fileName()),"a profile switch clears previous log entries and omits personal paths, names and addresses");
+            details->reject();
+        }
+        if (name==profile) emit session->diagnostic("setup_restore_failed");
         check(checked(menu)==name && checked(trayMenu)==name && checked(menuBarProfiles)==name,
             "home, tray and native profile selections stay synchronized");
         check(!copyScript->isEnabled(),"script export stays disabled on every disconnected connection");
@@ -261,13 +660,13 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
     auto *defaultEditor=window.findChild<SettingWindow *>();
     check(defaultEditor && defaultEditor->isVisible(),"open the existing unnamed connection in the editor");
     auto *defaultMethod=defaultEditor->findChild<QComboBox *>("authTypeComboBox");
-    check(defaultMethod->currentText()=="Fudan UIS" && defaultMethod->count()==2
+    check(defaultMethod->currentText()=="Fudan UIS" && defaultMethod->count()==1
         && !defaultEditor->findChild<QLineEdit *>("serverAddressLineEdit")->isReadOnly(),
         "an existing Fudan endpoint and sign-in realm use the preset caption with a compact picker");
     defaultEditor->reject();QApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
     if (!report.isEmpty()) check(window.grab().save(QDir(report).filePath("home-configured.png")),"save the configured preset identity on the actual home");
-    const auto openDraft=[&] {
+    const auto openDraft=[&](bool reuse=false,const QString &draftName="direct-add") {
         QTimer::singleShot(0,&window,[&] {
             auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
             check(dialog && dialog->objectName()=="connectionNameDialog","add control asks for the profile name");
@@ -276,14 +675,45 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
             auto *hint=dialog->findChild<QLabel *>("connectionNameHint");
             auto *next=dialog->findChild<QPushButton *>("connectionNamePrimary");
             auto *cancel=dialog->findChild<QPushButton *>("connectionNameCancel");
+            auto *sameServer=dialog->findChild<QCheckBox *>("reuseServerCheckBox");
+            check(sameServer && !sameServer->isChecked(),"a new connection starts independent by default");
+            if (reuse) {
+                const auto original=dialog->size();
+                const int checkboxY=sameServer->y();
+                const auto toggle=[&] {
+                    sameServer->click();
+                    QCoreApplication::sendPostedEvents(nullptr,QEvent::LayoutRequest);
+                    check(dialog->width()==original.width() && qAbs(sameServer->y()-checkboxY)<=1,
+                        "the reuse checkbox stays in place when its guidance opens or closes");
+                };
+                toggle();
+                check(dialog->height()>original.height()
+                    && hint->y()-name->geometry().bottom()-1>=dialog->layout()->spacing()
+                    && hint->height()>=hint->heightForWidth(hint->width()),
+                    "server reuse guidance expands below the checkbox without squeezing its field hint");
+                toggle();
+                check(qAbs(dialog->height()-original.height())<=1,"collapsing reuse guidance restores the initial height");
+                toggle();
+            }
             check(cancel && next && cancel->geometry().right()<next->geometry().left() && next->isDefault(),
                 "add places Cancel to the left of the default action");
             check(next->text()=="Continue" && label->buddy()==name && hint->geometry().top()>name->geometry().bottom()
                 && hint->font().pointSizeF()<label->font().pointSizeF() && name->accessibleDescription()==hint->text(),
                 "add explains its next step and shows naming rules as a secondary field hint");
-            if (!report.isEmpty()) check(dialog->grab().save(QDir(report).filePath("add-connection-prompt.png")),
+            if (!report.isEmpty()) check(dialog->grab().save(QDir(report).filePath(reuse ? "add-same-server.png" : "add-connection-prompt.png")),
                 "save the native connection name dialog");
-            name->setText("direct-add");
+            check(next->isEnabled() && name->placeholderText().isEmpty() && name->toolTip()=="Automatic name",
+                "the empty field describes automatic naming on hover without showing a draft");
+            name->setText(QString::fromUtf8("中文 / __"));
+            check(!next->isEnabled() && name->toolTip().isEmpty() && hint->text().contains("Enter"),"unusable names cannot silently become an automatic profile");
+            name->setText(profile);
+            check(next->isEnabled() && hint->text().contains("number"),"adding a duplicate explains automatic numbering");
+            name->setText("  Work / _ lab ");
+            check(next->isEnabled() && hint->text().contains("Work_lab") && name->accessibleDescription()==hint->text(),
+                "formatted names are previewed in place and announced to assistive technology");
+            if (!report.isEmpty() && !reuse) check(dialog->grab().save(QDir(report).filePath("add-name-preview.png")),
+                "save the normalized profile name preview");
+            name->setText(draftName);
             next->click();
         });
         addAction->trigger();
@@ -307,6 +737,27 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
     QApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     check(!QFileInfo::exists(newPath) && checked(menu)==initial && checked(trayMenu)==initial,
         "cancelling the editor discards the new connection");
+    defaultProfile.setValue("Credential/Username","original-user");
+    defaultProfile.setValue("JustConnect/PhoneNumber","12345678");
+    defaultProfile.setValue("JustConnect/TLSVerify",false);
+    defaultProfile.sync();
+    created=openDraft(true);
+    check(created->findChild<QLineEdit *>("serverAddressLineEdit")->text()=="vpn.fudan.edu.cn"
+        && created->findChild<QComboBox *>("authTypeComboBox")->currentText()=="Fudan UIS"
+        && created->findChild<QLabel *>("linkedAccountLabel")->text().contains("first saved")
+        && created->findChild<QLineEdit *>("phoneNumberLineEdit")->text().isEmpty()
+        && created->findChild<QCheckBox *>("tlsVerifyCheckBox")->isChecked()
+        && !created->findChild<QCheckBox *>("allowUnverifiedNodesCheckBox")->isChecked()
+        && created->findChild<QPlainTextEdit *>("domainDnsRulesEdit")->toPlainText().isEmpty(),
+        "only the selected gateway and method carry over, without identity, trust exceptions or routing rules");
+    created->reject();
+    QApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+    check(!QFileInfo::exists(newPath) && defaultProfile.value("Credential/Username")=="original-user",
+        "discarding an account draft leaves the original account unchanged");
+    defaultProfile.setValue("JustConnect/TLSVerify",true);
+    defaultProfile.setValue("JustConnect/PhoneNumber","");
+    defaultProfile.setValue("Credential/Username","");
+    defaultProfile.sync();
     created=openDraft();
     created->findChild<QLineEdit *>("serverAddressLineEdit")->setText("vpn.new-campus.invalid");
     auto *method=created->findChild<QComboBox *>("authTypeComboBox");
@@ -335,6 +786,14 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
             "rename describes the action and places its secondary hint below the current name");
         if (!report.isEmpty()) check(dialog->grab().save(QDir(report).filePath("rename-connection-prompt.png")),
             "save the native rename dialog");
+        check(!primary->isEnabled(),"the current name is not a rename");
+        name->setText("   ");
+        check(!primary->isEnabled(),"rename cannot publish an empty ID");
+        name->setText(profile);
+        check(!primary->isEnabled() && hint->text().contains("already"),"rename keeps a duplicate in the dialog for correction");
+        name->setText("  Work "+QString(160,'a')+" lab ");
+        check(primary->isEnabled() && !hint->toolTip().isEmpty() && hint->toolTip()==name->accessibleDescription(),
+            "a long preview has a full tooltip and accessible description");
         cancel->click();
     });
     window.findChild<QAction *>("renameConnectionAction")->trigger();
@@ -358,6 +817,29 @@ static void profileMenusKeepTheirActions(MainWindow &window,const QString &profi
     window.findChild<QAction *>("deleteConnectionAction")->trigger();
     check(confirmedLayout && QFileInfo::exists(newPath) && checked(menu)=="direct-add",
         "Return cancels deletion and keeps the selected connection");
+    auto *second=openDraft(true,"second-account");
+    second->findChild<QLineEdit *>("usernameLineEdit")->setText("other-user");
+    second->findChild<QPushButton *>("saveProfileButton")->click();
+    QApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+    QSettings other(storage.connectionPath("second-account"),QSettings::IniFormat);
+    const auto scope=other.value(ConnectionCredentialVault::ScopeSetting).toString();
+    check(checked(menu)=="second-account" && !scope.isEmpty() && scope!=saved.value(ConnectionCredentialVault::ScopeSetting)
+        && saved.value("Credential/Username")=="new-account" && other.value("Credential/Username")=="other-user"
+        && other.value("JustConnect/ServerAddress")==saved.value("JustConnect/ServerAddress"),
+        "saving the second account preserves the first under a separate credential scope");
+    UiWait::until(__FILE__,__LINE__,[&]{return !credentials->isBusy(other.fileName());});
+    QTimer::singleShot(0,&window,[&] {
+        auto *dialog=QApplication::activeModalWidget();
+        check(dialog && dialog->objectName()=="connectionNameDialog","the second profile can be renamed");
+        dialog->findChild<QLineEdit *>("connectionNameEdit")->setText("  Work / _ lab ");
+        dialog->findChild<QPushButton *>("connectionNamePrimary")->click();
+    });
+    window.findChild<QAction *>("renameConnectionAction")->trigger();
+    UiWait::until(__FILE__,__LINE__,[&]{return checked(menu)=="Work_lab";});
+    QSettings renamed(storage.connectionPath("Work_lab"),QSettings::IniFormat);
+    check(!QFileInfo::exists(other.fileName()) && checked(trayMenu)=="Work_lab" && menuButton->text()=="Work_lab"
+        && renamed.value(ConnectionCredentialVault::ScopeSetting).toString()==scope && renamed.value("Credential/Username")=="other-user",
+        "the previewed name reaches disk and both menus without changing the account scope");
 }
 
 class ScrollPaints final : public QObject {
@@ -392,19 +874,22 @@ static void changeLanguageFromSettings(MainWindow &window,const QString &languag
     window.findChild<QAction *>("preferencesAction")->trigger();
     auto *dialog=window.findChild<QDialog *>("applicationSettingsDialog");
     auto *choice=dialog->findChild<QComboBox *>("languageComboBox");
+    auto *behavior=dialog->findChild<QComboBox *>("closeBehaviorComboBox");
     check(choice && choice->findData(language)>=0,"settings expose the requested language");
     QCoreApplication::processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::LayoutRequest);QCoreApplication::processEvents();
     const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
     if (!report.isEmpty()) {
         auto *viewport=dialog->findChild<QScrollArea *>()->viewport();
-        auto *behavior=dialog->findChild<QComboBox *>("closeBehaviorComboBox");
-        check(choice->width()<behavior->width() && behavior->width()<=behavior->sizeHint().width(),
-            "application preference dropdowns use their content width instead of filling the column");
+        check(choice->x()==behavior->x() && choice->width()==choice->sizeHint().width()
+            && behavior->width()==behavior->sizeHint().width(),
+            "preference dropdowns align on the left and fit their own contents");
         QLabel *languageLabel=nullptr;
         for (auto *label:dialog->findChildren<QLabel *>()) if (label->buddy()==choice) languageLabel=label;
         check(languageLabel && languageLabel->mapTo(viewport,QPoint()).x()<=4,
             "the compact fields keep their labels aligned with the left edge of the settings page");
         auto *controller=dialog->findChild<QPushButton *>("controllerSettingsButton");
+        check(controller->mapTo(viewport,QPoint()).x()==languageLabel->mapTo(viewport,QPoint()).x(),
+            "the instance chooser aligns with the section's left edge");
         check(viewport->rect().contains(QRect(controller->mapTo(viewport,QPoint()),controller->size())),
             "the default native settings size exposes the complete Clash chooser");
         check(dialog->grab().save(QDir(report).filePath("settings-"+ApplicationLanguage::instance().current()+".png")),"save native preferences screenshot");
@@ -415,6 +900,11 @@ static void changeLanguageFromSettings(MainWindow &window,const QString &languag
     check(!dialog->findChild<QLineEdit *>("serverAddressLineEdit") && !qobject_cast<SettingWindow *>(dialog),"the settings shortcut opens application preferences without connection fields");
     choice->setCurrentIndex(choice->findData(language));
     QCoreApplication::processEvents();
+    dialog->resize(346,360);
+    QCoreApplication::processEvents();
+    check(choice->x()==behavior->x() && behavior->width()==behavior->sizeHint().width()
+        && behavior->parentWidget()->contentsRect().contains(behavior->geometry()),
+        "language changes release the old minimum field width before wrapping either row");
     const auto close=dialog->findChild<QDialogButtonBox *>("applicationSettingsButtons")->button(QDialogButtonBox::Close)->text().remove('&');
     check(dialog->windowTitle()==(language=="zh_CN"?QString::fromUtf8("应用设置"):QString("App settings"))
         && close.contains(language=="zh_CN"?QString::fromUtf8("关闭"):QString("Close"))
@@ -424,20 +914,45 @@ static void changeLanguageFromSettings(MainWindow &window,const QString &languag
     QCoreApplication::processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     check(!window.findChild<QDialog *>("applicationSettingsDialog"),"closing application settings releases its independent dialog");
 }
+static void aboutDialog(MainWindow &window);
+
 static void languagePreferences(MainWindow &window) {
     auto *action=window.findChild<QPushButton *>("connectButton");
+    auto *session=window.findChild<ConnectionSession *>();
+    emit session->diagnostic("tcp_tunnel_domain_denied_default_node");
+    emit session->diagnostic("socks_destination_denied");
+    emit session->diagnostic("persistence_failed");
     check(SavedConnectionStore().language()=="en" && ApplicationLanguage::instance().current()=="en" && action->text()=="Connect","a fresh application defaults to English");
     changeLanguageFromSettings(window,"zh_CN");
+    aboutDialog(window);
     check(ApplicationLanguage::instance().current()=="zh_CN" && SavedConnectionStore().language()=="zh_CN" && action->text()==QString::fromUtf8("连接")
         && window.findChild<QSystemTrayIcon *>()->toolTip().contains(QString::fromUtf8("尚未连接")),"saving Chinese updates the existing main window and tray without recreating them");
     window.findChild<QPushButton *>("detailsButton")->click();
     auto *details=window.findChild<QDialog *>("detailsDialog");
-    auto *copy=window.findChild<QPushButton *>("copyDiagnosticsButton");
+    auto *copy=window.findChild<QPushButton *>("copyLogPushButton");
     auto *refresh=window.findChild<QPushButton *>("refreshDiagnosticsButton");
     auto *rules=window.findChild<QPushButton *>("diagnosticRulesButton");
-    check(copy->x()>refresh->x() && copy->x()-refresh->geometry().right()<=9 && rules->x()>copy->x(),
-        "refresh and copy form one compact icon group before the rules action");
-    for (const qreal ratio:{1.0,1.5,2.0}) {
+    check(rules->x()>refresh->geometry().right()
+        && details->findChild<QWidget *>("overviewTab")->findChildren<QPushButton *>().size()==2,
+        "only refresh and network protection remain on the automatic overview");
+    for (auto *button : {refresh,rules})
+        check(!button->text().isEmpty() && !button->isFlat() && !button->icon().isNull()
+            && button->height()==refresh->height() && button->iconSize()==refresh->iconSize()
+            && button->width()>=button->sizeHint().width(),"overview actions share labeled, unclipped buttons");
+    auto *overview=details->findChild<QTreeWidget *>("diagnosticReport");
+    details->resize(details->width(),460);
+    QCoreApplication::processEvents();
+    const auto visible=[overview](const QString &label) {
+        const auto matches=overview->findItems(label,Qt::MatchExactly);
+        if (matches.size()!=1) return false;
+        const auto rect=overview->visualItemRect(matches.first());
+        return rect.isValid() && rect.top()>=0 && rect.bottom()<overview->viewport()->height();
+    };
+    check(visible(QStringLiteral("首次失败")) && visible(QStringLiteral("最近失败")),
+        "both failure reasons fit above the fold on a short screen");
+    const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
+    if (!report.isEmpty()) check(details->grab().save(QDir(report).filePath("diagnostics-zh.png")),"save the translated overview");
+    for (const qreal ratio:{1.0,1.25,1.5,1.75,2.0}) {
         const auto glyph=rules->icon().pixmap(rules->iconSize(),ratio).toImage();
         check(!glyph.isNull(),"the spaced button icon renders at every supported test scale");
         bool hasInk=false;
@@ -448,37 +963,56 @@ static void languagePreferences(MainWindow &window) {
             for (int y=0;y<glyph.height();++y)
                 check(glyph.pixelColor(x,y).alpha()==0,"text buttons reserve a consistent gap after the vector icon");
     }
-    check(copy->text().isEmpty() && copy->toolTip()==QCoreApplication::translate("ConnectionDetailsDialog","Copy diagnostics")
-        && copy->accessibleName()==copy->toolTip() && !copy->icon().pixmap(18,18).isNull(),
-        "icon actions retain translated hover text, accessibility and a rendered glyph");
+    check(copy->text()==QStringLiteral("复制") && !copy->icon().pixmap(18,18).isNull()
+        && QAccessible::queryAccessibleInterface(copy)->text(QAccessible::Name)==QStringLiteral("复制日志"),
+        "the short translated copy label retains its full spoken action and glyph");
+    const auto translatedLog=copyConnectionLog(details);
+    check(translatedLog.contains(QString::fromUtf8("首次失败: 默认隧道节点拒绝了域名请求"))
+        && translatedLog.contains("socks_destination_denied")
+        && translatedLog.contains(QString::fromUtf8("未能保存登录信息")),
+        "the same codes acquire translated reasons when changing language");
     check(details->isVisible() && details->windowTitle()==QString::fromUtf8("连接详情")
         && window.findChild<QAction *>("checkUpdateAction")->toolTip().contains(QString::fromUtf8("已禁用"))
-        && window.findChild<QTreeWidget *>("diagnosticReport")->topLevelItem(2)->text(0)==QString::fromUtf8("解析来源"),
+        && overview->findItems(QStringLiteral("解析来源"),Qt::MatchExactly).size()==1,
         "subsequent details and update status use the selected language without a network check");
     changeLanguageFromSettings(window,"en");
+    const auto englishLog=copyConnectionLog(details);
+    check(copy->text()=="Copy" && QAccessible::queryAccessibleInterface(copy)->text(QAccessible::Name)=="Copy log",
+        "the visible and spoken copy labels switch back with the open log");
+    check(englishLog.contains("First failure: Default tunnel node")
+        && englishLog.contains("Latest notice: Could not save sign-in data"),
+        "changing back retains the first failure and the notice");
     check(details->isVisible() && details->windowTitle()=="Connection details" && action->text()=="Connect"
         && window.findChild<QAction *>("checkUpdateAction")->toolTip().contains("Disabled")
-        && window.findChild<QTreeWidget *>("diagnosticReport")->topLevelItem(2)->text(0)=="DNS sources","switching back updates an already open details window");
+        && overview->findItems("DNS sources",Qt::MatchExactly).size()==1,"switching back updates an already open details window");
+    overview->scrollToBottom();
+    check(!visible("First failure"),"the lower network rows can be inspected separately");
+    details->reject();
+    window.findChild<QPushButton *>("detailsButton")->click();
+    QCoreApplication::processEvents();
+    check(visible("First failure") && visible("Latest failure"),"reopening details restores the failure summary");
     details->reject();
 }
 
 #define waitForUi(...) UiWait::until(__FILE__,__LINE__,__VA_ARGS__)
+static void screenshot(QWidget *widget,const QString &name) {
+    const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
+    if (!report.isEmpty()) check(widget->grab().save(QDir(report).filePath(name)),"save synthetic native UI screenshot");
+}
+static void switchLanguage(const QString &next) {
+    check(ApplicationLanguage::instance().savePreferences(next,SavedConnectionStore().closeToTray()),"save language with a draft open");
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr,QEvent::LayoutRequest);
+    QCoreApplication::processEvents();
+}
 static void authenticationLanguageChangesPreserveData(MainWindow &window) {
-    const auto screenshot=[](QWidget *widget,const QString &name) {
-        const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
-        if (!report.isEmpty()) check(widget->grab().save(QDir(report).filePath(name)),"save synthetic native authentication UI screenshot");
-    };
-    const auto language=[](const QString &next) {
-        check(ApplicationLanguage::instance().savePreferences(next,SavedConnectionStore().closeToTray()),"save the active authentication language");
-        QCoreApplication::processEvents();
-        QCoreApplication::sendPostedEvents(nullptr,QEvent::LayoutRequest);
-        QCoreApplication::processEvents();
-    };
     auto *dialogs=window.findChild<AuthDialogCoordinator *>();dialogs->requestLogin("alice","typed-password");
     auto *login=window.findChild<LoginWindow *>();auto *remember=login->findChild<QCheckBox *>("saveLoginDetailCheckBox");remember->setChecked(true);
-    language("zh_CN");
+    switchLanguage("zh_CN");
     check(login->windowTitle()==QString::fromUtf8("登录") && login->findChild<QLineEdit *>("usernameLineEdit")->text()=="alice"
         && login->findChild<QLineEdit *>("passwordLineEdit")->text()=="typed-password" && remember->isChecked(),"language switching preserves login input and consent");
+    auto *signIn=login->findChild<QDialogButtonBox *>("buttonBox")->button(QDialogButtonBox::Ok);
+    check(signIn->text()==QString::fromUtf8("登录"),"the translated sign-in action keeps its purpose after Qt relabels standard buttons");
     screenshot(login,"sign-in.png");
     auto *passwordField=login->findChild<QLineEdit *>("passwordLineEdit");
     auto *visibility=passwordField->findChild<QAction *>("visibilityAction");
@@ -488,14 +1022,14 @@ static void authenticationLanguageChangesPreserveData(MainWindow &window) {
         && !concealed.isNull() && !revealed.isNull() && revealed!=concealed,
         "the trailing eye toggles the rendered glyph and visibility without changing the password");
     visibility->trigger();check(passwordField->echoMode()==QLineEdit::Password,"the trailing eye conceals the password again");
-    passwordField->setFocus();waitForUi([&]{return QApplication::focusWidget()==passwordField;});
+    passwordField->setFocus();
+    waitForUi([&]{return QApplication::activeWindow()==login && QApplication::focusWidget()==passwordField;});
     const auto toggleFromKeyboard=[&] {
         QKeyEvent key(QEvent::KeyPress,Qt::Key_H,Qt::ControlModifier|Qt::ShiftModifier);
         QApplication::sendEvent(passwordField,&key);
     };
     toggleFromKeyboard();check(passwordField->echoMode()==QLineEdit::Normal,"the eye action remains available from the focused field's keyboard shortcut");
     toggleFromKeyboard();check(passwordField->echoMode()==QLineEdit::Password,"the same shortcut conceals the password");
-    auto *signIn=login->findChild<QDialogButtonBox *>("buttonBox")->button(QDialogButtonBox::Ok);
     int submissions=0;QString submittedAccount,submittedPassword;
     QObject::connect(login,&LoginWindow::login,login,[&](const QString &account,const QString &password,bool) {
         ++submissions;submittedAccount=account;submittedPassword=password;
@@ -509,24 +1043,80 @@ static void authenticationLanguageChangesPreserveData(MainWindow &window) {
     check(submissions==1 && submittedAccount==unicodeAccount && submittedPassword==unicodePassword,
         "Unicode credentials submit once without a character-set warning or input rewriting");
     dialogs->closeCredentialPrompts();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+    dialogs->requestPhoneNumber("86",{});
+    auto *phone=window.findChild<QLineEdit *>("phoneNumberLineEdit");
+    auto *country=phone->window()->findChild<QLineEdit *>("countryCodeLineEdit");
+    auto *send=phone->window()->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+    check(!send->isEnabled() && !country->accessibleName().isEmpty(),"SMS waits for both fields and names the country code");
+    phone->setText(" 1234567 ");country->setText(" ");
+    check(!send->isEnabled(),"blank country code cannot start SMS verification");
+    country->setText("86");
+    switchLanguage("en");
+    check(send->isEnabled() && send->text()=="Continue" && phone->text()==" 1234567 ","phone draft and submission survive translation");
+    screenshot(phone->window(),"phone.png");
+    int phoneSubmissions=0;
+    QObject::connect(dialogs,&AuthDialogCoordinator::phoneNumberSubmitted,phone,[&](const QString &prefix,const QString &number,bool save) {
+        if(prefix=="86" && number=="1234567" && !save) ++phoneSubmissions;
+    });
+    QKeyEvent enterPhone(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+    QApplication::sendEvent(phone,&enterPhone);
+    check(phoneSubmissions==1 && !phone->window()->isVisible(),"Return submits the trimmed number once without opting into storage");
+    QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+    switchLanguage("zh_CN");
     dialogs->requestAuthentication({{"generation","1"},{"request_id","1"},{"challenge",QJsonObject{{"kind","sms"},{"can_skip_secondary_auth",true}}}},{});
     auto *code=window.findChild<QLineEdit *>("authCodeEdit");auto *skip=window.findChild<QCheckBox *>("skipSecondaryAuthCheckBox");code->setText("654321");skip->setChecked(true);
-    language("en");
+    switchLanguage("en");
     check(code->text()=="654321" && skip->isChecked() && code->window()->windowTitle()=="SMS code","active MFA translation preserves the code, choices and challenge window");
+    check(code->window()->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->text()=="Verify",
+        "the translated verification action remains descriptive");
     for (auto *button:code->window()->findChildren<QPushButton *>()) {
         QStyleOptionButton option;option.initFrom(button);
         const auto contents=button->style()->subElementRect(QStyle::SE_PushButtonContents,&option,button);
         auto text=button->text();text.remove('&');
-        check(contents.width()>=button->fontMetrics().horizontalAdvance(text),"translated verification buttons keep their labels inside the padded content area");
+        check(button->icon().isNull() && contents.width()>=button->fontMetrics().horizontalAdvance(text),
+            "standard verification buttons use unclipped text without platform artwork");
     }
     screenshot(code->window(),"verification.png");
     dialogs->closeAuthentication();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     QPixmap image(40,24);image.fill(Qt::white);QByteArray png;QBuffer buffer(&png);check(buffer.open(QIODevice::WriteOnly) && image.save(&buffer,"PNG"),"prepare a bounded captcha fixture");
-    auto *captcha=new GraphCaptchaWindow(&window);captcha->setGraph(png,true);captcha->show();captcha->findChild<QLineEdit *>("codeEdit")->setText("typed-code");
-    language("zh_CN");
-    check(captcha->windowTitle()==QString::fromUtf8("图形验证码") && captcha->findChild<QLineEdit *>("codeEdit")->text()=="typed-code","captcha translation never reloads the image or clears entered text");
+    auto *captcha=new GraphCaptchaWindow(&window);captcha->setGraph(png,true);captcha->show();
+    auto *codeEdit=captcha->findChild<QLineEdit *>("codeEdit");
+    codeEdit->setText("typed-code");
+    switchLanguage("zh_CN");
+    check(captcha->windowTitle()==QString::fromUtf8("图形验证码") && codeEdit->text()=="typed-code","captcha translation never reloads the image or clears entered text");
+    check(QAccessible::queryAccessibleInterface(codeEdit)->text(QAccessible::Name)==captcha->findChild<QLabel *>("codeLabel")->text(),
+        "the captcha input is announced with its translated prompt");
     screenshot(captcha,"captcha.png");
-    captcha->reject();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);language("en");
+    captcha->setGraph(png,false);
+    auto *canvas=captcha->findChild<QWidget *>("canvas");
+    PresentationHelpers::activateWindow(captcha);
+    waitForUi([&]{return canvas->hasFocus();});
+    const auto frame=canvas->grab().toImage();
+    int cursorPixels=0;
+    for (int y=frame.height()/3;y<frame.height()*2/3;++y)
+        for (int x=frame.width()/3;x<frame.width()*2/3;++x)
+            if (frame.pixelColor(x,y).lightness()<130) ++cursorPixels;
+    check(cursorPixels>=8,"keyboard position stays visible on a white image");
+    auto *captchaActions=captcha->findChild<QDialogButtonBox *>();
+    check(captchaActions->button(QDialogButtonBox::Reset)->text()==QStringLiteral("清空")
+        && captchaActions->button(QDialogButtonBox::Reset)->accessibleName()==QStringLiteral("清空选点")
+        && captchaActions->button(QDialogButtonBox::Ok)->text()==QString::fromUtf8("验证"),
+        "image verification keeps distinct localized clear and submit actions");
+    for (auto action : {QDialogButtonBox::Reset,QDialogButtonBox::Ok,QDialogButtonBox::Cancel}) {
+        auto *button=captchaActions->button(action);
+        check(!button->text().isEmpty() && button->icon().isNull() && !button->isFlat()
+            && button->height()==captchaActions->button(QDialogButtonBox::Ok)->height(),
+            "clear, submit and cancel share the same text button style");
+    }
+    screenshot(captcha,"captcha-points.png");
+    captcha->setGraph({},true);
+    QCoreApplication::processEvents();
+    check(!codeEdit->isVisible() && !canvas->isVisible() && !captchaActions->button(QDialogButtonBox::Ok)->isVisible()
+        && captchaActions->button(QDialogButtonBox::Cancel)->isVisible()
+        && captcha->findChild<QLabel *>("codeLabel")->text().contains(QString::fromUtf8("加载失败")),
+        "an unreadable image explains the failure immediately and offers cancellation");
+    screenshot(captcha,"captcha-error.png");
+    captcha->reject();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);switchLanguage("en");
     QTcpServer page;check(page.listen(QHostAddress::LocalHost),"listen on a temporary local sign-in fixture");
     QObject::connect(&page,&QTcpServer::newConnection,&page,[&] {
         while (auto *socket=page.nextPendingConnection()) {
@@ -542,11 +1132,70 @@ static void authenticationLanguageChangesPreserveData(MainWindow &window) {
     auto *view=browser->findChild<SignInBrowser *>();int loads=0;bool loaded=false;
     QObject::connect(view,&SignInBrowser::loadStarted,view,[&]{++loads;});
     QObject::connect(view,&SignInBrowser::loadFinished,view,[&](bool okay){check(okay,"load local browser translation fixture");loaded=true;});
-    browser->setInitialUrl(QUrl(origin+"/page"));waitForUi([&]{return loaded;},UiWait::BrowserStartupTimeoutMs);language("zh_CN");language("en");
+    browser->setInitialUrl(QUrl(origin+"/page"));waitForUi([&]{return loaded;},UiWait::BrowserStartupTimeoutMs);
+    switchLanguage("zh_CN");
+    screenshot(browser,"server-sign-in-zh.png");
+    switchLanguage("en");
     bool read=false;QString text;view->runJavaScript("document.querySelector('#typed').value",[&](const QVariant &value){text=value.toString();read=true;});waitForUi([&]{return read;});
     check(text=="typed-value" && loads==1 && browser->windowTitle()=="Server sign-in","language switching preserves the preset page without reloading it");
     screenshot(browser,"server-sign-in.png");
     browser->reject();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+}
+
+static void controllerLanguageChangesPreserveData(MainWindow &window) {
+    switchLanguage("en");
+    QTemporaryDir directory;
+    std::atomic<int> reads=0;
+    ControllerSelectionCoordinator picker(&window,&window,directory.path(),[&] {
+        if (++reads>=3) return EmbeddedCoreEngine::ControllerDiscovery{CoreEngine::RequestStatus::Success,{}};
+        return EmbeddedCoreEngine::ControllerDiscovery{CoreEngine::RequestStatus::Success,
+            {QJsonObject{{"name","Mihomo"},{"pid",1217},{"endpoint","http://127.0.0.1:31011"}}}};
+    });
+    int cancelled=0;
+    picker.choose([&](auto result){if (!result) ++cancelled;},true);
+    const auto controller=[&]{return window.findChild<QDialog *>("controllerSelectionDialog");};
+    waitForUi([&]{return controller() && controller()->isVisible();});
+    QPointer<QDialog> choice=controller();
+    auto *instances=choice->findChild<QComboBox *>("controllerChoices");
+    auto *endpoint=choice->findChild<QLineEdit *>("controllerAddress");
+    auto *error=choice->findChild<QLabel *>("controllerError");
+    auto *accept=choice->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+    auto *refresh=choice->findChild<QPushButton *>("refreshControllersButton");
+    QCoreApplication::processEvents();
+    screenshot(choice,"controllers.png");
+    const int compactHeight=choice->height();
+    instances->setCurrentIndex(instances->count()-1);
+    endpoint->setText("http://example.invalid");
+    accept->click();
+    QCoreApplication::processEvents();
+    screenshot(choice,"controller-manual.png");
+    switchLanguage("zh_CN");
+    check(choice->windowTitle()=="Clash 共存" && instances->currentText()=="输入本地地址…"
+        && endpoint->text()=="http://example.invalid" && accept->text()=="保存" && !accept->isEnabled()
+        && error->isVisible() && error->text().contains("本地地址") && refresh->text()=="刷新",
+        "the controller picker translates the active error and retains the draft");
+    QCoreApplication::processEvents();
+    screenshot(choice,"controller-zh.png");
+    endpoint->setText("http://127.0.0.1:31012");
+    check(!error->isVisible() && accept->isEnabled(),"correcting an invalid address clears the error and allows submission");
+    refresh->click();
+    check(choice->isVisible() && !refresh->isEnabled() && !accept->isEnabled(),"refresh keeps the picker open and blocks stale submissions");
+    waitForUi([&]{return choice && refresh->isEnabled();});
+    check(accept->isEnabled() && endpoint->isVisible() && endpoint->text()=="http://127.0.0.1:31012",
+        "refreshing candidates preserves manual input");
+    switchLanguage("en");
+    instances->setCurrentIndex(0);
+    QCoreApplication::processEvents();
+    check(!endpoint->isVisible() && choice->height()==compactHeight,"leaving manual input restores the compact height");
+    instances->setCurrentIndex(1);
+    refresh->click();
+    waitForUi([&]{return choice && refresh->isEnabled();});
+    check(instances->currentIndex()==-1 && !instances->placeholderText().isEmpty() && !accept->isEnabled(),
+        "a disappeared controller cannot silently select another endpoint");
+    refresh->click();
+    choice->reject();
+    waitForUi([&]{return !picker.isReading() && !choice;});
+    check(cancelled==1,"cancel returns once without saving the manual address");
 }
 
 static void profileSetupLanguageChangesPreserveData(MainWindow &window) {
@@ -569,11 +1218,7 @@ static void profileSetupLanguageChangesPreserveData(MainWindow &window) {
         credentialRead.release();
     };
     CredentialAccess access(std::move(store));
-    const auto language=[&](const QString &value) {
-        check(ApplicationLanguage::instance().savePreferences(value,SavedConnectionStore().closeToTray()),"change language with a profile draft open");
-        QCoreApplication::processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::LayoutRequest);QCoreApplication::processEvents();
-    };
-    language("en");
+    switchLanguage("en");
     QPointer<SettingWindow> editor=new SettingWindow(&window,&access,CredentialAccess::source(settings,{}));
     editor->resize(560,480);
     auto *scroll=editor->findChild<QScrollArea *>("loginTab");
@@ -607,8 +1252,14 @@ static void profileSetupLanguageChangesPreserveData(MainWindow &window) {
         const auto originalSize=editor->size();editor->resize(800,originalSize.height());
         QCoreApplication::processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::LayoutRequest);QCoreApplication::processEvents();
         auto *address=editor->findChild<QLineEdit *>("serverAddressLineEdit");
-        check(address->mapTo(editor,QPoint()).x()==method->mapTo(editor,QPoint()).x()
-            && method->mapTo(editor,QPoint()).x()==user->mapTo(editor,QPoint()).x(),
+        const int column=address->mapTo(editor,QPoint()).x();
+        const bool aligned=column==method->mapTo(editor,QPoint()).x() && column==user->mapTo(editor,QPoint()).x();
+        if (!aligned) {
+            qWarning()<<"Address, method and account positions"<<column<<method->mapTo(editor,QPoint())<<user->mapTo(editor,QPoint());
+            if (const auto dir=qEnvironmentVariable("JC_UI_REPORT_DIR");!dir.isEmpty())
+                editor->grab().save(QDir(dir).filePath("profile-columns-failed.png"));
+        }
+        check(aligned,
             "address, authentication and credential fields share a column across settings groups");
         editor->resize(originalSize);QCoreApplication::processEvents();
     };
@@ -620,7 +1271,7 @@ static void profileSetupLanguageChangesPreserveData(MainWindow &window) {
     user->setText("editor-user");secret->setText("editor-password");show->setChecked(true);
     editor->findChild<QPlainTextEdit *>("domainDnsRulesEdit")->setPlainText("service.example.invalid");
     const auto methodValue=method->currentData();auto *currentContent=scroll->widget();
-    language("zh_CN");
+    switchLanguage("zh_CN");
     checkColumns();
     check(secret->actions().size()==visibilityActions && show->text()==QString::fromUtf8("隐藏")
         && !show->shortcut().isEmpty() && !secret->accessibleDescription().isEmpty(),
@@ -629,13 +1280,13 @@ static void profileSetupLanguageChangesPreserveData(MainWindow &window) {
         && !editor->findChild<QComboBox *>("languageComboBox")
         && editor->findChild<QPushButton *>("saveProfileButton")->text()==QString::fromUtf8("保存")
         && editor->findChild<QPushButton *>("dismissSettingsButton")->text()==QString::fromUtf8("取消")
-        && method->itemText(method->count()-1)==QString::fromUtf8("从服务器获取…")
+        && editor->findChild<QPushButton *>("loadAuthQueryButton")->text()==QString::fromUtf8("获取")
         && method->currentData()==methodValue && editor->findChild<QPlainTextEdit *>("domainDnsRulesEdit")->toPlainText()=="service.example.invalid" && secret->text()=="editor-password"
         && user->text()=="editor-user" && show->isChecked() && secret->echoMode()==QLineEdit::Normal,
         "profile editor translation preserves its tab, method identity, probe target and secret draft");
     const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
     if(!report.isEmpty())check(editor->grab().save(QDir(report).filePath("profile-editor.png")),"save synthetic native profile editor screenshot");
-    language("en");
+    switchLanguage("en");
     editor->findChild<QPushButton *>("saveProfileButton")->click();
     waitForUi([&]{return !editor || !editor->isSaving();});
     check(settings.value("JustConnect/AuthID")=="opaque-method" && settings.value("Credential/Username")=="editor-user"
@@ -652,24 +1303,36 @@ static void waitForBlendedNativeFrame(QWidget &widget, bool isHome = false)
     // Cocoa reports safe-area changes on the next run-loop pass.
     UiWait::until(__FILE__,__LINE__,[&] {return hasBlendedNativeFrame(widget,isHome);});
 }
+#endif
 
-static void nativeDialogChrome(MainWindow &window)
+static void aboutDialog(MainWindow &window)
 {
     QTimer::singleShot(0,&window,[] {
         auto *about = qobject_cast<QDialog *>(QApplication::activeModalWidget());
         check(about && about->objectName() == "aboutDialog","About opens from the application menu");
+#ifdef Q_OS_MACOS
         waitForBlendedNativeFrame(*about);
-        for (const auto name : {"aboutAppName","aboutVersion"}) {
+#endif
+        const bool chinese=ApplicationLanguage::instance().current()=="zh_CN";
+        const auto *version=about->findChild<QLabel *>("aboutVersion");
+        check(version && !QApplication::applicationVersion().isEmpty()
+            && version->text()==(chinese ? "版本 " : "Version ")+QApplication::applicationVersion()
+            && version->textInteractionFlags().testFlag(Qt::TextSelectableByKeyboard),
+            "About displays the actual build version in the current language and permits keyboard selection");
+        for (const auto name : {"aboutAppName","aboutVersion","aboutCredit"}) {
             auto *label = about->findChild<QLabel *>(name);
             check(label && about->contentsRect().contains(label->geometry())
-                && label->height()>=label->sizeHint().height(),"About text fits below the native controls");
+                && label->size().expandedTo(label->sizeHint())==label->size(),"About text fits below the native controls");
         }
-        const auto report = qEnvironmentVariable("JC_UI_REPORT_DIR");
-        if (!report.isEmpty()) check(about->grab().save(QDir(report).filePath("about.png")),"save the native About content");
+        screenshot(about,chinese ? "about-zh.png" : "about.png");
         about->reject();
     });
     window.findChild<QAction *>("aboutAction")->trigger();
+}
 
+#ifdef Q_OS_MACOS
+static void nativeDialogChrome(MainWindow &window)
+{
     using PresentationHelpers::PromptDialog;
     PromptDialog prompt(&window,"Clear authentication cache","Clear the saved sign-in?",PromptDialog::Tone::Question,"Clear",true);
     prompt.show();
@@ -684,11 +1347,19 @@ static void nativeDialogChrome(MainWindow &window)
 #endif
 
 static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
-    auto *details=window.findChild<QDialog *>("detailsDialog");
-    auto *log=window.findChild<QPlainTextEdit *>("logPlainTextEdit");
+    auto *details=window.findChild<ConnectionDetailsDialog *>();
+    check(details && details->isWindow() && !details->isVisible()
+        && !details->findChild<QPlainTextEdit *>() && !details->findChild<QTreeWidget *>(),
+        "home starts without building the log editor and report tables");
+    emit logger.entryAdded("Before details\nSecond startup line");
     auto *session=window.findChild<ConnectionSession *>();
     const auto state=session->state();
     auto *tray=window.findChild<QSystemTrayIcon *>();
+    for (int i=0;i<2;++i) {
+        window.hide();
+        emit tray->messageClicked();
+        check(window.isVisible(),"each tray notification click restores the window");
+    }
 #ifdef Q_OS_MACOS
     check(QApplication::windowIcon().isNull() && window.windowIcon().isNull(),
         "macOS leaves the bundled Dock icon in control");
@@ -704,6 +1375,9 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     emit tray->activated(QSystemTrayIcon::Context);
     emit tray->activated(QSystemTrayIcon::Unknown);
     check(!window.isVisible(),"macOS menu activation never opens the main window");
+    emit qApp->applicationStateChanged(Qt::ApplicationActive);
+    check(window.isVisible(),"Dock reopen restores the window even when the application is already active");
+    window.hide();
     showWindow->trigger();
     check(window.isVisible(),"the tray menu opens the main window on explicit request");
 #else
@@ -723,21 +1397,23 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     check(connections->actions().contains(window.findChild<QAction *>("clearAuthenticationCacheAction"))
         && connections->actions().contains(window.findChild<QAction *>("clearClientDataAction")),
         "connection cache actions are accessible directly from home");
-    auto *networkProtection = window.findChild<QAction *>("inspectNetworkAction");
-    check(!appMenu->actions().contains(networkProtection) && networkProtection->icon().isNull()
-        && window.findChild<QMenu *>("fileMenu")->actions().contains(networkProtection)
-        && networkProtection->text() == window.findChild<QPushButton *>("diagnosticRulesButton")->text(),
-        "network protection remains in details and the icon-free File menu");
     const auto connectionActions = connections->actions();
     check(connectionActions.first()->isChecked()
         && connectionActions.first()->text()=="Fudan"
         && std::none_of(connectionActions.cbegin(), connectionActions.cend(), [](QAction *action) { return action->menu(); }),
         "the selected Fudan connection appears first and every management action is directly reachable");
-    check(details && details->isWindow() && !details->isVisible() && !log->isVisible(),"home keeps diagnostics in a separate closed native dialog");
     check(!window.findChild<QLabel *>("applicationNameLabel"),"home does not duplicate the native app identity");
     check(window.findChild<QPushButton *>("connectButton")->isVisible() && qApp->styleHints()->colorScheme()!=Qt::ColorScheme::Dark,
         "redesigned home retains one accessible main action and the light appearance");
     window.findChild<QPushButton *>("detailsButton")->click();QCoreApplication::processEvents();
+    auto *log=details->findChild<QTextEdit *>("logView");
+    auto *networkProtection = window.findChild<QAction *>("inspectNetworkAction");
+    check(!appMenu->actions().contains(networkProtection) && networkProtection->icon().isNull()
+        && window.findChild<QMenu *>("fileMenu")->actions().contains(networkProtection)
+        && networkProtection->text() == window.findChild<QPushButton *>("diagnosticRulesButton")->text(),
+        "network protection remains in details and the icon-free File menu");
+    check(details->findChild<QLabel *>("profileDetailLabel")->text().contains("vpn.fudan.edu.cn"),
+        "first open displays the existing profile");
     check(details->isVisible() && !log->isVisible() && session->state()==state,"details opens its overview without exposing the live log or changing the session");
     check(!window.testAttribute(Qt::WA_TranslucentBackground)
         && !details->testAttribute(Qt::WA_TranslucentBackground)
@@ -747,9 +1423,11 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     check(!reportView->hasFocus() && !details->findChild<QLabel *>("versionLabel"),
         "overview opens without a focused diagnostics cell or version footer");
     auto *detailTabs=details->findChild<QTabWidget *>("detailsTabs");
-    check(detailTabs && detailTabs->count()==2 && !details->findChild<QPushButton *>("proxyButton"),"details separates overview and logs and has no manual proxy action");
-    window.findChild<QPushButton *>("copyDiagnosticsButton")->click();
-    check(QApplication::clipboard()->text().contains("DNS sources: Unknown") && !window.findChild<QPushButton *>("refreshDiagnosticsButton")->isEnabled(),
+    check(detailTabs && detailTabs->count()==3 && !details->findChild<QPushButton *>("proxyButton"),"details separates overview, access path and logs and has no manual proxy action");
+    // Capture the resting icon before the first copy can start its confirmation animation.
+    auto *copyLog = details->findChild<QPushButton *>("copyLogPushButton");
+    const auto copyIcon=copyLog->icon();
+    check(copyConnectionLog(details).contains("DNS sources: Unknown") && !window.findChild<QPushButton *>("refreshDiagnosticsButton")->isEnabled(),
         "offline diagnostics copy real unknown states and do not offer network refresh");
     window.findChild<QPushButton *>("diagnosticRulesButton")->click();
     auto *rules=window.findChild<NetworkPolicyWindow *>();
@@ -757,10 +1435,29 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     rules->close();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     const auto detailsReport=qEnvironmentVariable("JC_UI_REPORT_DIR");
     if (!detailsReport.isEmpty()) check(details->grab().save(QDir(detailsReport).filePath("diagnostics.png")),"save the native diagnostic layout");
-    detailTabs->setCurrentIndex(1);check(log->isVisible(),"the bounded log is available in one tab change");
+    detailTabs->setCurrentWidget(details->findChild<QWidget *>("logsTab"));check(log->isVisible(),"the bounded log is available in one tab change");
+    const auto offlineLog=QApplication::clipboard()->text();
+    check(offlineLog.startsWith("JustConnect") && offlineLog.count(ConnectionDiagnostics::environment())==1
+        && offlineLog.contains("Before details\nSecond startup line") && log->toPlainText().contains("Before details\nSecond startup line"),
+        "the first copy includes one environment header and entries received before opening details");
+    const QString warning="[WARNING] 2026/12/20 17:02:17.213 connection=58f353c7 event=disconnect.wait network=released core=stopping core_step=closing_listeners elapsed_ms=3004";
+    emit logger.entryAdded(warning);
+    check(copyConnectionLog(details).endsWith(warning) && log->toPlainText().contains("17:02:17.213  WARN")
+        && log->toPlainText().contains("disconnect.wait") && !log->toPlainText().contains("connection=58f353c7"),
+        "the compact log preserves the original timestamp, connection ID and recovery step on copy");
     QCoreApplication::processEvents();
-    for (const auto *name:{"openLogPushButton","copyLogPushButton","clearLogPushButton"})
-        check(!window.findChild<QPushButton *>(name)->isDefault(),"opening logs does not turn a toolbar icon into the dialog's submit action");
+    const auto message=log->document()->find("disconnect.wait");
+    const auto *layout=message.block().layout();
+    const auto offset=message.selectionStart()-message.block().position();
+    check(layout->lineCount()>1 && qAbs(layout->lineAt(0).cursorToX(offset)-layout->lineAt(1).x())<2,
+        "a long log entry wraps under the message and leaves the time and level columns clear");
+    const auto *refresh=window.findChild<QPushButton *>("refreshDiagnosticsButton");
+    for (const auto *name:{"openLogPushButton","copyLogPushButton","clearLogPushButton"}) {
+        const auto *button=window.findChild<QPushButton *>(name);
+        check(!button->isDefault() && !button->isFlat() && !button->text().isEmpty() && !button->icon().isNull()
+            && button->iconSize()==refresh->iconSize() && button->height()==refresh->height()
+            && button->width()>=button->sizeHint().width(),"log actions match the overview and never become the default action");
+    }
     if (!detailsReport.isEmpty()) check(details->grab().save(QDir(detailsReport).filePath("details-logs.png")),"save the native log layout and toolbar");
     if(!detailsReport.isEmpty() && QGuiApplication::platformName()=="windows") {
         const auto captureMenu=[&](QMenu *menu,const QString &name) {
@@ -773,24 +1470,39 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
         captureMenu(window.findChild<QToolButton *>("profileMenuButton")->menu(),"profile-menu.png");
     }
     emit session->diagnostic("authentication_started");
-    check(reportView->findItems("authentication_started", Qt::MatchExactly, 1).isEmpty(),
+    check(reportView->findItems("Sign-in started", Qt::MatchExactly, 1).isEmpty(),
         "the hidden overview does not render incoming diagnostics");
     detailTabs->setCurrentIndex(0);
-    check(reportView->findItems("authentication_started", Qt::MatchExactly, 1).size()==1,
+    const auto steps=reportView->findItems("Sign-in started", Qt::MatchExactly, 1);
+    check(steps.size()==1 && steps.first()->toolTip(1).contains("authentication_started")
+        && steps.first()->data(1,Qt::AccessibleDescriptionRole)=="authentication_started",
         "opening the overview immediately renders the latest diagnostics");
-    detailTabs->setCurrentIndex(1);
+    const QPersistentModelIndex stepIndex=reportView->indexFromItem(steps.first(),1);
+    int stepChanges=0;
+    const auto observeStep=QObject::connect(reportView->model(),&QAbstractItemModel::dataChanged,
+        [&](const QModelIndex &first,const QModelIndex &){ if (first==stepIndex) ++stepChanges; });
+    emit session->diagnostic("manifest_cached");
+    QObject::disconnect(observeStep);
+    check(stepChanges==0 && stepIndex.data(Qt::ToolTipRole)=="Sign-in started · authentication_started",
+        "adding a notice leaves the previous step and its diagnostic code intact");
+    emit session->diagnostic("transport_connected");
+    check(stepIndex.data(Qt::ToolTipRole)=="Tunnel established · transport_connected"
+        && stepIndex.data(Qt::AccessibleDescriptionRole)=="transport_connected",
+        "a changed step updates the visible and accessible descriptions together");
+    detailTabs->setCurrentWidget(details->findChild<QWidget *>("logsTab"));
     check(!log->toPlainText().contains("QFont::setPointSize: Point size <= 0"),
         "drawing the home and menus does not pass an invalid point size to Qt");
-    auto *copyLog = window.findChild<QPushButton *>("copyLogPushButton");
     auto *clearLog = window.findChild<QPushButton *>("clearLogPushButton");
-    emit logger.entryAdded("Queued first\nQueued second");
+    const auto previousLog=copyConnectionLog(details);
+    emit logger.entryAdded("Queued <first>\nQueued second");
     emit logger.entryAdded("Queued third");
     copyLog->click();
-    check(QApplication::clipboard()->text()==log->toPlainText()
-        && log->toPlainText().endsWith("Queued first\nQueued second\nQueued third"),
-        "copy includes all pending log entries in arrival order");
-    const QIcon copyIcon(":/resource/copy.svg");
-    const QIcon checkIcon(":/resource/check.svg");
+    check(QApplication::clipboard()->text()==previousLog+"\nQueued <first>\nQueued second\nQueued third"
+        && log->toPlainText().endsWith("Queued <first>\nQueued second\nQueued third"),
+        "the view and copy include pending entries as literal text in arrival order");
+    QPushButton confirmation;
+    PresentationHelpers::setButtonIcon(&confirmation,":/resource/check.svg");
+    const auto checkIcon=confirmation.icon();
     const auto iconMatches = [](const QPushButton *button, const QIcon &icon) {
         return button->icon().pixmap(button->iconSize()).toImage() == icon.pixmap(button->iconSize()).toImage();
     };
@@ -802,8 +1514,13 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     clearLog->click();
     for (int i=0;i<1003;++i) emit logger.entryAdded(QString::number(i));
     waitForUi([&]{return log->toPlainText().endsWith("\n1002");});
-    check(log->blockCount()==1000 && log->toPlainText().startsWith("3\n"),
+    const auto bounded=copyConnectionLog(details);
+    check(log->document()->blockCount()==1000 && log->toPlainText().startsWith("3\n")
+        && bounded.endsWith("\n\n"+log->toPlainText()) && !bounded.contains("Cleared before flush") && !bounded.contains(warning),
         "the live log discards cleared entries and keeps the latest 1000 lines across batches");
+    auto *scroll=log->verticalScrollBar();
+    check(scroll->maximum()>0 && scroll->value()==scroll->maximum(),"the live log follows new entries");
+    log->setTextCursor(log->document()->find("486"));
     details->reject();QCoreApplication::processEvents();
     check(window.isVisible() && !details->isVisible() && session->state()==state,"closing details preserves the accessible home and connection");
     emit logger.entryAdded("While closed\nSecond hidden line");
@@ -813,10 +1530,12 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
         window.findChild<QPushButton *>("detailsButton")->click();QCoreApplication::processEvents();
         check(details->isVisible() && detailTabs->currentIndex()==0
             && session->state()==state,"reopening details resets its tab and preserves its log and session");
-        detailTabs->setCurrentIndex(1);
-        check(log->blockCount()==1000 && log->toPlainText().startsWith("5\n")
+        detailTabs->setCurrentWidget(details->findChild<QWidget *>("logsTab"));
+        check(log->document()->blockCount()==1000 && log->toPlainText().startsWith("5\n")
             && log->toPlainText().endsWith("While closed\nSecond hidden line"),
             "opening the log displays the newest lines in order within the document limit");
+        check(log->textCursor().selectedText()=="486" && scroll->value()<scroll->maximum(),
+            "incoming logs preserve the selection and do not scroll past an older entry under review");
         details->reject();QCoreApplication::processEvents();
     }
     ScrollPaints editorPaints("loginTab");
@@ -831,7 +1550,8 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     auto *method = initial->findChild<QComboBox *>("authTypeComboBox");
     check(address->text() == "vpn.fudan.edu.cn" && address->isReadOnly()
         && method->currentData() == "httpsOauth2" && method->currentText()=="Fudan UIS"
-        && method->count()==2 && method->itemText(1)=="Load from server…"
+        && method->count()==1 && initial->findChild<QPushButton *>("loadAuthQueryButton")->text()=="Load"
+        && !initial->findChild<QLineEdit *>("totpSecretLineEdit")->isVisibleTo(initial)
         && !initial->findChild<QPushButton *>("cancelAuthQueryButton")->isVisibleTo(initial)
         && !initial->findChild<QComboBox *>("profileKindComboBox"),
         "Fudan has a fixed server and Web sign-in, with no second connection selector");
@@ -867,17 +1587,28 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     auto *gear=window.findChild<QToolButton *>("preferencesButton");
     check(!gear->menu(),"the settings gear opens settings without an extra menu layer");
     ScrollPaints preferencesPaints("applicationSettingsScroll");
-    gear->click();QCoreApplication::processEvents();
+    gear->click();
     auto *settings=window.findChild<QDialog *>("applicationSettingsDialog");
     check(settings && settings->isVisible() && !qobject_cast<SettingWindow *>(settings)
         && !settings->findChild<QLineEdit *>("serverAddressLineEdit"),"the gear opens application settings with a separate responsibility");
     auto *controllerButton = settings->findChild<QPushButton *>("controllerSettingsButton");
+    const auto choices=settings->findChildren<QComboBox *>();
+    const auto choicePositions=[&] {
+        QList<QPoint> positions;
+        for (auto *choice:choices)
+            positions.append(choice->mapTo(settings,QPoint()));
+        positions.append(controllerButton->mapTo(settings,QPoint()));
+        return positions;
+    };
+    const auto openingPositions=choicePositions();
+    QCoreApplication::processEvents();
     check(controllerButton->sizeHint().height() == importButtonHeight
         && controllerButton->iconSize() == importButtonIconSize,
         "controller selection and import use the same compact button metrics");
     auto *preferencesScroll = settings->findChild<QScrollArea *>("applicationSettingsScroll");
     waitForUi([&] { return !preferencesPaints.offsets.isEmpty()
         && preferencesScroll->verticalScrollBarPolicy() == Qt::ScrollBarAsNeeded; });
+    check(openingPositions==choicePositions(),"settings controls stay in place from opening through first paint");
     if (preferencesPaints.barPainted)
         std::cerr << "Preferences viewport: " << preferencesScroll->viewport()->height()
                   << ", content: " << preferencesScroll->widget()->height()
@@ -888,9 +1619,24 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
         "application settings paint from the top before the scrollbar policy settles");
     settings->resize(320, 360);
     waitForUi([&] { return preferencesScroll->verticalScrollBar()->isVisible(); });
+    if (const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR"); !report.isEmpty())
+        check(settings->grab().save(QDir(report).filePath("settings-compact.png")),"save narrow preferences");
     auto *preferencesBar=preferencesScroll->verticalScrollBar();
     check(settings->width()-(preferencesBar->mapTo(settings,QPoint()).x()+preferencesBar->width())<=10,
         "application settings use the same scrollbar inset when they need to scroll");
+    check(choices.size()==2,"both preference fields remain available in a narrow window");
+    auto *viewport=preferencesScroll->viewport();
+    for (int width=320;width<=416;width+=8) {
+        settings->resize(width,360);
+        QCoreApplication::processEvents();
+        const int left=choices.first()->mapTo(viewport,QPoint()).x();
+        for (auto *choice:choices) {
+            const auto x=choice->mapTo(viewport,QPoint()).x();
+            check(x>=0 && x+choice->width()<=viewport->width() && choice->width()>=choice->sizeHint().width()
+                && choice->parentWidget()->contentsRect().contains(choice->geometry()) && x==left,
+                "preferences keep both choices aligned and fully inside their group while wrapping");
+        }
+    }
     settings->reject();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     window.findChild<QAction *>("settingAction")->trigger();
     auto *editor=window.findChild<SettingWindow *>();
@@ -900,18 +1646,51 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     editor->reject();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
     if (!report.isEmpty()) check(window.grab().save(QDir(report).filePath("home.png")),"save actual Qt home screenshot");
-    const auto original=window.size();window.resize(320,460);QCoreApplication::processEvents();
+    const auto original=window.size(),minimum=window.minimumSize();
     auto *button=window.findChild<QPushButton *>("connectButton");
     auto *detailsButton=window.findChild<QPushButton *>("detailsButton");
-    const QRect actionRect(button->mapTo(&window,QPoint()),button->size());
-    const QRect detailsRect(detailsButton->mapTo(&window,QPoint()),detailsButton->size());
-    check(window.width()==320 && window.rect().contains(actionRect) && button->height()>=44,"compact home keeps its main action in bounds at 320 logical pixels");
-    check(window.rect().contains(detailsRect) && detailsRect.left()-actionRect.right()==9
-        && actionRect.height()==detailsRect.height() && detailsRect.width()==detailsRect.height()
-        && qAbs(actionRect.united(detailsRect).center().x()-window.rect().center().x())<=1,
-        "the centered action pair uses a square, aligned details control at narrow widths");
-    check(detailsButton->text().isEmpty() && !detailsButton->icon().isNull() && !detailsButton->toolTip().isEmpty()
-        && !detailsButton->accessibleName().isEmpty(),"the diagnostics icon remains discoverable and accessible");
+    const auto checkActions=[&] {
+        const QRect actionRect(button->mapTo(&window,QPoint()),button->size());
+        const QRect detailsRect(detailsButton->mapTo(&window,QPoint()),detailsButton->size());
+        const auto center=window.rect().center().x();
+        check(window.rect().contains(actionRect) && button->height()>=44 && button->width()>=button->sizeHint().width()
+            && qAbs(actionRect.center().x()-center)<=1 && actionRect.width()>detailsRect.width(),
+            "the primary action stays centered and fits its entire caption");
+        check(window.rect().contains(detailsRect) && detailsRect.top()-actionRect.bottom()>8
+            && detailsRect.height()>=36 && detailsRect.width()>=detailsButton->sizeHint().width()
+            && qAbs(detailsRect.center().x()-center)<=1,
+            "Details has its own centered target below the main action");
+        if (window.height()>=460)
+            check(window.rect().bottom()-detailsRect.bottom()>=28,
+                "Details leaves breathing room at the bottom of a full-height window");
+    };
+    checkActions();
+    // Exercise the 267px width before another Cocoa resize rounds 400.5 physical pixels at 150%.
+    window.setMinimumWidth(267);
+    window.resize(267,460);QCoreApplication::processEvents();
+    if (!report.isEmpty()) check(window.grab().save(QDir(report).filePath("home-constrained.png")),"capture constrained actions");
+    check(window.width()==267,"exercise the initial scaled window width");
+    checkActions();
+    for (const auto *language : {"zh_CN","en"}) {
+        check(ApplicationLanguage::instance().savePreferences(language,SavedConnectionStore().closeToTray()),
+            "switch the constrained window language");
+        for (const auto *caption : {"Disconnect","Disconnecting…","Retry recovery","Connect"}) {
+            button->setText(QCoreApplication::translate("ConnectionUiController",caption));
+            QCoreApplication::processEvents();
+            checkActions();
+        }
+    }
+    window.setMinimumHeight(334);
+    window.resize(267,334);QCoreApplication::processEvents();
+    checkActions();
+    if (!report.isEmpty()) check(window.grab().save(QDir(report).filePath("home-short.png")),"capture the scaled short window");
+    window.setMinimumSize(minimum);
+    window.resize(320,460);QCoreApplication::processEvents();
+    check(window.width()==320,"compact home keeps its width at 320 logical pixels");
+    checkActions();
+    check(detailsButton->text()=="Details" && button->icon().isNull() && !detailsButton->icon().isNull()
+        && detailsButton->isFlat() && !button->isFlat() && !detailsButton->toolTip().isEmpty()
+        && !detailsButton->accessibleName().isEmpty(),"only the main action has a filled surface and Details keeps its accessible label");
     auto *profile=window.findChild<QToolButton *>("profileMenuButton");
     check(profile->width()<=profile->sizeHint().width()+1,
         "the preset selector uses its natural width instead of stretching toward the settings gear");
@@ -924,19 +1703,38 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     check(window.width()==320 && profile->text()==longName && profile->width()<=window.width(),
         "a long profile name must keep its full value without expanding the compact window");
     profile->setText(profileName);QCoreApplication::processEvents();
-    PresentationHelpers::activateWindow(&window);profile->setFocus();
+    PresentationHelpers::activateWindow(&window);
+    window.centralWidget()->setFocus();
+    waitForUi([&]{return QApplication::focusWidget()==window.centralWidget();});
+    QKeyEvent tab(QEvent::KeyPress,Qt::Key_Tab,Qt::NoModifier);
+    QApplication::sendEvent(window.centralWidget(),&tab);
+    check(button->hasFocus(),"the first Tab from the home surface reaches Connect");
+    profile->setFocus();
     waitForUi([&]{return QApplication::focusWidget()==profile;});
     for (int i=0;i<16 && QApplication::focusWidget()!=button;++i) {
-        QKeyEvent tab(QEvent::KeyPress,Qt::Key_Tab,Qt::NoModifier);
         auto *focused=QApplication::focusWidget();check(focused,"home keeps an accessible keyboard focus");
         QApplication::sendEvent(focused,&tab);
     }
     check(QApplication::focusWidget()==button,"Tab navigation reaches the main connection action without opening details");
     if (!report.isEmpty()) check(window.grab().save(QDir(report).filePath("home-320.png")),"save narrow Qt screenshot");
+    QApplication::sendEvent(button,&tab);
+    check(detailsButton->hasFocus(),"the secondary action follows the main action by keyboard");
+    for (auto type:{QEvent::KeyPress,QEvent::KeyRelease}) {
+        QKeyEvent space(type,Qt::Key_Space,Qt::NoModifier);
+        QApplication::sendEvent(detailsButton,&space);
+    }
+    check(details->isVisible() && session->state()==state,"Space opens Details without connecting");
+    details->reject();
     window.resize(original);
 }
 
 int main(int argc,char **argv) {
+    QTemporaryDir home;
+#if defined(Q_OS_LINUX)
+    if (argc==1) qputenv("HOME",home.path().toUtf8());
+#elif defined(Q_OS_WIN)
+    if (argc==1) qputenv("APPDATA",home.path().toUtf8());
+#endif
     QApplication app(argc,argv);
 #ifdef Q_OS_UNIX
     if (app.arguments().contains("--external-signal")) {
@@ -953,7 +1751,24 @@ int main(int argc,char **argv) {
 #endif
     QApplication::setApplicationName("JustConnect-window-test-"+QUuid::createUuid().toString(QUuid::Id128));
     QApplication::setApplicationDisplayName("JustConnect");
+    QApplication::setApplicationVersion(PROJ_VER);
     QStandardPaths::setTestModeEnabled(true);
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+    if (argc==1) {
+#ifdef Q_OS_WIN
+        const auto root=qEnvironmentVariable("APPDATA");
+#else
+        const auto root=QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+#endif
+        check(home.isValid() && (root==home.path() || root.startsWith(home.path()+"/")),"Verge test data stays in an isolated directory");
+        QDir verge(QDir(root).filePath("io.github.clash-verge-rev.clash-verge-rev"));
+        check(verge.mkpath("profiles"),"create the test Verge directory");
+        for(const auto *name:{"profiles.yaml","profiles/Script.js"}) {
+            QFile file(verge.filePath(name));
+            check(file.open(QIODevice::WriteOnly|QIODevice::NewOnly),"create an isolated Verge profile");
+        }
+    }
+#endif
     const auto configRoot=QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
     QTemporaryDir folder;
     ApplicationLogger logger;ApplicationLogFile log(folder.filePath("app.log"));
@@ -967,6 +1782,10 @@ int main(int argc,char **argv) {
         if (platformNoisePrevious) platformNoisePrevious(type,context,message);
     });
 #endif
+    const auto startup=app.arguments().value(1);
+    const bool afterUpdate=UpdateInstaller::isRestartOption(startup) || startup==UpdateInstaller::FailedOption;
+    if (!afterUpdate)
+        check(SavedConnectionStore().setCheckUpdatesAtStartup(false),"keep window tests independent of GitHub");
 #if defined(Q_OS_WIN) && defined(JC_SHARED_LIBRARY)
     if (app.arguments().contains("--native-startup")) {
         const auto module = QStringLiteral(JC_SHARED_LIBRARY).toStdWString();
@@ -984,6 +1803,50 @@ int main(int argc,char **argv) {
         return 0;
     }
 #endif
+    if (afterUpdate) {
+        QApplication::setApplicationVersion("0.1.0");
+        SavedConnectionStore store;
+        QSettings profile(store.connectionPath(""),QSettings::IniFormat);
+        profile.setValue("Common/ConnectAfterStart",true);
+        profile.setValue("Common/NeedsConfiguration",true);
+        profile.sync();
+        check(store.setCheckUpdatesAtStartup(true) && store.setSilentStartEnabled(true),"seed update startup preferences");
+        {
+            MainWindow window(&logger,&log,nullptr,[](CoreEngine *,NetworkPolicySession *) -> NetworkAccess * { return nullptr; });
+            auto *editor=window.findChild<SettingWindow *>();
+            check(window.isVisible() && bool(editor)==(startup==UpdateInstaller::ResumeOption)
+                && window.findChild<UpdateChecker *>()->versionInfo().updateState==VersionInfo::UpdateState::Disabled,
+                "only an explicitly resumed update starts the selected connection and no restart rechecks immediately");
+            if (editor) editor->reject();
+            if (startup==UpdateInstaller::FailedOption) {
+                const auto reason=app.arguments().value(2);
+                const auto fragment=reason==UpdateInstaller::ReleaseUnavailable ? "confirm the release on GitHub"
+                    : reason==UpdateInstaller::VerificationFailed ? "verify the downloaded installer"
+                    : reason==UpdateInstaller::AuthorizationFailed ? "could not get system authorization"
+                    : reason==UpdateInstaller::AuthorizationCancelled ? "authorization was cancelled" : "could not be installed";
+                UiWait::until(__FILE__,__LINE__,[]{return QApplication::activeModalWidget()!=nullptr;});
+                auto *dialog=qobject_cast<PromptDialog *>(QApplication::activeModalWidget());
+                check(dialog && dialog->text().contains(fragment) && dialog->text().contains(QApplication::applicationVersion())
+                    && dialog->dismissButton()->isDefault() && dialog->primaryButton()->text()=="Check for updates",
+                    "restart explains the update failure and requires an explicit retry");
+                if (const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");!report.isEmpty() && reason==UpdateInstaller::ReleaseUnavailable)
+                    check(dialog->grab().save(QDir(report).filePath("update-retry.png")),"capture update recovery");
+                if (reason==UpdateInstaller::ReleaseUnavailable) {
+                    dialog->primaryButton()->click();
+                    auto *reply=window.findChild<UpdateChecker *>()->findChild<QNetworkReply *>();
+                    check(reply,"retry makes a fresh release check");
+                    reply->abort();
+                } else {
+                    dialog->dismissButton()->click();
+                    check(!window.findChild<UpdateChecker *>()->findChild<QNetworkReply *>(),"Later keeps the release check idle");
+                }
+            }
+            check(profile.value("Common/ConnectAfterStart").toBool() && store.checkUpdatesAtStartup() && store.silentStartEnabled(),
+                "update restarts do not modify future startup preferences");
+        }
+        check(QDir(configRoot).removeRecursively(),"clean the isolated update startup profile");
+        return 0;
+    }
     {
         SavedConnectionStore manager;
         QSettings settings(manager.connectionPath(""),QSettings::IniFormat);
@@ -1006,6 +1869,8 @@ int main(int argc,char **argv) {
         // Layout and preferences are isolated from real system watchers.
         MainWindow window(&logger,&log,nullptr,[](CoreEngine *,NetworkPolicySession *) -> NetworkAccess * { return nullptr; });
         check(window.isVisible(),"normal startup must show the main window");
+        check(window.findChild<UpdateChecker *>()->versionInfo().updateState==VersionInfo::UpdateState::Disabled,
+            "turning off startup checks leaves the updater idle");
         settings.sync();
         check(settings.value("JustConnect/ServerAddress")=="vpn.fudan.edu.cn"
             && settings.value("JustConnect/AuthType")=="httpsOauth2",
@@ -1014,8 +1879,19 @@ int main(int argc,char **argv) {
         check(options.tls.verify && options.tls.allowUnverifiedNodes && options.behavior.rememberAuthentication != native,
             "Fudan starts with tunnel verification skipped and preserves any saved authentication opt-out");
         check(window.focusWidget()==window.centralWidget(),"startup leaves focus on the home surface");
+        if (native || app.arguments().size()==1) accessPath(window,logger,log);
+        if (app.arguments().size()==1) {
+            localProxyDetails(window,true);
+            localProxyDetails(window,false);
+            window.findChild<ConnectionSession *>()->selectProfile(options.routingMode);
+            check(window.findChild<QAction *>("inspectNetworkAction")->isEnabled(),
+                "returning to the automatic profile restores network protection");
+        }
         if (app.arguments().contains("--auth-language")) authenticationLanguageChangesPreserveData(window);
-        if (app.arguments().contains("--profile-language")) profileSetupLanguageChangesPreserveData(window);
+        if (app.arguments().contains("--profile-language")) {
+            controllerLanguageChangesPreserveData(window);
+            profileSetupLanguageChangesPreserveData(window);
+        }
         if (app.arguments().contains("--chinese-startup")) {
             check(ApplicationLanguage::instance().current()=="zh_CN" && window.findChild<QPushButton *>("connectButton")->text()==QString::fromUtf8("连接"),"a new process restores the saved Chinese preference");
             changeLanguageFromSettings(window,"en");
@@ -1035,6 +1911,7 @@ int main(int argc,char **argv) {
             check(headerGap >= 0 && headerGap < 16,"the macOS profile selector sits closer to the native controls");
             nativeDialogChrome(window);
 #endif
+            aboutDialog(window);
             nativeHome(window, logger);
             languagePreferences(window);
             updateNotices(window);
@@ -1047,6 +1924,13 @@ int main(int argc,char **argv) {
         window.findChild<QAction *>("trayShowAction")->trigger();QCoreApplication::processEvents();
         check(window.isVisible() && !window.isMinimized() && window.isMaximized(),"tray restoration preserves the user's maximized state");
         window.showNormal();
+        QDialog prompt(&window);
+        prompt.open();
+        prompt.showMinimized();
+        window.restoreWindow();
+        check(QApplication::activeModalWidget()==&prompt && prompt.isVisible() && !prompt.isMinimized(),
+            "reopening brings back the pending prompt without dismissing it");
+        prompt.reject();
         const bool tray=QSystemTrayIcon::isSystemTrayAvailable();
         if (tray) {
             window.close();QCoreApplication::processEvents();
@@ -1083,11 +1967,22 @@ int main(int argc,char **argv) {
             emit core->observation("traffic","unavailable",observedAt);
             QObject::disconnect(progress);
             check(progressUpdates==0,"maintenance observations do not redraw connection progress");
-            const auto detail=window.findChild<QLabel *>("statusDetailLabel")->text();
-            check(detail.contains("Last Session renewal: Succeeded") && detail.contains("Last Traffic keepalive (campus DNS): Unavailable")
-                && detail.contains("authorized") && detail.contains(observedAt.toLocalTime().toString(Qt::ISODate))
-                && window.findChild<QSystemTrayIcon *>()->toolTip().contains(detail),
-                "window and tray distinguish observed renewal from unavailable traffic probing and show its time");
+            window.findChild<QPushButton *>("detailsButton")->click();
+            auto *overview=window.findChild<QTreeWidget *>("diagnosticReport");
+            const auto renewal=overview->findItems("Session renewal", Qt::MatchExactly);
+            const auto traffic=overview->findItems("Traffic keepalive (campus DNS)",Qt::MatchExactly);
+            const auto time=observedAt.toLocalTime().toString(Qt::ISODate);
+            const auto trayDetail=window.findChild<QSystemTrayIcon *>()->toolTip();
+            const auto log=copyConnectionLog(window.findChild<ConnectionDetailsDialog *>());
+            check(renewal.size()==1 && renewal.first()->text(1)=="Succeeded · "+time
+                && traffic.size()==1 && traffic.first()->text(1).contains("Unavailable · "+time)
+                && traffic.first()->text(1).contains("authorized")
+                && trayDetail.contains("Last Session renewal: "+renewal.first()->text(1))
+                && trayDetail.contains("Last Traffic keepalive (campus DNS): "+traffic.first()->text(1))
+                && log.contains("Session renewal: "+renewal.first()->text(1))
+                && log.contains("Traffic keepalive (campus DNS): "+traffic.first()->text(1)),
+                "overview, tray and copied log distinguish renewal from unavailable traffic probing with its time");
+            window.findChild<ConnectionDetailsDialog *>()->reject();
         }
         auto *preferencesAction=window.findChild<QAction *>("preferencesAction");
         check(preferencesAction,"application preferences must be discoverable without a preset configuration");
@@ -1153,6 +2048,13 @@ int main(int argc,char **argv) {
             if (app.arguments().contains("--close-exits")) {quitIntercepted=true;window.close();return;}
             if (app.arguments().contains("--close-without-tray")) {
                 check(!tray && manager.closeToTray(),"exercise the default close preference without a system tray");
+                auto *access=window.findChild<CredentialAccess *>();
+                emit access->temporarySignInStored();
+                emit access->temporarySignInStored();
+                const auto prompts=window.findChildren<PromptDialog *>();
+                check(prompts.size()==1 && prompts.first()->isVisible() && !prompts.first()->isModal()
+                    && prompts.first()->text().contains("Secret Service keyring"),"temporary saves show one nonblocking notice per launch");
+                prompts.first()->close();
                 quitIntercepted=true;window.close();return;
             }
             if (app.arguments().contains("--wait-for-signal")) {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -38,6 +40,7 @@ type event struct {
 	State         string               `json:"state,omitempty"`
 	Status        Status               `json:"status"`
 	Message       string               `json:"message,omitempty"`
+	Cleanup       []string             `json:"cleanup,omitempty"`
 	Code          string               `json:"code,omitempty"`
 	RequestID     uint64               `json:"request_id,omitempty,string"`
 	Challenge     *Challenge           `json:"challenge,omitempty"`
@@ -61,6 +64,7 @@ type queued struct {
 	request        uint64
 	diagnostic     bool
 	authentication bool
+	failed         bool
 	cacheAction    string
 	stage          string
 }
@@ -85,14 +89,17 @@ type Session struct {
 	ctx               context.Context
 	unreadAuth        bool
 	ready             bool
-	stopping          bool
 	destroying        bool
 	destroyed         bool
 	cancel            context.CancelFunc
 	done              chan struct{}
 	changed           chan struct{}
+	readWake          chan struct{}
 	queue             []queued
 	diagnostics       int
+	cleanup           []string
+	cleanupStep       string
+	failureDetail     string
 	auth              *pending
 	policy            *policy.ProtectionPolicy
 	policyRevision    uint64
@@ -103,9 +110,52 @@ type Session struct {
 	resourcesStatus   Status
 }
 
+// The run remains owned through cleanup, but cancellation closes admission immediately.
+func (s *Session) accepting() bool { return s.running && s.ctx.Err() == nil }
+
+// On success the caller owns s.mu until it finishes using this generation.
+func (e *Engine) lockRequest(handle, generation uint64) (*Session, Status) {
+	s := e.lookup(handle)
+	if s == nil {
+		return nil, InvalidHandle
+	}
+	s.mu.Lock()
+	if s.destroyed {
+		s.mu.Unlock()
+		return nil, InvalidHandle
+	}
+	if !s.accepting() || s.generation != generation {
+		s.mu.Unlock()
+		return nil, StaleRequest
+	}
+	return s, OK
+}
+
+func (s *Session) captureReady() Status {
+	if !s.captureOperation {
+		return Unsupported
+	}
+	if !s.ready {
+		return Busy
+	}
+	if s.protocol == nil {
+		return Unsupported
+	}
+	return OK
+}
+
+func (s *Session) changes() <-chan struct{} {
+	if s.changed == nil {
+		s.changed = make(chan struct{})
+	}
+	return s.changed
+}
+
 func (s *Session) notify() {
-	close(s.changed)
-	s.changed = make(chan struct{})
+	if s.changed != nil {
+		close(s.changed)
+		s.changed = nil
+	}
 }
 
 // State, authentication, terminal and at most two cache events use reserved slots.
@@ -117,7 +167,11 @@ func (s *Session) push(e event) Status {
 		s.sequence--
 		return Limit
 	}
-	s.queue = append(s.queue, queued{data: data, request: e.RequestID, diagnostic: e.Type == "diagnostic", authentication: e.Type == "authentication", cacheAction: e.Action, stage: e.Stage})
+	s.queue = append(s.queue, queued{
+		data: data, request: e.RequestID, diagnostic: e.Type == "diagnostic",
+		authentication: e.Type == "authentication", cacheAction: e.Action,
+		stage: e.Stage, failed: e.observationFailed(),
+	})
 	s.notify()
 	return OK
 }
@@ -132,7 +186,8 @@ func (e *Engine) Create(abi uint32) (uint64, Status) {
 		return 0, Limit
 	}
 	e.next++
-	e.handles[e.next] = &Session{changed: make(chan struct{}), dnsRouteGate: make(chan struct{}, 1)}
+	ctx, cancel := context.WithCancel(context.Background())
+	e.handles[e.next] = &Session{ctx: ctx, cancel: cancel, dnsRouteGate: make(chan struct{}, 1)}
 	return e.next, OK
 }
 
@@ -147,33 +202,42 @@ func (e *Engine) Start(handle uint64, input []byte) (uint64, Status) {
 	if status != OK {
 		return 0, status
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	s := e.handles[handle]
+	s := e.lookup(handle)
 	if s == nil {
 		return 0, InvalidHandle
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if s.destroyed {
+		return 0, InvalidHandle
+	}
 	if e.active != nil || s.destroying || len(s.queue) != 0 {
 		return 0, Busy
 	}
 	if s.generation == math.MaxUint64 {
 		return 0, Limit
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	if s.ctx.Err() != nil {
+		s.ctx, s.cancel = context.WithCancel(context.Background())
+	}
 	s.generation++
 	s.sequence = 0
-	s.running, s.ready, s.stopping = true, false, false
-	s.ctx, s.cancel, s.done = ctx, cancel, make(chan struct{})
+	s.running, s.ready = true, false
+	s.done = make(chan struct{})
+	s.readWake = make(chan struct{}, 1)
 	s.auth = nil
 	s.resourceOperation = config.Operation != "auth_methods"
 	s.policy, s.policyRevision, s.captureOperation = config.initialPolicy, 0, s.resourceOperation && !config.LocalProxy
 	s.resources, s.resourcesStatus = nil, Busy
 	s.coexistence = nil
+	s.cleanup = nil
+	s.cleanupStep = ""
+	s.failureDetail = ""
 	s.push(event{Type: "state", State: "starting"})
 	e.active = s
-	go e.execute(ctx, config, s)
+	go e.execute(s.ctx, config, s)
 	return s.generation, OK
 }
 
@@ -183,16 +247,17 @@ func (e *Engine) execute(ctx context.Context, config Config, s *Session) {
 		// Panic values may contain credentials, so only a fixed error crosses the ABI.
 		if recover() != nil {
 			status = Internal
+			s.failureDetail = "core_runner_panicked"
 		}
-		e.mu.Lock()
-		defer e.mu.Unlock()
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if s.stopping && status != Internal {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if ctx.Err() != nil && status != Internal {
 			status = Cancelled
 		}
 		switch status {
-		case OK, Timeout, Unsupported, Cancelled, Limit, Internal, AuthMethodChanged, TLSTrust, TLSProtocol, NetworkFailure, AuthUnsupported, CredentialsRequired, SessionInvalid, PermissionDenied, LocalProxyListen:
+		case OK, Timeout, Unsupported, Cancelled, Limit, Internal, AuthMethodChanged, TLSTrust, TLSProtocol, NetworkFailure, AuthUnsupported, CredentialsRequired, SessionInvalid, PermissionDenied, LocalProxyListen, LocalHTTPListen:
 		default:
 			status = Internal
 		}
@@ -200,7 +265,11 @@ func (e *Engine) execute(ctx context.Context, config Config, s *Session) {
 		s.cancel()
 		s.running = false
 		s.resources = nil
-		s.push(event{Type: "terminal", Status: status, Message: status.Message()})
+		message := status.Message()
+		if status != Cancelled && status != OK && s.failureDetail != "" {
+			message += " (" + s.failureDetail + ")"
+		}
+		s.push(event{Type: "terminal", Status: status, Message: message, Cleanup: s.cleanup})
 		e.active = nil
 		close(s.done)
 	}()
@@ -210,7 +279,7 @@ func (e *Engine) execute(ctx context.Context, config Config, s *Session) {
 func (s *Session) Ready() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.running || s.stopping {
+	if !s.accepting() {
 		return Cancelled
 	}
 	if s.ready || s.auth != nil || s.unreadAuth {
@@ -238,26 +307,26 @@ func (s *Session) InvalidateAuthenticationCache() Status {
 func (s *Session) cacheEvent(e event) Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.running || s.stopping {
+	if !s.accepting() {
 		return Cancelled
 	}
 	if s.sequence >= math.MaxUint64-1 {
 		return Limit
 	}
 	// A rejected session discards pending old saves; later saves follow invalidation.
-	kept := s.queue[:0]
-	for _, item := range s.queue {
-		if item.cacheAction == "" || (e.Action == "save" && item.cacheAction == "invalidate") {
-			kept = append(kept, item)
-		}
-	}
-	clear(s.queue[len(kept):])
-	s.queue = kept
+	s.queue = slices.DeleteFunc(s.queue, func(item queued) bool {
+		return item.cacheAction == "save" || (item.cacheAction == "invalidate" && e.Action == "invalidate")
+	})
 	return s.push(e)
 }
 
-// Observe coalesces each maintenance stage, independently of the diagnostic budget.
-func (s *Session) Observe(stage, result string) Status {
+func (e *event) observationFailed() bool {
+	return e.Result == "failed" || (e.Result == "unavailable" && e.Message != "")
+}
+
+// Observe keeps at most the last unread failure and the latest state per stage.
+// A fast reconnect must not erase its cause before the host reads it.
+func (s *Session) Observe(stage, result string, cause error) Status {
 	switch stage {
 	case "authentication", "restore", "renewal", "traffic", "nodes", "tunnel":
 	default:
@@ -268,28 +337,43 @@ func (s *Session) Observe(stage, result string) Status {
 	default:
 		return InvalidArgument
 	}
+	detail := corelib.FailureDiagnostic(cause)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.running || s.stopping {
+	if !s.accepting() {
 		return Cancelled
 	}
+	return s.pushObservation(stage, result, detail)
+}
+
+func (s *Session) pushObservation(stage, result, detail string) Status {
 	if s.sequence >= math.MaxUint64-1 {
 		return Limit
 	}
-	kept := s.queue[:0]
-	for _, item := range s.queue {
-		if item.stage != stage {
-			kept = append(kept, item)
-		}
-	}
-	clear(s.queue[len(kept):])
-	s.queue = kept
-	return s.push(event{Type: "observation", Stage: stage, Result: result, ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)})
+	e := event{Type: "observation", Stage: stage, Result: result, Message: detail, ObservedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	s.queue = slices.DeleteFunc(s.queue, func(item queued) bool {
+		return item.stage == stage && (!item.failed || e.observationFailed())
+	})
+	return s.push(e)
 }
 
 // Diagnostic accepts stable codes, never arbitrary server responses or credentials.
 func (s *Session) Diagnostic(code string) Status {
 	switch code {
+	case "tcp_close_timeout", "l3_close_timeout", "l3_retire_timeout", "closing_transport", "closing_listeners",
+		"closing_stack", "closing_resolver", "closing_underlay":
+		// Cleanup progress and warnings must survive cancellation and a full event queue.
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if !s.running {
+			return Cancelled
+		}
+		if strings.HasPrefix(code, "closing_") {
+			s.cleanupStep = code
+		} else if !slices.Contains(s.cleanup, code) {
+			s.cleanup = append(s.cleanup, code)
+		}
+		return OK
 	case "local_controller_real_dns", "local_controller_unavailable", "local_controller_ambiguous",
 		"socks_dns_failed", "socks_destination_denied", "socks_tunnel_node_unreachable", "socks_campus_dial_failed",
 		"http_dns_failed", "http_destination_denied", "http_tunnel_node_unreachable", "http_dial_failed",
@@ -306,7 +390,7 @@ func (s *Session) Diagnostic(code string) Status {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.running || s.stopping {
+	if !s.accepting() {
 		return Cancelled
 	}
 	if s.diagnostics >= MaxDiagnostics || s.sequence >= math.MaxUint64-1 {
@@ -334,7 +418,7 @@ func (s *Session) authenticate(ctx context.Context, challenge Challenge, wait ti
 		return Response{}, InvalidArgument
 	}
 	s.mu.Lock()
-	if !s.running || s.stopping {
+	if !s.accepting() {
 		s.mu.Unlock()
 		return Response{}, Cancelled
 	}
@@ -396,7 +480,7 @@ func (e *Engine) Respond(handle uint64, input []byte) Status {
 		return InvalidHandle
 	}
 	p := s.auth
-	if !s.running || s.stopping || p == nil || p.ctx.Err() != nil || !p.delivered ||
+	if !s.accepting() || p == nil || p.ctx.Err() != nil || !p.delivered ||
 		response.Generation != s.generation || response.RequestID != p.id {
 		return StaleRequest
 	}
@@ -408,6 +492,24 @@ func (e *Engine) Respond(handle uint64, input []byte) Status {
 	return OK
 }
 
+// WakeRead must not wait behind a snapshot or device handoff holding s.mu.
+func (e *Engine) WakeRead(handle uint64) Status {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	s := e.handles[handle]
+	if s == nil {
+		return InvalidHandle
+	}
+	if s != e.active {
+		return StaleRequest
+	}
+	select {
+	case s.readWake <- struct{}{}:
+	default:
+	}
+	return OK
+}
+
 func (e *Engine) Read(handle uint64, capacity uint32, waitMS uint32) ([]byte, uint32, Status) {
 	if capacity > MaxOutput || waitMS > MaxWaitMS {
 		return nil, 0, InvalidArgument
@@ -416,8 +518,7 @@ func (e *Engine) Read(handle uint64, capacity uint32, waitMS uint32) ([]byte, ui
 	if s == nil {
 		return nil, 0, InvalidHandle
 	}
-	timer := time.NewTimer(time.Duration(waitMS) * time.Millisecond)
-	defer timer.Stop()
+	var timeout <-chan time.Time
 	for {
 		s.mu.Lock()
 		if s.destroyed {
@@ -432,7 +533,11 @@ func (e *Engine) Read(handle uint64, capacity uint32, waitMS uint32) ([]byte, ui
 				return nil, length, BufferTooSmall
 			}
 			s.queue[0] = queued{}
-			s.queue = s.queue[1:]
+			if len(s.queue) == 1 {
+				s.queue = s.queue[:0]
+			} else {
+				s.queue = s.queue[1:]
+			}
 			if item.diagnostic {
 				s.diagnostics--
 			}
@@ -448,19 +553,29 @@ func (e *Engine) Read(handle uint64, capacity uint32, waitMS uint32) ([]byte, ui
 			s.mu.Unlock()
 			return item.data, length, OK
 		}
-		if s.stopping && s.running {
+		if s.ctx.Err() != nil {
+			status := End
+			if s.running {
+				status = Cancelled
+			}
 			s.mu.Unlock()
-			return nil, 0, Cancelled
+			return nil, 0, status
 		}
-		if (s.generation != 0 || s.stopping) && !s.running {
+		if waitMS == 0 {
 			s.mu.Unlock()
-			return nil, 0, End
+			return nil, 0, Timeout
 		}
-		changed := s.changed
+		changed, wake, stopped := s.changes(), s.readWake, s.ctx.Done()
 		s.mu.Unlock()
+		if timeout == nil {
+			timeout = time.After(time.Duration(waitMS) * time.Millisecond)
+		}
 		select {
 		case <-changed:
-		case <-timer.C:
+		case <-stopped:
+		case <-wake:
+			waitMS = 0 // Check queued events and terminal state before returning timeout.
+		case <-timeout:
 			return nil, 0, Timeout
 		}
 	}
@@ -480,42 +595,61 @@ func (e *Engine) stop(handle uint64, waitMS uint32, destroy bool) Status {
 		}
 		return InvalidHandle
 	}
-	s.mu.Lock()
+	// The GUI must be able to cancel while a device or snapshot holds s.mu.
+	// Start and completion change the generation under both locks (session first).
 	if destroy {
 		s.destroying = true
 	}
 	done := s.done
-	s.stopping = true
-	if s.running {
+	if !destroy || done != nil {
 		s.cancel()
 	}
-	s.notify()
-	s.mu.Unlock()
 	e.mu.Unlock()
 	if done != nil {
-		timer := time.NewTimer(time.Duration(waitMS) * time.Millisecond)
-		defer timer.Stop()
 		select {
 		case <-done:
 		default:
+			if waitMS == 0 {
+				return Timeout
+			}
 			select {
 			case <-done:
-			case <-timer.C:
+			case <-time.After(time.Duration(waitMS) * time.Millisecond):
 				return Timeout
 			}
 		}
 	}
 	if destroy {
-		e.mu.Lock()
-		defer e.mu.Unlock()
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		e.mu.Lock()
+		defer e.mu.Unlock()
 		s.destroyed = true
+		s.cancel()
 		s.queue, s.auth = nil, nil
-		s.notify()
 		delete(e.handles, handle)
 	}
 	return OK
+}
+
+// CleanupStep is sampled from the UI thread while the regular reader waits for shutdown.
+func (e *Engine) CleanupStep(handle uint64) (string, Status) {
+	if !e.mu.TryLock() {
+		return "", Busy
+	}
+	defer e.mu.Unlock()
+	s := e.handles[handle]
+	if s == nil {
+		return "", InvalidHandle
+	}
+	if s != e.active {
+		return "", OK
+	}
+	if !s.mu.TryLock() {
+		return "", Busy
+	}
+	defer s.mu.Unlock()
+	return s.cleanupStep, OK
 }
 
 func (e *Engine) Stop(handle uint64, waitMS uint32) Status    { return e.stop(handle, waitMS, false) }
@@ -532,7 +666,7 @@ func (s *Session) AuthMethods(methods []AuthMethod) Status {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.running || s.stopping {
+	if !s.accepting() {
 		return Cancelled
 	}
 	if s.ready || s.auth != nil || s.sequence >= math.MaxUint64-1 {

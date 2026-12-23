@@ -1,8 +1,6 @@
 package auth
 
 import (
-	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
@@ -35,7 +33,7 @@ func httpsPort(u *url.URL) int {
 func parseAuthCallback(baseURL, raw, path, token string) (*url.URL, error) {
 	callback, err := url.Parse(raw)
 	base, baseErr := url.Parse(baseURL)
-	invalid := errors.New("invalid external login callback")
+	invalid := &gatewayFailure{summary: "invalid external login callback"}
 	if err != nil || baseErr != nil || callback.Scheme != "https" || base.Scheme != "https" || callback.Opaque != "" || callback.User != nil ||
 		strings.Contains(raw, "#") || callback.Hostname() == "" || !sameCallbackHost(callback.Hostname(), base.Hostname()) ||
 		httpsPort(callback) == 0 || httpsPort(callback) != httpsPort(base) || callback.EscapedPath() != path {
@@ -58,9 +56,7 @@ func (s *Session) exchangeAuthCallback(callback, path, token string) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("x-csrf-token", s.csrfToken)
-	req.Header.Set("x-sdp-traceid", s.randSdpId())
+	s.setAuthHeaders(req)
 
 	prevCheckRedirect := s.client.CheckRedirect
 	s.client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
@@ -72,11 +68,12 @@ func (s *Session) exchangeAuthCallback(callback, path, token string) error {
 	if err != nil {
 		return err
 	}
-	defer func(Body io.ReadCloser) {
-		_ = Body.Close()
-	}(resp.Body)
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return gatewayHTTP("callback", resp.StatusCode, ErrSignInRejected)
+	}
 	if resp.StatusCode != http.StatusFound {
-		return fmt.Errorf("invalid status code: %d", resp.StatusCode)
+		return gatewayHTTP("callback", resp.StatusCode, nil)
 	}
 	ticket, err := parsePortalTicketFromRedirect(resp.Header.Get("Location"), s.baseHost)
 	if err != nil {

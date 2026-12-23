@@ -52,7 +52,7 @@
     </widget>
    </item>
    <item>
-    <widget class="QDialogButtonBox" name="buttonBox">
+    <widget class="LocalizedButtonBox" name="buttonBox">
      <property name="orientation">
       <enum>Qt::Orientation::Horizontal</enum>
      </property>
@@ -84,6 +84,11 @@
   <tabstop>saveLoginDetailCheckBox</tabstop>
  </tabstops>
  <customwidgets>
+  <customwidget>
+   <class>LocalizedButtonBox</class>
+   <extends>QDialogButtonBox</extends>
+   <header>presentation/widgets/localizedwidget.h</header>
+  </customwidget>
   <customwidget>
    <class>AlignedCheckBox</class>
    <extends>QCheckBox</extends>

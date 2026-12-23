@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ui version="4.0">
  <class>ConnectionDetailsDialog</class>
- <widget class="QDialog" name="ConnectionDetailsDialog">
+ <widget class="QDialog" name="detailsDialog">
   <property name="windowTitle">
    <string>Connection details</string>
   </property>
@@ -18,6 +18,7 @@
       <layout class="QVBoxLayout" name="overviewTabLayout">
        <item>
         <widget class="QLabel" name="profileDetailLabel">
+         <property name="textFormat"><enum>Qt::PlainText</enum></property>
          <property name="wordWrap">
           <bool>true</bool>
          </property>
@@ -43,6 +44,13 @@
         </widget>
        </item>
        <item>
+        <widget class="QLabel" name="proxySetupHelp">
+         <property name="secondary" stdset="0"><bool>true</bool></property>
+         <property name="wordWrap"><bool>true</bool></property>
+         <property name="text"><string>Send campus hostnames to the proxy. In Firefox, enable “Proxy DNS when using SOCKS v5”. For curl, prefix the SOCKS5 address with socks5h://.</string></property>
+        </widget>
+       </item>
+       <item>
         <layout class="QHBoxLayout" name="diagnosticActions">
          <property name="leftMargin">
           <number>0</number>
@@ -61,68 +69,8 @@
          </property>
          <item>
           <widget class="QPushButton" name="refreshDiagnosticsButton">
-           <property name="autoDefault">
-            <bool>false</bool>
-           </property>
-           <property name="text">
-            <string />
-           </property>
-           <property name="icon">
-            <iconset>
-             <normaloff>:/resource/refresh.svg</normaloff>
-            </iconset>
-           </property>
-           <property name="iconSize">
-            <size>
-             <width>18</width>
-             <height>18</height>
-            </size>
-           </property>
-           <property name="toolTip">
-            <string>Refresh</string>
-           </property>
-           <property name="accessibleName">
-            <string>Refresh</string>
-           </property>
-           <property name="iconOnly" stdset="0">
-            <bool>true</bool>
-           </property>
-           <property name="flat">
-            <bool>true</bool>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QPushButton" name="copyDiagnosticsButton">
-           <property name="autoDefault">
-            <bool>false</bool>
-           </property>
-           <property name="text">
-            <string />
-           </property>
-           <property name="toolTip">
-            <string>Copy diagnostics</string>
-           </property>
-           <property name="accessibleName">
-            <string>Copy diagnostics</string>
-           </property>
-           <property name="icon">
-            <iconset>
-             <normaloff>:/resource/copy.svg</normaloff>
-            </iconset>
-           </property>
-           <property name="iconSize">
-            <size>
-             <width>18</width>
-             <height>18</height>
-            </size>
-           </property>
-           <property name="iconOnly" stdset="0">
-            <bool>true</bool>
-           </property>
-           <property name="flat">
-            <bool>true</bool>
-           </property>
+           <property name="autoDefault"><bool>false</bool></property>
+           <property name="text"><string>Refresh</string></property>
           </widget>
          </item>
          <item>
@@ -161,199 +109,133 @@
        </property>
       </layout>
      </widget>
+     <widget class="QWidget" name="routeTab">
+      <attribute name="title"><string>Access path</string></attribute>
+      <layout class="QVBoxLayout" name="routeLayout" stretch="0,1,1,0">
+       <property name="spacing"><number>16</number></property>
+       <property name="leftMargin"><number>0</number></property>
+       <property name="topMargin"><number>16</number></property>
+       <property name="rightMargin"><number>0</number></property>
+       <property name="bottomMargin"><number>0</number></property>
+       <item>
+        <layout class="QGridLayout" name="routeInputs" columnstretch="1,0,0,0">
+         <property name="spacing"><number>8</number></property>
+         <item row="0" column="0">
+          <widget class="QLabel" name="routeHostLabel">
+           <property name="text"><string>Hostname or IP address</string></property>
+           <property name="buddy"><cstring>routeHost</cstring></property>
+          </widget>
+         </item>
+         <item row="0" column="1">
+          <widget class="QLabel" name="routeProtocolLabel">
+           <property name="text"><string>Protocol</string></property>
+           <property name="buddy"><cstring>routeProtocol</cstring></property>
+          </widget>
+         </item>
+         <item row="0" column="2">
+          <widget class="QLabel" name="routePortLabel">
+           <property name="text"><string>Port</string></property>
+           <property name="buddy"><cstring>routePort</cstring></property>
+          </widget>
+         </item>
+         <item row="1" column="0">
+          <widget class="QLineEdit" name="routeHost">
+           <property name="placeholderText"><string notr="true">portal.example.edu</string></property>
+           <property name="clearButtonEnabled"><bool>true</bool></property>
+          </widget>
+         </item>
+         <item row="1" column="1">
+          <widget class="QComboBox" name="routeProtocol">
+           <item><property name="text"><string notr="true">TCP</string></property></item>
+           <item><property name="text"><string notr="true">UDP</string></property></item>
+          </widget>
+         </item>
+         <item row="1" column="2">
+          <widget class="QSpinBox" name="routePort">
+           <property name="minimum"><number>1</number></property>
+           <property name="maximum"><number>65535</number></property>
+           <property name="value"><number>443</number></property>
+          </widget>
+         </item>
+         <item row="1" column="3">
+          <widget class="QPushButton" name="routeButton">
+           <property name="text"><string>Check</string></property>
+           <property name="accessibleName"><string>Check rules</string></property>
+           <property name="autoDefault"><bool>false</bool></property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+       <item>
+        <widget class="QLabel" name="routeMessage">
+         <property name="alignment"><set>Qt::AlignCenter</set></property>
+         <property name="wordWrap"><bool>true</bool></property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QTreeWidget" name="routeReport">
+         <property name="accessibleName"><string>Matching rules</string></property>
+         <property name="rootIsDecorated"><bool>false</bool></property>
+         <property name="headerHidden"><bool>true</bool></property>
+         <property name="wordWrap"><bool>true</bool></property>
+         <property name="columnCount"><number>2</number></property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="routeHelp">
+         <property name="secondary" stdset="0"><bool>true</bool></property>
+         <property name="text"><string>Uses current rules and cached answers. No DNS query or connection is made.</string></property>
+         <property name="wordWrap"><bool>true</bool></property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
      <widget class="QWidget" name="logsTab">
       <attribute name="title">
        <string>Logs</string>
       </attribute>
       <layout class="QVBoxLayout" name="logsTabLayout">
        <item>
-        <widget class="QFrame" name="logPanel">
-         <property name="frameShape">
-          <enum>QFrame::Shape::StyledPanel</enum>
-         </property>
-         <layout class="QVBoxLayout" name="logPanelLayout">
-          <property name="spacing">
-           <number>12</number>
-          </property>
-          <property name="leftMargin">
-           <number>0</number>
-          </property>
-          <property name="topMargin">
-           <number>0</number>
-          </property>
-          <property name="rightMargin">
-           <number>0</number>
-          </property>
-          <property name="bottomMargin">
-           <number>0</number>
-          </property>
-          <item>
-           <layout class="QHBoxLayout" name="logHeaderLayout">
-            <property name="spacing">
-             <number>8</number>
-            </property>
-            <item>
-             <layout class="QVBoxLayout" name="logTitleLayout">
-              <property name="spacing">
-               <number>2</number>
-              </property>
-              <item>
-               <widget class="QLabel" name="logTitleLabel">
-                <property name="text">
-                 <string>Activity log</string>
-                </property>
-               </widget>
-              </item>
-             </layout>
-            </item>
-            <item>
-             <spacer name="logHeaderSpacer">
-              <property name="orientation">
-               <enum>Qt::Orientation::Horizontal</enum>
-              </property>
-              <property name="sizeHint" stdset="0">
-               <size>
-                <width>40</width>
-                <height>20</height>
-               </size>
-              </property>
-             </spacer>
-            </item>
-            <item>
-             <widget class="QPushButton" name="openLogPushButton">
-              <property name="toolTip">
-               <string>Open log file</string>
-              </property>
-              <property name="text">
-               <string />
-              </property>
-              <property name="icon">
-               <iconset>
-                <normaloff>:/resource/folder.svg</normaloff>
-               </iconset>
-              </property>
-              <property name="iconSize">
-               <size>
-                <width>18</width>
-                <height>18</height>
-               </size>
-              </property>
-              <property name="accessibleName">
-               <string>Open log file</string>
-              </property>
-              <property name="iconOnly" stdset="0">
-               <bool>true</bool>
-              </property>
-              <property name="autoDefault">
-               <bool>false</bool>
-              </property>
-              <property name="flat">
-               <bool>true</bool>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QPushButton" name="copyLogPushButton">
-              <property name="toolTip">
-               <string>Copy log</string>
-              </property>
-              <property name="text">
-               <string />
-              </property>
-              <property name="icon">
-               <iconset>
-                <normaloff>:/resource/copy.svg</normaloff>
-               </iconset>
-              </property>
-              <property name="iconSize">
-               <size>
-                <width>18</width>
-                <height>18</height>
-               </size>
-              </property>
-              <property name="accessibleName">
-               <string>Copy log</string>
-              </property>
-              <property name="iconOnly" stdset="0">
-               <bool>true</bool>
-              </property>
-              <property name="autoDefault">
-               <bool>false</bool>
-              </property>
-              <property name="flat">
-               <bool>true</bool>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QPushButton" name="clearLogPushButton">
-              <property name="toolTip">
-               <string>Clear displayed log</string>
-              </property>
-              <property name="text">
-               <string />
-              </property>
-              <property name="icon">
-               <iconset>
-                <normaloff>:/resource/clear.svg</normaloff>
-               </iconset>
-              </property>
-              <property name="iconSize">
-               <size>
-                <width>18</width>
-                <height>18</height>
-               </size>
-              </property>
-              <property name="accessibleName">
-               <string>Clear displayed log</string>
-              </property>
-              <property name="iconOnly" stdset="0">
-               <bool>true</bool>
-              </property>
-              <property name="autoDefault">
-               <bool>false</bool>
-              </property>
-              <property name="flat">
-               <bool>true</bool>
-              </property>
-             </widget>
-            </item>
-            <property name="leftMargin">
-             <number>0</number>
-            </property>
-            <property name="topMargin">
-             <number>0</number>
-            </property>
-            <property name="rightMargin">
-             <number>0</number>
-            </property>
-            <property name="bottomMargin">
-             <number>0</number>
-            </property>
-           </layout>
-          </item>
-          <item>
-           <widget class="QPlainTextEdit" name="logPlainTextEdit">
-            <property name="readOnly">
-             <bool>true</bool>
-            </property>
-            <property name="maximumBlockCount">
-             <number>1000</number>
-            </property>
-            <property name="placeholderText">
-             <string>Connection logs appear here</string>
-            </property>
-           </widget>
-          </item>
-         </layout>
+        <widget class="QTextEdit" name="logView">
+         <property name="acceptRichText"><bool>false</bool></property>
+         <property name="verticalScrollBarPolicy"><enum>Qt::ScrollBarAlwaysOn</enum></property>
+         <property name="readOnly"><bool>true</bool></property>
+         <property name="accessibleName"><string>Activity log</string></property>
+         <property name="placeholderText"><string>Connection logs appear here</string></property>
         </widget>
        </item>
        <item>
-        <widget class="QLabel" name="statusDetailLabel">
-         <property name="wordWrap">
-          <bool>true</bool>
-         </property>
-        </widget>
+        <layout class="QHBoxLayout" name="logActions">
+         <property name="spacing"><number>8</number></property>
+         <item>
+          <widget class="QPushButton" name="copyLogPushButton">
+           <property name="text"><string>Copy</string></property>
+           <property name="accessibleName"><string>Copy log</string></property>
+           <property name="toolTip"><string>Copy system and connection details with the full text of the displayed entries.</string></property>
+           <property name="autoDefault"><bool>false</bool></property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="openLogPushButton">
+           <property name="text"><string>Open file</string></property>
+           <property name="accessibleName"><string>Open log file</string></property>
+           <property name="autoDefault"><bool>false</bool></property>
+          </widget>
+         </item>
+         <item>
+          <spacer name="logActionsSpacer">
+           <property name="orientation"><enum>Qt::Horizontal</enum></property>
+          </spacer>
+         </item>
+         <item>
+          <widget class="QPushButton" name="clearLogPushButton">
+           <property name="text"><string>Clear</string></property>
+           <property name="accessibleName"><string>Clear log view</string></property>
+           <property name="toolTip"><string>Clear this view without deleting log files.</string></property>
+           <property name="autoDefault"><bool>false</bool></property>
+          </widget>
+         </item>
+        </layout>
        </item>
        <property name="leftMargin">
         <number>0</number>
@@ -368,7 +250,7 @@
         <number>0</number>
        </property>
        <property name="spacing">
-        <number>12</number>
+        <number>16</number>
        </property>
       </layout>
      </widget>

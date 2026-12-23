@@ -1,6 +1,7 @@
 package resolve
 
 import (
+	"net/netip"
 	"strings"
 
 	"github.com/wtalioy/JustConnect/corelib/client"
@@ -19,6 +20,8 @@ func (r *Resolver) HasDomainGrant(host string) bool {
 
 func newDomainResourceIndex(resources client.DomainResources) domainResourceIndex {
 	index := make(domainResourceIndex, len(resources))
+	entries := make([]domainResourceEntry, len(resources))
+	rules := make([]client.DomainResource, resources.RuleCount())
 	for domain, domainResources := range resources {
 		normalized := normalizeHostname(domain)
 		if strings.HasPrefix(normalized, "*.") {
@@ -27,12 +30,18 @@ func newDomainResourceIndex(resources client.DomainResources) domainResourceInde
 		if normalized == "" {
 			continue
 		}
-		entry := index[normalized]
-		if entry == nil {
-			entry = &domainResourceEntry{domain: domain}
-			index[normalized] = entry
+		if entry := index[normalized]; entry != nil {
+			entry.resources = append(entry.resources, domainResources...)
+			continue
 		}
-		entry.resources = append(entry.resources, domainResources...)
+		entry := &entries[len(index)]
+		entry.domain = domain
+		// Limit capacity so merging equivalent domains cannot overwrite a neighboring grant.
+		if n := copy(rules, domainResources); n != 0 {
+			entry.resources = rules[:n:n]
+			rules = rules[n:]
+		}
+		index[normalized] = entry
 	}
 	return index
 }
@@ -87,4 +96,47 @@ func (i domainResourceIndex) matchingEntries(host string) func(func(*domainResou
 			}
 		}
 	}
+}
+
+type NameRoute struct {
+	Resources   []client.DomainResource
+	DNS, Record string
+	Address     netip.Addr
+}
+
+// DescribeName only reads published records and live campus answers. In particular it
+// neither selects a round-robin address nor starts a lookup for an override.
+func (r *Resolver) DescribeName(host string, campusOnly bool) NameRoute {
+	_, resources, matched := r.domainIndex.Match(host)
+	result := NameRoute{Resources: resources, DNS: "unknown"}
+	server, override := r.DomainDNS[host]
+	switch {
+	case override && server != "":
+		result.DNS = "override"
+	case !override && len(r.dnsResource[host]) != 0:
+		result.DNS = "static"
+	case override || matched || campusOnly:
+		if !r.campusDNS.IsValid() || (!override && !r.useRemoteDNS) {
+			result.DNS = "unavailable"
+		} else if override {
+			result.DNS = "gateway_rule"
+		} else {
+			result.DNS = "gateway"
+		}
+	}
+	if ip, ok := r.getDNSCache(host, true); ok {
+		result.Address, _ = netip.AddrFromSlice(ip)
+		result.Record = "cache"
+	} else if result.DNS == "static" {
+		if ips := r.dnsResource[host]; len(ips) == 1 {
+			result.Address, _ = netip.AddrFromSlice(ips[0])
+			result.Record = "published"
+		} else {
+			result.Record = "multiple"
+		}
+	} else if matched {
+		// System DNS answers live in the TUN binding table, separate from the proxy cache.
+		result.Address, result.Record = r.boundAddress(host)
+	}
+	return result
 }

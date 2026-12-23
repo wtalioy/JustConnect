@@ -78,12 +78,14 @@ QFuture<CredentialResult> CredentialAccess::save(const CredentialSource &source,
         }
         if (result.succeeded() && updateCredentials) result=credentials.save(source.scope,connectionOptions);
         if (!result.succeeded()) return result;
-        result=checkSource(source,settings,true);
-        if (!result.succeeded()) return result;
-        return CredentialResult{SavedConnectionService::writePublic(settings,publicChanges) ? CredentialStatus::Success : CredentialStatus::Failed,{}};
+        const auto current=checkSource(source,settings,true);
+        if (!current.succeeded()) return current;
+        if (!SavedConnectionService::writePublic(settings,publicChanges)) return CredentialResult{CredentialStatus::Failed,{}};
+        return result;
     }).then(this,[this,path=source.path,saving](const CredentialResult &result) {
         end(path,saving);
         if (result.succeeded() && saving) emit configurationSaved(path);
+        if (result.sessionOnly) emit temporarySignInStored();
         return result;
     });
 }
@@ -141,7 +143,11 @@ QFuture<CredentialResult> CredentialAccess::saveAuthenticationCache(const Creden
         if (authenticationCacheRevision(source)!=revision) return CredentialResult{CredentialStatus::Cancelled,{}};
         current=checkSource(source,settings,true);
         return current.succeeded() ? saved : current;
-    }).then(this,[this,path=source.path](const CredentialResult &result){end(path,false);return result;});
+    }).then(this,[this,path=source.path](const CredentialResult &result) {
+        end(path,false);
+        if (result.sessionOnly) emit temporarySignInStored();
+        return result;
+    });
 }
 QFuture<CredentialResult> CredentialAccess::clearAuthenticationCache(const CredentialSource &source) {
     const auto key=ConnectionCredentialVault::authenticationCacheKey(source.scope,source.connectionOptions);

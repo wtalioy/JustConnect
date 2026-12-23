@@ -2,6 +2,7 @@ package atrust
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -31,7 +32,7 @@ type L3Tunnel struct {
 
 	vipMu sync.Mutex
 
-	dataChan      chan []byte
+	dataChan      chan *inboundFrame
 	closeCh       chan struct{}
 	closeOnce     sync.Once
 	workers       sync.WaitGroup
@@ -86,7 +87,7 @@ func NewL3Tunnel(aTrustClient *Client) (*L3Tunnel, error) {
 		connecting:        make(map[string]*l3TunnelConnectCall),
 		conntrackMgrs:     make(map[string]*conntrackMgr),
 		reconnectInterval: defaultReconnectInterval,
-		dataChan:          make(chan []byte, 4096),
+		dataChan:          make(chan *inboundFrame, 4096),
 		closeCh:           make(chan struct{}),
 	}
 	t.connect = func(ctx context.Context, addr string, conntrackMgr *conntrackMgr) (*l3TunnelConn, error) {
@@ -124,7 +125,7 @@ func (t *L3Tunnel) updateVIP(ips []net.IP) {
 	t.vipMu.Unlock()
 	if changed && t.client != nil {
 		if err := t.client.applyIPUpdate(ipv4); err != nil {
-			t.client.fail(err)
+			t.client.fail("l3_ip_update", err)
 			return
 		}
 		t.vipMu.Lock()
@@ -138,13 +139,17 @@ func (t *L3Tunnel) updateVIP(ips []net.IP) {
 	}
 }
 
+func closeL3Tunnels(conns []*l3TunnelConn) bool {
+	return closeTunnels(conns, func(conn *l3TunnelConn) *tls.Conn { return conn.tlsConn })
+}
+
 func (t *L3Tunnel) Close() {
 	t.closeOnce.Do(func() {
+		t.connsMu.Lock()
+		t.closed = true
 		if t.closeCh != nil {
 			close(t.closeCh)
 		}
-		t.connsMu.Lock()
-		t.closed = true
 		if t.cancelConnect != nil {
 			t.cancelConnect()
 		}
@@ -152,16 +157,13 @@ func (t *L3Tunnel) Close() {
 		for _, conn := range t.conns {
 			conns = append(conns, conn)
 		}
-		conntrackMgrs := make([]*conntrackMgr, 0, len(t.conntrackMgrs))
-		for _, conntrackMgr := range t.conntrackMgrs {
-			conntrackMgrs = append(conntrackMgrs, conntrackMgr)
-		}
-		t.conns = make(map[string]*l3TunnelConn)
-		t.conntrackMgrs = make(map[string]*conntrackMgr)
+		conntrackMgrs := t.conntrackMgrs
+		t.conns = nil
+		t.conntrackMgrs = nil
 		t.connsMu.Unlock()
 
-		for _, conn := range conns {
-			_ = conn.Close()
+		if closeL3Tunnels(conns) && t.client != nil && t.client.diagnostic != nil {
+			defer t.client.diagnostic("l3_close_timeout")
 		}
 		t.workers.Wait()
 		for _, conn := range conns {
@@ -240,10 +242,8 @@ func (t *L3Tunnel) connectConn(nodeGroupID string) (*l3TunnelConn, error) {
 func (t *L3Tunnel) getConntrackMgr(nodeGroupID string) (*conntrackMgr, error) {
 	t.connsMu.Lock()
 	defer t.connsMu.Unlock()
-	select {
-	case <-t.closeCh:
+	if t.closed {
 		return nil, net.ErrClosed
-	default:
 	}
 	if t.conntrackMgrs == nil {
 		t.conntrackMgrs = make(map[string]*conntrackMgr)
@@ -256,7 +256,7 @@ func (t *L3Tunnel) getConntrackMgr(nodeGroupID string) (*conntrackMgr, error) {
 	return manager, nil
 }
 
-func (t *L3Tunnel) evictConn(nodeGroupID string, conn *l3TunnelConn) {
+func (t *L3Tunnel) evictConn(nodeGroupID string, conn *l3TunnelConn, cause error) {
 	t.connsMu.Lock()
 	removed := false
 	if existing := t.conns[nodeGroupID]; existing == conn {
@@ -265,13 +265,17 @@ func (t *L3Tunnel) evictConn(nodeGroupID string, conn *l3TunnelConn) {
 	}
 	t.connsMu.Unlock()
 	if removed {
-		_ = conn.Close()
+		_ = conn.closeWithCause(cause)
+		// The first close wins. A planned node switch or stop carries no failure.
+		if conn.closeCause != nil && t.client != nil {
+			t.client.report("tunnel", "failed", conn.closeCause)
+		}
 	}
 }
 
 func (t *L3Tunnel) evictStaleConns(bestNodes map[string]string, majorNodeGroup string) {
 	t.connsMu.Lock()
-	stale := make([]*l3TunnelConn, 0)
+	var stale []*l3TunnelConn
 	for group, conn := range t.conns {
 		addr := bestNodes[group]
 		if addr == "" {
@@ -284,28 +288,32 @@ func (t *L3Tunnel) evictStaleConns(bestNodes map[string]string, majorNodeGroup s
 	}
 	t.connsMu.Unlock()
 
-	for _, conn := range stale {
-
-		_ = conn.Close()
+	if closeL3Tunnels(stale) && t.client != nil && t.client.diagnostic != nil {
+		t.client.diagnostic("l3_retire_timeout")
 	}
 }
 
 func (t *L3Tunnel) forwardFromConn(nodeGroupID string, conn *l3TunnelConn) {
+forward:
 	for {
-		pkt, err := conn.ReadPacket()
-		if err != nil {
-			t.evictConn(nodeGroupID, conn)
-			t.startReconnect(nodeGroupID)
-			return
+		var pkt *inboundFrame
+		select {
+		case pkt = <-conn.incoming:
+		case <-conn.closeCh:
+			break forward
 		}
 		select {
 		case t.dataChan <- pkt:
 		case <-t.closeCh:
+			pkt.release()
 			return
 		case <-conn.closeCh:
-			return
+			pkt.release()
+			break forward
 		}
 	}
+	t.evictConn(nodeGroupID, conn, nil)
+	t.startReconnect(nodeGroupID)
 }
 
 func (t *L3Tunnel) startReconnect(nodeGroupID string) {
@@ -347,8 +355,9 @@ func (t *L3Tunnel) connectWithRetry(nodeGroupID string, call *l3TunnelConnectCal
 		budget.attempts = 0
 	}
 	t.connsMu.Unlock()
-	if budget.attempts == 5 {
-		t.client.fail(net.ErrClosed)
+	const maxRecoveryAttempts = 5
+	if budget.attempts >= maxRecoveryAttempts {
+		t.client.fail(fmt.Sprintf("l3_reconnect_exhausted attempts=%d", budget.attempts), net.ErrClosed)
 		t.finishConnect(nodeGroupID, call, nil, net.ErrClosed)
 		return
 	}
@@ -357,7 +366,7 @@ func (t *L3Tunnel) connectWithRetry(nodeGroupID string, call *l3TunnelConnectCal
 		interval = defaultReconnectInterval
 	}
 	interval = min(interval, 30*time.Second)
-	for attempt := budget.attempts; attempt < 5; attempt++ {
+	for attempt := budget.attempts; attempt < maxRecoveryAttempts; attempt++ {
 		if !immediate || attempt > 0 {
 			timer := time.NewTimer(min(30*time.Second, interval*time.Duration(1<<attempt)))
 			select {
@@ -378,16 +387,16 @@ func (t *L3Tunnel) connectWithRetry(nodeGroupID string, call *l3TunnelConnectCal
 			}
 		}
 		budget.attempts = attempt + 1
-		t.client.report("tunnel", "running")
+		t.client.report("tunnel", "running", nil)
 		conn, err := t.connectConn(nodeGroupID)
 		if errors.Is(err, auth.ErrSessionInvalid) {
-			t.client.fail(err)
+			t.client.fail(fmt.Sprintf("l3_connect attempt=%d", budget.attempts), err)
 			t.finishConnect(nodeGroupID, call, nil, err)
 			return
 		}
 		if err == nil {
 			budget.readyAt = time.Now()
-			t.client.report("tunnel", "succeeded")
+			t.client.report("tunnel", "succeeded", nil)
 			t.finishConnect(nodeGroupID, call, conn, nil)
 			return
 		}
@@ -396,9 +405,9 @@ func (t *L3Tunnel) connectWithRetry(nodeGroupID string, call *l3TunnelConnectCal
 			t.finishConnect(nodeGroupID, call, nil, context.Canceled)
 			return
 		}
-		t.client.report("tunnel", "failed")
-		if attempt == 4 || !client.RetryableTransportError(err) {
-			t.client.fail(err)
+		t.client.report("tunnel", "failed", err)
+		if budget.attempts >= maxRecoveryAttempts || !client.RetryableTransportError(err) {
+			t.client.fail(fmt.Sprintf("l3_connect attempt=%d", budget.attempts), err)
 			t.finishConnect(nodeGroupID, call, nil, err)
 			return
 		}
@@ -410,20 +419,17 @@ func (t *L3Tunnel) finishConnect(nodeGroupID string, call *l3TunnelConnectCall, 
 	if t.connecting[nodeGroupID] != call {
 		t.connsMu.Unlock()
 		if conn != nil {
-			_ = conn.Close()
+			_ = conn.closeWithCause(context.Canceled)
+			conn.Wait()
 		}
 		return
 	}
 	delete(t.connecting, nodeGroupID)
-	if err == nil {
-		select {
-		case <-t.closeCh:
-			err = net.ErrClosed
-		default:
-			t.conns[nodeGroupID] = conn
-		}
+	if err == nil && t.closed {
+		err = net.ErrClosed
 	}
 	if err == nil {
+		t.conns[nodeGroupID] = conn
 		t.workers.Add(1)
 	}
 	call.conn = conn
@@ -431,14 +437,15 @@ func (t *L3Tunnel) finishConnect(nodeGroupID string, call *l3TunnelConnectCall, 
 	close(call.done)
 	t.connsMu.Unlock()
 	if err != nil && conn != nil {
-		_ = conn.Close()
+		_ = conn.closeWithCause(err)
+		conn.Wait()
 	} else if err == nil {
 		go func() {
 			defer t.workers.Done()
 			defer conn.Wait()
 			defer func() {
 				if recover() != nil {
-					t.client.fail(errors.New("L3 forwarding panicked"))
+					t.client.fail("l3_forward_panicked", errors.New("L3 forwarding panicked"))
 					_ = conn.Close()
 				}
 			}()
@@ -452,7 +459,7 @@ func (t *L3Tunnel) runConnect(group string, call *l3TunnelConnectCall, immediate
 	defer func() {
 		if recover() != nil {
 			err := errors.New("L3 connection worker panicked")
-			t.client.fail(err)
+			t.client.fail("l3_connect_panicked", err)
 			t.finishConnect(group, call, nil, err)
 		}
 	}()

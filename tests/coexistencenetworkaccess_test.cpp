@@ -83,6 +83,7 @@ public:
     explicit Native(SystemProxySession *proxy) : proxy(proxy) {}
     void prepare(const QUuid &id) override { ++prepares; emit prepared(id, {}); }
     void activate(const QUuid &id, const ConnectionOptions &) override { ++activations; emit ready(id, {}); }
+    std::optional<bool> hasDnsRule(const QString &name) const override { return name=="campus.test"; }
     void stop(const QUuid &id) override {
         check(!proxy->isBusy() && !proxy->needsCleanup(), "native capture released before browser restoration");
         ++stops; emit quiesced(id); emit stopped(id, {});
@@ -120,6 +121,8 @@ void followsSwitchesAndRestarts() {
     Fixture f; f.start(); until([&] { return f.ready == 1; });
     check(f.backend->applies == 1 && f.proxy.isEnabled() && f.core.selected && f.core.lastManaged,
           "startup did not install one owned frontend and select Clash");
+    check(f.access.hasDnsRule("campus.test")==true && f.access.hasDnsRule("other.test")==false,
+          "browser proxy coexistence preserves native DNS evidence");
     check(f.backend->installed.httpPort == 19381 && f.backend->installed.socksPort == 19380,
           "handoff did not use active core listeners");
     f.change({}); until([&] { return !f.proxy.needsCleanup(); });
@@ -146,6 +149,7 @@ void followsSwitchesAndRestarts() {
           "Clash shutdown restored a dead proxy port instead of retaining direct frontend service");
     f.access.stop(f.attempt); until([&] { return f.stopped == 1; });
     check(!f.errors && f.quiesced == 1 && f.native->stops == 1 && !f.proxy.needsCleanup(), "orderly disconnect left ownership");
+    check(!f.access.hasDnsRule("campus.test").has_value(), "released DNS ownership is unavailable");
 }
 void retainsRestoreResponsibility() {
     Fixture f; f.start(); until([&] { return f.ready == 1; });
@@ -165,6 +169,7 @@ void pausesNetworkObservationBeforeBrowserRestore() {
     f.backend->blockClear = true;
     f.access.stop(f.attempt);
     until([&] { return f.backend->entered.tryAcquire(); });
+    check(f.access.recoveryStep() == "proxy.Disable", "waiting on proxy restoration must be distinguishable from native cleanup");
     const bool paused = f.policy.isBusy() && !f.policy.refresh() && f.core.networkReads == reads;
     f.backend->release.release();
     until([&] { return f.stopped == 1; });

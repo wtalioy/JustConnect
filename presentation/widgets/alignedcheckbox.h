@@ -19,7 +19,10 @@ protected:
 
         QStyleOptionButton part=option;
         const auto indicator=style()->subElementRect(QStyle::SE_CheckBoxIndicator,&option,this);
-        const auto caption = style()->subElementRect(QStyle::SE_CheckBoxContents, &option, this);
+        const auto contents = style()->subElementRect(QStyle::SE_CheckBoxContents, &option, this);
+        // Keep the optical alignment pass local to the label even in a full-width row.
+        const auto caption = QStyle::alignedRect(option.direction, Qt::AlignLeft,
+            QSize(qMin(contents.width(), sizeHint().width()), contents.height()), contents);
         const auto dpr = devicePixelRatioF();
         const auto toPixels = painter.deviceTransform();
         const auto fromPixels = toPixels.inverted();

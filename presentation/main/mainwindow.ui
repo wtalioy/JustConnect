@@ -3,6 +3,9 @@
  <class>MainWindow</class>
  <widget class="QMainWindow" name="MainWindow">
   <widget class="QWidget" name="centralWidget">
+   <property name="focusPolicy">
+    <enum>Qt::ClickFocus</enum>
+   </property>
    <layout class="QVBoxLayout" name="pageLayout">
     <property name="spacing">
      <number>0</number>
@@ -80,8 +83,8 @@
            </property>
            <property name="iconSize">
             <size>
-             <width>22</width>
-             <height>22</height>
+             <width>20</width>
+             <height>20</height>
             </size>
            </property>
            <property name="popupMode">
@@ -107,8 +110,8 @@
            </property>
            <property name="iconSize">
             <size>
-             <width>20</width>
-             <height>20</height>
+             <width>18</width>
+             <height>18</height>
             </size>
            </property>
            <property name="popupMode">
@@ -132,56 +135,40 @@
         <verstretch>0</verstretch>
        </sizepolicy>
       </property>
-      <layout class="QVBoxLayout" name="homeBodyLayout">
+      <layout class="QVBoxLayout" name="homeBodyLayout" stretch="4,0,0,0,0,0,3,0,1">
        <property name="leftMargin">
-        <number>16</number>
+        <number>0</number>
        </property>
        <property name="topMargin">
         <number>0</number>
        </property>
        <property name="rightMargin">
-        <number>16</number>
+        <number>0</number>
        </property>
        <property name="bottomMargin">
-        <number>16</number>
+        <number>8</number>
        </property>
        <property name="spacing">
-        <number>20</number>
+        <number>12</number>
        </property>
        <item>
         <spacer name="topSpacer">
          <property name="orientation">
           <enum>Qt::Vertical</enum>
          </property>
+         <property name="sizeType">
+          <enum>QSizePolicy::MinimumExpanding</enum>
+         </property>
          <property name="sizeHint">
           <size>
            <width>0</width>
-           <height>16</height>
+           <height>8</height>
           </size>
          </property>
         </spacer>
        </item>
        <item alignment="Qt::AlignHCenter">
-        <widget class="QLabel" name="statusIndicator">
-         <property name="minimumSize">
-          <size>
-           <width>72</width>
-           <height>72</height>
-          </size>
-         </property>
-         <property name="maximumSize">
-          <size>
-           <width>72</width>
-           <height>72</height>
-          </size>
-         </property>
-         <property name="alignment">
-          <set>Qt::AlignCenter</set>
-         </property>
-         <property name="pixmap">
-          <pixmap>:/resource/connection.svg</pixmap>
-         </property>
-        </widget>
+        <widget class="ConnectionIndicator" name="statusIndicator"/>
        </item>
        <item>
         <widget class="QLabel" name="statusTitleLabel">
@@ -209,68 +196,30 @@
          </property>
         </widget>
        </item>
+       <item>
+        <spacer name="actionSpacing">
+         <property name="orientation">
+          <enum>Qt::Vertical</enum>
+         </property>
+         <property name="sizeType">
+          <enum>QSizePolicy::Preferred</enum>
+         </property>
+         <property name="sizeHint">
+          <size>
+           <width>0</width>
+           <height>16</height>
+          </size>
+         </property>
+        </spacer>
+       </item>
        <item alignment="Qt::AlignHCenter">
-        <widget class="QWidget" name="connectionActionRow">
-         <layout class="QHBoxLayout" name="connectionActions">
-          <property name="leftMargin">
-           <number>0</number>
-          </property>
-          <property name="topMargin">
-           <number>16</number>
-          </property>
-          <property name="rightMargin">
-           <number>0</number>
-          </property>
-          <property name="bottomMargin">
-           <number>0</number>
-          </property>
-          <property name="spacing">
-           <number>8</number>
-          </property>
-          <item>
-           <widget class="QPushButton" name="connectButton">
-            <property name="text">
-             <string>Connect</string>
-            </property>
-            <property name="default">
-             <bool>true</bool>
-            </property>
-            <property name="minimumSize">
-             <size>
-              <width>152</width>
-              <height>0</height>
-             </size>
-            </property>
-           </widget>
-          </item>
-          <item>
-           <widget class="QPushButton" name="detailsButton">
-            <property name="toolTip">
-             <string>Details</string>
-            </property>
-            <property name="accessibleName">
-             <string>Connection details</string>
-            </property>
-            <property name="flat">
-             <bool>true</bool>
-            </property>
-            <property name="autoDefault">
-             <bool>false</bool>
-            </property>
-            <property name="icon">
-             <iconset>
-              <normaloff>:/resource/activity.svg</normaloff>
-             </iconset>
-            </property>
-            <property name="iconSize">
-             <size>
-              <width>22</width>
-              <height>22</height>
-             </size>
-            </property>
-           </widget>
-          </item>
-         </layout>
+        <widget class="QPushButton" name="connectButton">
+         <property name="text">
+          <string>Connect</string>
+         </property>
+         <property name="default">
+          <bool>true</bool>
+         </property>
         </widget>
        </item>
        <item>
@@ -278,10 +227,59 @@
          <property name="orientation">
           <enum>Qt::Vertical</enum>
          </property>
+         <property name="sizeType">
+          <enum>QSizePolicy::MinimumExpanding</enum>
+         </property>
          <property name="sizeHint">
           <size>
            <width>0</width>
+           <height>8</height>
+          </size>
+         </property>
+        </spacer>
+       </item>
+       <item alignment="Qt::AlignHCenter">
+        <widget class="QPushButton" name="detailsButton">
+         <property name="text">
+          <string>Details</string>
+         </property>
+         <property name="toolTip">
+          <string>Connection details</string>
+         </property>
+         <property name="accessibleName">
+          <string>Connection details</string>
+         </property>
+         <property name="flat">
+          <bool>true</bool>
+         </property>
+         <property name="layoutDirection">
+          <enum>Qt::RightToLeft</enum>
+         </property>
+         <property name="icon">
+          <iconset>
+           <normaloff>:/resource/chevron-right.svg</normaloff>
+          </iconset>
+         </property>
+         <property name="iconSize">
+          <size>
+           <width>16</width>
            <height>16</height>
+          </size>
+         </property>
+         <property name="autoDefault">
+          <bool>false</bool>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <spacer name="footerSpacer">
+         <property name="orientation">
+          <enum>Qt::Vertical</enum>
+         </property>
+         <property name="sizeHint">
+          <size>
+           <width>0</width>
+           <height>0</height>
           </size>
          </property>
         </spacer>
@@ -412,6 +410,11 @@
  </widget>
  <customwidgets>
   <customwidget>
+   <class>ConnectionIndicator</class>
+   <extends>QWidget</extends>
+   <header>presentation/widgets/connectionindicator.h</header>
+  </customwidget>
+  <customwidget>
    <class>ProfileMenuButton</class>
    <extends>QToolButton</extends>
    <header>presentation/widgets/profilemenubutton.h</header>
@@ -422,6 +425,7 @@
  </resources>
  <connections />
  <tabstops>
+  <tabstop>centralWidget</tabstop>
   <tabstop>connectButton</tabstop>
   <tabstop>detailsButton</tabstop>
   <tabstop>profileMenuButton</tabstop>

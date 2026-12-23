@@ -49,7 +49,18 @@ def build_native(native, target):
 
 
 def verify_native_dns(native, output, arch):
-    subprocess.run([str(native / 'windows_dnsreader_test.exe'), '--self-test'], check=True, timeout=10)
+    reader = str(native / 'windows_dnsreader_test.exe')
+    subprocess.run([reader, '--self-test'], check=True, timeout=10)
+    for option, retries, error in (('--transient-nrpt', 1, None), ('--failed-nrpt', 1, b'code 1;'),
+                                   ('--denied-nrpt', 0, b'code 2: permission denied;')):
+        result = subprocess.run([reader, option], capture_output=True, timeout=10)
+        if result.stderr.count(b'JCDNS phase=nrpt_retry ') != retries:
+            raise RuntimeError(f'{option} did not respect the NRPT retry limit')
+        if error:
+            if not result.returncode or result.stdout or error not in result.stderr:
+                raise RuntimeError(f'{option} lost the provider error or published partial DNS data')
+        elif result.returncode or 'nrpt' not in json.loads(result.stdout):
+            raise RuntimeError('Transient NRPT failure prevented a complete DNS snapshot')
     spec = importlib.util.spec_from_file_location('verify_package', ROOT / 'scripts/verify-package.py')
     package = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(package)

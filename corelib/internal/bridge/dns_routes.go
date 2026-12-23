@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"net/netip"
+	"slices"
 	"time"
 )
 
@@ -17,7 +18,7 @@ type pendingDNSRoutes struct {
 // One request owns the event slot until acknowledged, expired or cancelled.
 func (s *Session) publishDNSRoutes(parent context.Context, generation uint64, addresses []netip.Addr, exclude bool, wait time.Duration) Status {
 	s.mu.Lock()
-	if !s.running || s.stopping || generation != s.generation {
+	if !s.accepting() || generation != s.generation {
 		s.mu.Unlock()
 		return Cancelled
 	}
@@ -41,7 +42,7 @@ func (s *Session) publishDNSRoutes(parent context.Context, generation uint64, ad
 		s.mu.Unlock()
 		return Timeout
 	}
-	if ctx.Err() != nil || !s.running || s.stopping || generation != s.generation {
+	if ctx.Err() != nil || !s.accepting() || generation != s.generation {
 		s.mu.Unlock()
 		return Cancelled
 	}
@@ -49,29 +50,14 @@ func (s *Session) publishDNSRoutes(parent context.Context, generation uint64, ad
 		s.mu.Unlock()
 		return Limit
 	}
+	// Recheck after serialization: an earlier original reply may have withdrawn this address.
+	if !exclude && s.protocol != nil && !s.protocol.CanCaptureDNS(addresses, s.policy) {
+		s.mu.Unlock()
+		return NetworkFailure
+	}
 	values := make([]string, len(addresses))
 	for index, address := range addresses {
 		values[index] = address.String()
-	}
-	// Recheck after serialization: an earlier original reply may have withdrawn this address.
-	if !exclude && s.protocol != nil {
-		wanted := make(map[string]struct{}, len(values))
-		for _, address := range values {
-			wanted[address] = struct{}{}
-		}
-		for name, original := range s.protocol.OriginalDNSRecords() {
-			if s.policy != nil {
-				if allowed, protected := s.policy.CampusNameAllowed(name); protected && allowed {
-					continue
-				}
-			}
-			for _, address := range original {
-				if _, found := wanted[address]; found {
-					s.mu.Unlock()
-					return NetworkFailure
-				}
-			}
-		}
 	}
 	s.nextRequest++
 	pending := &pendingDNSRoutes{id: s.nextRequest, ctx: ctx, result: make(chan bool, 1)}
@@ -89,9 +75,7 @@ func (s *Session) publishDNSRoutes(parent context.Context, generation uint64, ad
 		}
 		for index, item := range s.queue {
 			if item.request == pending.id {
-				copy(s.queue[index:], s.queue[index+1:])
-				s.queue[len(s.queue)-1] = queued{}
-				s.queue = s.queue[:len(s.queue)-1]
+				s.queue = slices.Delete(s.queue, index, index+1)
 				break
 			}
 		}
@@ -123,18 +107,13 @@ func (e *Engine) AcknowledgeDNSRoutes(handle, generation, request uint64, applie
 	if generation == 0 || request == 0 {
 		return InvalidArgument
 	}
-	s := e.lookup(handle)
-	if s == nil {
-		return InvalidHandle
+	s, status := e.lockRequest(handle, generation)
+	if status != OK {
+		return status
 	}
-	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.destroyed {
-		return InvalidHandle
-	}
 	pending := s.dnsRoutes
-	if !s.running || s.stopping || s.generation != generation || pending == nil ||
-		pending.id != request || pending.ctx.Err() != nil || !pending.delivered {
+	if pending == nil || pending.id != request || pending.ctx.Err() != nil || !pending.delivered {
 		return StaleRequest
 	}
 	s.dnsRoutes = nil

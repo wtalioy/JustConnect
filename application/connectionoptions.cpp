@@ -2,6 +2,18 @@
 #include "application/defaultsettings.h"
 #include <QSettings>
 
+namespace {
+template <typename Settings>
+RoutingMode readRoutingMode(const Settings &settings) {
+    return settings.value(DefaultSettings::RoutingModeKey).toString()==DefaultSettings::LocalProxyMode
+        ? RoutingMode::LocalProxy : RoutingMode::Automatic;
+}
+}
+
+RoutingMode SavedConnectionService::routingMode(const QSettings &settings) {
+    return readRoutingMode(settings);
+}
+
 ConnectionOptions SavedConnectionService::load(const QSettings &settings) {
     return load(DefaultSettings::publicValues(settings));
 }
@@ -25,12 +37,16 @@ ConnectionOptions SavedConnectionService::load(const QVariantMap &settings) {
     p.dns.domainDnsRules=settings.value(DefaultSettings::DomainDnsRules).toString();
     p.dns.ttl=settings.value("JustConnect/DNSTTL",p.dns.ttl).toInt();
     p.dns.disableRemoteDns=settings.value("JustConnect/DisableRemoteDNS",p.dns.disableRemoteDns).toBool();
-    const auto bind=[](int port) { return port ? "127.0.0.1:"+QString::number(port) : QString(); };
-    p.proxy.socksBind=bind(settings.value(DefaultSettings::SocksPortKey,DefaultSettings::DefaultSocksPort).toInt());
-    p.proxy.httpBind=bind(settings.value(DefaultSettings::HTTPPortKey,DefaultSettings::DefaultHTTPPort).toInt());
-    p.proxy.additionalClashTargets=settings.value(DefaultSettings::AdditionalClashTargets).toString();
-    if (settings.value(DefaultSettings::RoutingModeKey).toString()==DefaultSettings::LocalProxyMode)
-        p.routingMode=RoutingMode::LocalProxy;
+    p.routingMode=readRoutingMode(settings);
+    if (p.routingMode==RoutingMode::LocalProxy) {
+        const auto bind=[](int port) { return port ? "127.0.0.1:"+QString::number(port) : QString(); };
+        p.proxy.socksBind=bind(settings.value(DefaultSettings::SocksPortKey,DefaultSettings::DefaultSocksPort).toInt());
+        p.proxy.httpBind=bind(settings.value(DefaultSettings::HTTPPortKey,DefaultSettings::DefaultHTTPPort).toInt());
+        p.proxy.additionalClashTargets=settings.value(DefaultSettings::AdditionalClashTargets).toString();
+    } else {
+        // Browser coexistence uses both published endpoints, independent of manual proxy preferences.
+        p.proxy.socksBind=p.proxy.httpBind="127.0.0.1:0";
+    }
     p.keepAlive.mode=settings.value("JustConnect/KeepAliveMode",p.keepAlive.mode).toString();
     p.keepAlive.url=settings.value("JustConnect/KeepAliveURL").toString();
     p.behavior.bindInterface=settings.value("JustConnect/BindInterface").toString();

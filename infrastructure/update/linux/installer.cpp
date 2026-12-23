@@ -46,19 +46,23 @@ int sealPackage(const UpdatePackage &package,const QString &path)
     return descriptor;
 }
 
-bool installPackage(const UpdatePackage &package,const QString &path)
+QString installPackage(const UpdatePackage &package,const QString &path)
 {
     const auto descriptor=sealPackage(package,path);
-    if (descriptor<0) return false;
+    if (descriptor<0) return VerificationFailed;
     const auto closeStage=qScopeGuard([descriptor] { close(descriptor); });
     // The elevated package manager opens these exact immutable bytes after authorization.
     const auto sealedPath="/proc/"+QString::number(QCoreApplication::applicationPid())+"/fd/"+QString::number(descriptor);
-    return QProcess::execute("/usr/bin/pkexec",{"/usr/bin/dpkg","--install",sealedPath})==0;
+    switch (QProcess::execute("/usr/bin/pkexec",{"/usr/bin/dpkg","--install",sealedPath})) {
+    case 0: return {};
+    case 126: return AuthorizationCancelled; // pkexec(1): dismissed authorization dialog
+    case 127: return AuthorizationFailed;
+    default: return InstallFailed;
+    }
 }
 
-bool reopen(bool updateSucceeded)
+bool reopen(const QStringList &arguments)
 {
-    return QProcess::startDetached(QCoreApplication::applicationFilePath(),
-        updateSucceeded ? QStringList{} : QStringList{FailedOption});
+    return QProcess::startDetached(QCoreApplication::applicationFilePath(),arguments);
 }
 }

@@ -1,8 +1,6 @@
 #include "ui_graphcaptchawindow.h"
 #include "graphcaptchawindow.h"
 #include <QEvent>
-#include <QIcon>
-#include <QStyle>
 
 #include "captchacanvas.h"
 
@@ -12,10 +10,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QLineEdit>
-#include "presentation/presentationhelpers.h"
 #include <QPushButton>
-
-using PresentationHelpers::PromptDialog;
 
 GraphCaptchaWindow::GraphCaptchaWindow(QWidget *parent) : QDialog(parent), ui(new Ui::GraphCaptchaWindow)
 {
@@ -24,13 +19,15 @@ GraphCaptchaWindow::GraphCaptchaWindow(QWidget *parent) : QDialog(parent), ui(ne
     setWindowModality(Qt::WindowModal);
     setAttribute(Qt::WA_DeleteOnClose);
     auto *reset=ui->buttonBox->button(QDialogButtonBox::Reset);
-    reset->setIcon(QIcon(":/resource/undo.svg"));reset->setIconSize(QSize(18,18));reset->setProperty("iconOnly",true);reset->setAutoDefault(false);reset->setFlat(true);
-    reset->style()->unpolish(reset);reset->style()->polish(reset);
-    updatePrompt();
-
-    connect(ui->buttonBox->button(QDialogButtonBox::Reset), &QAbstractButton::clicked, [&]() {
-        ui->canvas->clearAll();
+    reset->setAutoDefault(false);
+    ui->buttonBox->setTranslation([this,reset] {
+        ui->buttonBox->button(QDialogButtonBox::Ok)->setText(tr("Verify"));
+        reset->setText(tr("Clear"));
+        reset->setAccessibleName(tr("Clear points"));
     });
+    connect(ui->codeEdit, &QLineEdit::textChanged, this, &GraphCaptchaWindow::validate);
+    connect(ui->canvas, &CaptchaCanvas::pointsChanged, this, &GraphCaptchaWindow::validate);
+    connect(reset, &QAbstractButton::clicked, ui->canvas, &CaptchaCanvas::clearAll);
 }
 
 GraphCaptchaWindow::~GraphCaptchaWindow()
@@ -56,45 +53,30 @@ void GraphCaptchaWindow::setGraph(const QByteArray &image, bool useTextInput)
                 graph = QPixmap::fromImage(reader.read());
         }
     }
+    const bool loaded=!graph.isNull();
     ui->canvas->setImage(graph);
+    ui->canvas->setVisible(loaded);
     ui->canvas->setEnabled(!textInputMode);
-    updatePrompt();
-    ui->codeEdit->setVisible(textInputMode);
-    ui->buttonBox->button(QDialogButtonBox::Reset)->setVisible(!textInputMode);
-    if (textInputMode)
-    {
-        ui->codeEdit->clear();
-        ui->codeEdit->setFocus();
-    } else {
-        ui->canvas->setFocus();
-    }
+    ui->codeEdit->clear();
+    ui->codeEdit->setVisible(loaded && textInputMode);
+    ui->buttonBox->button(QDialogButtonBox::Reset)->setVisible(loaded && !textInputMode);
+    ui->buttonBox->button(QDialogButtonBox::Ok)->setVisible(loaded);
+    validate();
+    if (!loaded) resize(width(), sizeHint().height());
+    else if (textInputMode) ui->codeEdit->setFocus();
+    else ui->canvas->setFocus();
 }
 
 void GraphCaptchaWindow::accept()
 {
-    if (ui->canvas->image().isNull())
-    {
-        PresentationHelpers::showMessage(this, tr("Image verification"), tr("The verification image could not be loaded. Retry the connection."),PromptDialog::Tone::Warning);
-        return;
-    }
+    if (!validate()) return;
 
     if (textInputMode)
     {
-        const QString code = ui->codeEdit->text().trimmed();
-        if (code.isEmpty())
-        {
-            PresentationHelpers::showMessage(this, tr("Image verification"), tr("Enter the characters shown in the image."),PromptDialog::Tone::Warning);
-            ui->codeEdit->setFocus();
-            return;
-        }
-        emit finishCaptcha({{"code", code}});
+        emit finishCaptcha({{"code", ui->codeEdit->text().trimmed()}});
     }
     else
     {
-        if (ui->canvas->pointsPx().isEmpty() || ui->canvas->pointsPx().size() > JC_MAX_AUTH_POINTS) {
-            PresentationHelpers::showMessage(this, tr("Image verification"), tr("Select the points requested in the image."),PromptDialog::Tone::Warning);
-            return;
-        }
         QJsonObject obj;
         QJsonArray points;
         for (const auto &point : ui->canvas->pointsPx())
@@ -113,13 +95,25 @@ void GraphCaptchaWindow::accept()
 void GraphCaptchaWindow::changeEvent(QEvent *event)
 {
     QDialog::changeEvent(event);
-    if (event->type()==QEvent::LanguageChange) {ui->retranslateUi(this);updatePrompt();}
+    if (event->type()==QEvent::LanguageChange) {ui->retranslateUi(this);validate();}
 }
 
-void GraphCaptchaWindow::updatePrompt()
+bool GraphCaptchaWindow::validate()
 {
-    auto *reset=ui->buttonBox->button(QDialogButtonBox::Reset);
-    reset->setText({});reset->setToolTip(tr("Clear points"));reset->setAccessibleName(tr("Clear points"));
-    ui->codeLabel->setVisible(true);
-    ui->codeLabel->setText(textInputMode?tr("Enter the characters in the image."):tr("Select the requested points. Arrow keys move; Space selects."));
+    const auto count=ui->canvas->pointsPx().size();
+    ui->buttonBox->button(QDialogButtonBox::Reset)->setEnabled(count>0);
+    bool ready=false;
+    if (ui->canvas->image().isNull()) {
+        ui->codeLabel->setText(tr("The verification image could not be loaded. Retry the connection."));
+    } else if (textInputMode) {
+        const auto code=ui->codeEdit->text().trimmed();
+        const bool tooLong=code.toUtf8().size()>JC_MAX_AUTH_CODE;
+        ui->codeLabel->setText(tooLong ? tr("Verification code is too long") : tr("Enter the characters in the image."));
+        ready=!code.isEmpty() && !tooLong;
+    } else {
+        ui->codeLabel->setText(tr("Select the requested points. Arrow keys move; Space selects."));
+        ready=count>0 && count<=JC_MAX_AUTH_POINTS;
+    }
+    ui->buttonBox->button(QDialogButtonBox::Ok)->setEnabled(ready);
+    return ready;
 }

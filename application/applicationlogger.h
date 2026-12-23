@@ -13,6 +13,8 @@ public:
     explicit ApplicationLogger(QObject *parent = nullptr);
     ~ApplicationLogger() override;
 
+    static QString startMessage();
+    static QString endMessage();
     void appendCoreOutput(const QString &output);
 
 signals:
@@ -25,9 +27,7 @@ private:
         const QString &message
     );
 
-    void appendQtMessage(QtMsgType type, const QString &message);
-    void appendMessage(const QString &prefix, const QString &message);
-    void publishEntry(const QString &entry);
+    void publishEntry(QString entry);
     void writeStandardOutput(const QString &output);
 
     QTextStream standardOutput;

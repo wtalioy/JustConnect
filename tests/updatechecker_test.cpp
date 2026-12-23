@@ -8,11 +8,10 @@
 #include <QJsonObject>
 
 #include "infrastructure/update/updatechecker.h"
+#include "infrastructure/update/updateinstaller.h"
 #include "application/applicationconstants.h"
 
-#ifdef Q_OS_MACOS
-namespace UpdateInstaller { bool installPackage(const UpdatePackage &,const QString &path); }
-#elif defined(Q_OS_LINUX)
+#ifdef Q_OS_LINUX
 #include <QTemporaryFile>
 #include <fcntl.h>
 #include <unistd.h>
@@ -174,7 +173,8 @@ bool sealsVerifiedLinuxPackage()
         && pwrite(descriptor,"x",1,0)<0;
     close(descriptor);
     package.sha256[0]=char(package.sha256[0]^1);
-    return valid && UpdateInstaller::sealPackage(package,file.fileName())<0;
+    return valid && UpdateInstaller::sealPackage(package,file.fileName())<0
+        && UpdateInstaller::installPackage(package,file.fileName())==UpdateInstaller::VerificationFailed;
 }
 #endif
 }
@@ -190,7 +190,7 @@ int main(int argc, char *argv[])
         QCryptographicHash digest(QCryptographicHash::Sha256);
         if (!image.open(QIODevice::ReadOnly) || !digest.addData(&image)) return 1;
         const UpdatePackage package{arguments[3],{}, {},digest.result(),image.size()};
-        return UpdateInstaller::installPackage(package,arguments[2]) ? 0 : 1;
+        return UpdateInstaller::installPackage(package,arguments[2]).isEmpty() ? 0 : 1;
     }
 #endif
     if (!coalescesChecksAndAllowsRetry())

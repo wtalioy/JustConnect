@@ -78,6 +78,10 @@ function(justconnect_system_integration TARGET)
         target_link_libraries(${TARGET} PUBLIC justconnect_macos_network_helper
             PRIVATE "-framework Foundation" "-framework ServiceManagement" "-framework SystemConfiguration")
     else()
+        # WebKitGTK already requires GIO. Use its error domains even with optional libsecret.
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)
+        target_link_libraries(${TARGET} PRIVATE PkgConfig::GIO)
         # Proxy coexistence reads dconf through direct GSettings watches and writes through proxyapi.h.
         target_sources(${TARGET} PRIVATE "${REPO}/infrastructure/process/command.cpp"
             "${REPO}/infrastructure/dns/linux/dnssnapshot.cpp"

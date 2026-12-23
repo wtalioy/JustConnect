@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDialog>
+#include <QJsonObject>
 #include <QStringList>
 #include <QTimer>
 #include <memory>
@@ -19,22 +20,26 @@ public:
     ~ConnectionDetailsDialog() override;
     void openDetails();
     void openLogFile();
-    void resetLog(const QString &connectionName, const QString &configurationPath);
+    void resetLog();
+    void setClashDestinations(const QJsonObject &destinations);
     void setConnectionSummary(const QString &summary);
-    void setConnectionStatus(const QString &status);
 signals:
     void networkProtectionRequested();
 protected:
     void changeEvent(QEvent *event) override;
 private:
+    void setupUi();
     void updateDiagnostics();
+    void updateRoute();
     void flushLog();
-    void clearLog();
 
     std::unique_ptr<Ui::ConnectionDetailsDialog> ui;
     ConnectionDiagnostics *diagnostics;
     NetworkPolicySession *policy;
+    QString summary;
+    QJsonObject clashDestinations;
     ApplicationLogFile *logFile;
     QTimer logFlushTimer;
-    QStringList pendingLogEntries;
+    QStringList logEntries;
+    qsizetype pendingLines = 0;
 };

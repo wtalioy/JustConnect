@@ -6,9 +6,12 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
+	"strings"
 
 	"github.com/wtalioy/JustConnect/corelib"
 	"github.com/wtalioy/JustConnect/corelib/client"
+	"github.com/wtalioy/JustConnect/corelib/dial"
+	"github.com/wtalioy/JustConnect/corelib/policy"
 	"github.com/wtalioy/JustConnect/corelib/service"
 )
 
@@ -29,6 +32,7 @@ type resourceSnapshot struct {
 	PrivateIPRanges               [][2]netip.Addr                 `json:"private_ip_ranges,omitempty"`
 	Domains                       map[string][]resourcePermission `json:"domain_resources"`
 	DomainDNSPermissions          map[string][]resourcePermission `json:"domain_dns_permissions,omitempty"`
+	ProxyExportStatus             map[string]string               `json:"proxy_export_status,omitempty"`
 	DNSRecords                    map[string][]string             `json:"dns_records"`
 	CampusDNS                     string                          `json:"campus_dns"`
 	CampusDNSEnabled              bool                            `json:"campus_dns_enabled"`
@@ -63,10 +67,11 @@ func (a resourceActivity) equal(b resourceActivity) bool {
 
 type publishedResources struct {
 	// Rules are immutable. Only the last encoded view is retained.
-	base          resourcesEnvelope
-	activity      resourceActivity
-	data          []byte
-	loadDomainDNS func(context.Context) client.DomainResources
+	base            resourcesEnvelope
+	activity        resourceActivity
+	data            []byte
+	loadProxyExport func(context.Context) (client.DomainResources, map[string]string)
+	describeRoute   func(string, string, int, *policy.ProtectionPolicy) dial.RouteInfo
 }
 
 func encodeResources(snapshot resourcesEnvelope) ([]byte, Status) {
@@ -80,20 +85,24 @@ func encodeResources(snapshot resourcesEnvelope) ([]byte, Status) {
 	return data, OK
 }
 
-func copyPermissions(destination map[string][]resourcePermission, source client.DomainResources) {
+func snapshotPermissions(source client.DomainResources) map[string][]resourcePermission {
+	destination := make(map[string][]resourcePermission, len(source))
+	storage := make([]resourcePermission, source.RuleCount())
 	for domain, rows := range source {
-		permissions := make([]resourcePermission, len(rows))
+		permissions := storage[:len(rows):len(rows)]
+		storage = storage[len(rows):]
 		for i, row := range rows {
 			permissions[i] = resourcePermission{row.Protocol, row.PortMin, row.PortMax}
 		}
 		destination[domain] = permissions
 	}
+	return destination
 }
 
 func (s *Session) setResources(resources corelib.Resources) Status {
 	s.mu.Lock()
 	generation := s.generation
-	if !s.running || s.stopping {
+	if !s.accepting() {
 		s.mu.Unlock()
 		return Cancelled
 	}
@@ -101,7 +110,7 @@ func (s *Session) setResources(resources corelib.Resources) Status {
 	snapshot := resourceSnapshot{
 		IPs:               make([]ipResource, len(resources.IPs)),
 		PrivateIPRanges:   slices.Clone(resources.PrivateIPRanges),
-		Domains:           make(map[string][]resourcePermission, len(resources.Domains)),
+		Domains:           snapshotPermissions(resources.Domains),
 		DNSRecords:        make(map[string][]string, len(resources.DNSRecords)),
 		CampusDNS:         resources.CampusDNS,
 		CampusDNSEnabled:  resources.CampusDNSEnabled,
@@ -115,7 +124,6 @@ func (s *Session) setResources(resources corelib.Resources) Status {
 	for i, row := range resources.IPs {
 		snapshot.IPs[i] = ipResource{row.IPMin.String(), row.IPMax.String(), resourcePermission{row.Protocol, row.PortMin, row.PortMax}}
 	}
-	copyPermissions(snapshot.Domains, resources.Domains)
 	for domain, addresses := range resources.DNSRecords {
 		values := make([]string, len(addresses))
 		for i, address := range addresses {
@@ -127,15 +135,77 @@ func (s *Session) setResources(resources corelib.Resources) Status {
 	data, status := encodeResources(base)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.running || s.stopping || s.generation != generation {
+	if !s.accepting() || s.generation != generation {
 		return Cancelled
 	}
 	s.resourcesStatus = status
 	s.resources = nil
 	if status == OK {
-		s.resources = &publishedResources{base: base, data: data, loadDomainDNS: resources.LoadDomainDNSPermissions}
+		s.resources = &publishedResources{base: base, data: data, loadProxyExport: resources.LoadProxyExport, describeRoute: resources.DescribeRoute}
 	}
 	return status
+}
+
+// The caller holds s.mu.
+func (s *Session) resourceState() Status {
+	if !s.resourceOperation {
+		return Unsupported
+	}
+	return s.resourcesStatus
+}
+
+// DescribeRoute must not invoke loadProxyExport: exporting can start DNS lookups.
+func (e *Engine) DescribeRoute(handle uint64, input []byte) ([]byte, Status) {
+	var request struct {
+		SchemaVersion int    `json:"schema_version"`
+		Generation    uint64 `json:"generation,string"`
+		Host          string `json:"host"`
+		Protocol      string `json:"protocol"`
+		Port          uint16 `json:"port"`
+	}
+	if !decode(input, &request) || request.SchemaVersion != ABIVersion || request.Generation == 0 ||
+		request.Port == 0 || (request.Protocol != "tcp" && request.Protocol != "udp") {
+		return nil, InvalidArgument
+	}
+	host := strings.TrimSuffix(request.Host, ".")
+	if !validHost(host) {
+		return nil, InvalidArgument
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		if ip.Zone() != "" || host != request.Host {
+			return nil, InvalidArgument
+		}
+	} else if strings.Trim(host, ".0123456789") == "" {
+		return nil, InvalidArgument
+	}
+	s, status := e.lockRequest(handle, request.Generation)
+	if status != OK {
+		return nil, status
+	}
+	if status := s.resourceState(); status != OK {
+		s.mu.Unlock()
+		return nil, status
+	}
+	published, protection := s.resources, s.policy
+	s.mu.Unlock()
+	if published.describeRoute == nil {
+		return nil, Unsupported
+	}
+	info := published.describeRoute(strings.ToLower(host), request.Protocol, int(request.Port), protection)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.accepting() || s.generation != request.Generation || s.resources != published || s.policy != protection {
+		return nil, StaleRequest
+	}
+	data, err := json.Marshal(struct {
+		SchemaVersion int    `json:"schema_version"`
+		Generation    uint64 `json:"generation,string"`
+		dial.RouteInfo
+	}{ABIVersion, request.Generation, info})
+	if err != nil || len(data) > MaxOutput {
+		return nil, Internal
+	}
+	return data, OK
 }
 
 // CopyResources reports the required size without touching a short destination.
@@ -143,42 +213,32 @@ func (e *Engine) CopyResources(handle, generation uint64, dst []byte) (int, Stat
 	if generation == 0 {
 		return 0, InvalidArgument
 	}
-	s := e.lookup(handle)
-	if s == nil {
-		return 0, InvalidHandle
+	s, status := e.lockRequest(handle, generation)
+	if status != OK {
+		return 0, status
 	}
-	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.destroyed {
-		return 0, InvalidHandle
-	}
-	if !s.running || s.stopping || s.generation != generation {
-		return 0, StaleRequest
-	}
-	if !s.resourceOperation {
-		return 0, Unsupported
-	}
-	if s.resourcesStatus != OK {
-		return 0, s.resourcesStatus
+	if status := s.resourceState(); status != OK {
+		return 0, status
 	}
 	published := s.resources
-	if published.loadDomainDNS != nil {
+	if published.loadProxyExport != nil {
 		// A DNS lookup can read the current protection policy and must allow Stop to cancel it.
 		ctx := s.ctx
-		permissions := func() client.DomainResources {
+		permissions, results := func() (client.DomainResources, map[string]string) {
 			s.mu.Unlock()
 			defer s.mu.Lock()
-			return published.loadDomainDNS(ctx)
+			return published.loadProxyExport(ctx)
 		}()
-		if s.destroyed || s.stopping || s.resources != published {
+		if !s.accepting() || s.resources != published {
 			return 0, StaleRequest
 		}
-		if len(permissions) == 0 {
+		if len(permissions) == 0 && len(results) == 0 {
 			return copySnapshot(dst, published.data)
 		}
 		view := published.base
-		view.Resources.DomainDNSPermissions = make(map[string][]resourcePermission, len(permissions))
-		copyPermissions(view.Resources.DomainDNSPermissions, permissions)
+		view.Resources.ProxyExportStatus = results
+		view.Resources.DomainDNSPermissions = snapshotPermissions(permissions)
 		data, status := encodeResources(view)
 		if status != OK {
 			return 0, status
@@ -188,12 +248,10 @@ func (e *Engine) CopyResources(handle, generation uint64, dst []byte) (int, Stat
 	var activity resourceActivity
 	if s.captureOperation && s.protocol != nil {
 		// A publication hold ends only after its DNS binding exists; read the hold side first.
-		activity = resourceActivity{
-			active:    s.protocol.ActiveTUNAddresses(),
-			campus:    s.protocol.CampusDNSRecords(),
-			original:  s.protocol.OriginalDNSRecords(),
-			listeners: s.protocol.OriginalDNSListeners(),
-		}
+		activity.active = s.protocol.ActiveTUNAddresses()
+		records := s.protocol.DNSRecords()
+		activity.campus, activity.original = records.Campus, records.Original
+		activity.listeners = s.protocol.OriginalDNSListeners()
 	}
 	data, status := published.snapshot(activity)
 	if status != OK {

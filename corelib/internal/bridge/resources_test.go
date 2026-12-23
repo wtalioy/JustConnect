@@ -28,10 +28,10 @@ func TestLocalProxyExportIsCancelledOnStop(t *testing.T) {
 	available := make(chan Status, 1)
 	resolving := make(chan struct{})
 	e := New(func(ctx context.Context, _ Config, s *Session) Status {
-		available <- s.setResources(corelib.Resources{LoadDomainDNSPermissions: func(ctx context.Context) client.DomainResources {
+		available <- s.setResources(corelib.Resources{LoadProxyExport: func(ctx context.Context) (client.DomainResources, map[string]string) {
 			close(resolving)
 			<-ctx.Done()
-			return client.DomainResources{"alias.test": {{Protocol: "tcp", PortMin: 443, PortMax: 443}}}
+			return client.DomainResources{"alias.test": {{Protocol: "tcp", PortMin: 443, PortMax: 443}}}, map[string]string{"alias.test": "included"}
 		}})
 		<-ctx.Done()
 		return Cancelled
@@ -137,7 +137,7 @@ func TestResourcesAreOwnedBoundedAndScopedToTheActiveGeneration(t *testing.T) {
 }
 
 func TestResourceSnapshotWithdrawsLiveDataAndRetainsOwnedRules(t *testing.T) {
-	s := &Session{running: true, generation: 1}
+	s := &Session{running: true, generation: 1, ctx: context.Background()}
 	const host = "campus.test"
 	baseIP := net.IPv4(192, 0, 2, 1)
 	baseRange := [2]netip.Addr{netip.MustParseAddr("192.0.2.10"), netip.MustParseAddr("192.0.2.20")}
@@ -201,7 +201,7 @@ func benchmarkResourceFixture() corelib.Resources {
 }
 
 func BenchmarkPublishResourceSnapshot(b *testing.B) {
-	s := &Session{running: true, generation: 1}
+	s := &Session{running: true, generation: 1, ctx: context.Background()}
 	resources := benchmarkResourceFixture()
 	b.ReportAllocs()
 	for b.Loop() {
@@ -214,7 +214,7 @@ func BenchmarkPublishResourceSnapshot(b *testing.B) {
 func BenchmarkRefreshResourceSnapshot(b *testing.B) {
 	for _, stable := range []bool{true, false} {
 		b.Run(fmt.Sprintf("stable=%t", stable), func(b *testing.B) {
-			s := &Session{running: true, generation: 1}
+			s := &Session{running: true, generation: 1, ctx: context.Background()}
 			if status := s.setResources(benchmarkResourceFixture()); status != OK {
 				b.Fatal(status)
 			}

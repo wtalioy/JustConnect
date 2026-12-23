@@ -85,7 +85,8 @@ int main(int argc,char **argv) try
         return true;
     };
     const auto ipv4 = device.snapshot()["configuration"].toObject()["applied"].toObject()["ipv4"].toArray().first().toObject();
-    check(macDnsResolverMatches(runPlatformCommand("/usr/sbin/scutil",{"--dns"}).output,ipv4["peer"].toString(),domains),"Publication returned before the complete owned resolver became effective");
+    check(macDnsResolverMismatch(runPlatformCommand("/usr/sbin/scutil",{"--dns"}).output,
+        ipv4["peer"].toString(),QSet<QString>(domains.begin(),domains.end())).isEmpty(),"Publication returned before the complete owned resolver became effective");
     const auto global = SCDynamicStoreKeyCreateNetworkGlobalEntity(nullptr,kSCDynamicStoreDomainState,kSCEntNetDNS);
     const auto globalKey = QString::fromCFString(global); CFRelease(global);
     const auto originalGlobal = before["dynamic_store"].toObject().value(globalKey).toObject();

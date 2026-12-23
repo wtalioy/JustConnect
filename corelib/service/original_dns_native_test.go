@@ -33,7 +33,7 @@ func TestNativeProtectedOriginalDNS(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := strings.TrimSuffix(config.Name, ".")
-	if !config.Route.Name.Matches(host) || config.Route.Listen != "127.0.0.1:0" {
+	if !policy.ParseDNSName(host).Matches(config.Route.Name) || config.Route.Listen != "127.0.0.1:0" {
 		t.Fatal("native query must belong to the supplied source and a private loopback listener")
 	}
 	expected := make(map[netip.Addr]bool)

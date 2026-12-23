@@ -7,19 +7,26 @@
 // completing it.
 #include <QApplication>
 #include <QByteArray>
+#include <QDialog>
 #include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QHostAddress>
+#include <QPushButton>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QUrl>
 #include <algorithm>
+#include <atomic>
 #include <functional>
 #include <iostream>
 #include <memory>
 
 #include "presentation/browser/origin.h"
 #include "presentation/browser/signinbrowser.h"
+
+#undef signals
+#undef slots
+#include <gtk/gtk.h>
 
 namespace {
 
@@ -88,7 +95,6 @@ private:
     {
         const auto query = target.indexOf('?');
         const auto path = query >= 0 ? target.left(query) : target;
-        std::cerr << "SERVER req " << target.constData() << "\n";
         if (path == "/start") return redirect(socket, "/cb?ticket=TOP");
         if (path == "/jump") return redirect(socket, "/cb?ticket=NESTED");
         if (path == "/frame-host")
@@ -168,10 +174,47 @@ Run runScenario(const QUrl &callback, const QUrl &start, const std::function<boo
     return run;
 }
 
+void closeSeparateBrowser()
+{
+    QDialog dialog;
+    SignInBrowser browser(&dialog, QUrl("https://example.org/cb"), {}, [](const QUrl &, bool) { return true; });
+    browser.resize(700, 480);
+    int cancelled = 0;
+    bool loaded = false;
+    QObject::connect(&dialog, &QDialog::rejected, [&] { ++cancelled; });
+    QObject::connect(&browser, &SignInBrowser::loadFinished, [&](bool success) { loaded = success; });
+    dialog.show();
+    browser.setHtml("<input>");
+    if (!waitFor([&] { return loaded; }, 15000)) {
+        std::cerr << "FAIL: separate sign-in page did not load\n";
+        std::exit(1);
+    }
+    auto *windows = gtk_window_list_toplevels();
+    for (auto *item = windows; item; item = item->next) {
+        auto *window = GTK_WINDOW(item->data);
+        if (!gtk_widget_get_visible(GTK_WIDGET(window)) || QString::fromUtf8(gtk_window_get_title(window)) != "JustConnect") continue;
+        gtk_widget_hide(GTK_WIDGET(window));
+        auto *show = browser.findChild<QPushButton *>();
+        if (show && show->isVisible()) show->click();
+        if (!gtk_widget_get_visible(GTK_WIDGET(window))) {
+            std::cerr << "FAIL: the sign-in dialog could not bring the browser back\n";
+            std::exit(1);
+        }
+        gtk_window_close(window);
+    }
+    g_list_free(windows);
+    if (!waitFor([&] { return !dialog.isVisible(); }, 2000) || cancelled != 1) {
+        std::cerr << "FAIL: closing the browser must cancel the pending sign-in exactly once\n";
+        std::exit(1);
+    }
+}
+
 int run(int argc, char *argv[])
 {
     QApplication app(argc, argv);
-    if (QGuiApplication::platformName() != QLatin1String("xcb")) {
+    if (app.arguments().contains("--separate-window")) {
+        closeSeparateBrowser();
+    } else if (QGuiApplication::platformName() != QLatin1String("xcb")) {
         std::cerr << "FAIL: the sign-in callback frame test needs an X11 session (Qt platform "
             << qPrintable(QGuiApplication::platformName()) << ")\n";
         return 1;
@@ -179,6 +222,19 @@ int run(int argc, char *argv[])
 
     CallbackServer server;
     const auto callback = server.url("/cb");
+    // WebKit can finish a main document successfully even for an HTTP error page.
+    static std::atomic_bool sawStatus, exposed;
+    const auto previous = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &context, const QString &line) {
+        if (type != QtWarningMsg || qstrcmp(context.category, "justconnect.signin") != 0) return;
+        if (line.contains("http=404")) sawStatus = true;
+        if (line.contains("127.0.0.1") || line.contains("private-marker")) exposed = true;
+    });
+    runScenario(callback, server.url("/missing?ticket=private-marker"), [](const Run &) { return sawStatus.load(); });
+    qInstallMessageHandler(previous);
+    if (exposed) {
+        std::cerr << "FAIL: navigation diagnostics exposed the sign-in URL\n";
+        return 1;
+    }
     const auto callbackLoads = [](const Run &run, const QUrl &callback) {
         QList<Navigation> hits;
         for (const auto &nav : run.navigations)

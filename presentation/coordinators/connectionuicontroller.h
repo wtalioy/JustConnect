@@ -63,7 +63,8 @@ public:
     void clearAuthenticationCache();
     void prepareForQuit();
 signals:
-    void configurationRequested();
+    void backgroundFailure(const QString &message);
+    void configurationRequested(ConnectionError reason=ConnectionError::NONE);
     void readyToQuit();
     void quitFailed(const QString &code);
 private:

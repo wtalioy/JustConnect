@@ -250,6 +250,11 @@ func TestCapturedDNSKeepsNamePortAndTransportTogether(t *testing.T) {
 	}
 	campus := &capturingStack{}
 	d := NewDialer(campus, r, nil, false)
+	if d.DescribeRoute("192.0.2.7", "tcp", 443, nil).Grant != "binding" ||
+		d.DescribeRoute("192.0.2.7", "tcp", 444, nil).Grant != "none" ||
+		d.DescribeRoute("http.campus.test", "tcp", 443, nil).Grant != "other_port" {
+		t.Fatal("route description must keep DNS bindings scoped by name and port")
+	}
 	for _, test := range []struct{ network, port, name, app string }{
 		{"tcp", "80", "http.campus.test", "http"},
 		{"tcp", "443", "https.campus.test", "https"},
@@ -268,6 +273,42 @@ func TestCapturedDNSKeepsNamePortAndTransportTogether(t *testing.T) {
 	}
 	if _, err := d.DialCaptured(t.Context(), "tcp", netip.MustParseAddrPort("192.0.2.7:444")); err == nil || campus.tcpCalls != 2 {
 		t.Fatal("DNS binding expanded the authorized ports", err, campus.tcpCalls)
+	}
+}
+
+func TestDescribeRouteSeparatesPreferenceFromGrant(t *testing.T) {
+	p, err := policy.NewProtectionPolicy([]string{"192.0.2.0/24"}, []string{"192.0.2.7"},
+		[]policy.NameRule{{Kind: "suffix", Value: "office.test"}}, []string{"opt.office.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := net.IPv4(192, 0, 2, 7)
+	r := resolve.NewResolver(nil, "192.0.2.53", "", 60, client.DomainResources{
+		"*.school.test":     {{Protocol: "tcp", PortMin: 443, PortMax: 443}},
+		"a.school.test":     {{Protocol: "udp", PortMin: 53, PortMax: 53}},
+		"files.office.test": {{Protocol: "tcp", PortMin: 443, PortMax: 443}},
+	}, map[string][]net.IP{"a.school.test": {first, net.IPv4(192, 0, 2, 8)}}, false)
+	defer r.Close()
+	r.DomainDNS = map[string]string{"opt.office.test": "192.0.2.53"}
+	d := NewDialer(&capturingStack{}, r, nil, false)
+	for _, tc := range []struct {
+		host string
+		want RouteInfo
+	}{
+		{"office.test", RouteInfo{Grant: "unknown", DNS: "original", Protection: "original"}},
+		{"files.office.test", RouteInfo{Grant: "domain", DNS: "original", Protection: "original"}},
+		{"opt.office.test", RouteInfo{Grant: "unknown", DNS: "override", Protection: "campus"}},
+		{"192.0.2.7", RouteInfo{Grant: "none", DNS: "literal", Protection: "campus"}},
+		{"192.0.2.8", RouteInfo{Grant: "none", DNS: "literal", Protection: "original"}},
+		{"a.school.test", RouteInfo{Grant: "domain", DNS: "static", Protection: "none", Record: "multiple"}},
+		{"b.school.test", RouteInfo{Grant: "domain", DNS: "unavailable", Protection: "none"}},
+	} {
+		if got := d.DescribeRoute(tc.host, "tcp", 443, &p); got != tc.want {
+			t.Errorf("description for %s: got %+v, want %+v", tc.host, got, tc.want)
+		}
+	}
+	if _, ip, err := r.Resolve(t.Context(), "a.school.test"); err != nil || !first.Equal(ip) {
+		t.Fatalf("reading rules must not rotate published addresses: %s %v", ip, err)
 	}
 }
 

@@ -237,6 +237,9 @@ int main(int argc,char **argv) try
     };
     const auto traffic=[&]{
         waitForProtection();
+        if (!originalDNS)
+            check(session.hasDnsRule("campus.test")==true && session.hasDnsRule("notcampus.test")==false,
+                "confirmed Windows DNS rules retain label boundaries");
         check(policy.status()==CoreEngine::RequestStatus::Success && coexistence.protectionMatches(initialProtection,policy.confirmedProtection(),policy.model()["network"].toObject()),
             "only the actual external proxy may add original protection; owned routes/DNS remain absent");
         const auto chooseCampus=[&](bool campus){

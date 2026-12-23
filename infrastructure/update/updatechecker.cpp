@@ -244,7 +244,7 @@ void UpdateChecker::handleUiReply(QNetworkReply *reply)
     const auto mode = std::exchange(checkMode,CheckMode::Automatic);
     const auto latest = versions.uiLatest;
     emit versionInfoChanged(versions);
-    emit checkFinished(result,mode,latest);
+    emit checkFinished(canInstall() ? CheckResult::InstallableUpdate : result,mode,latest);
 }
 
 bool UpdateChecker::canInstall() const
@@ -304,7 +304,7 @@ void UpdateChecker::finishDownload()
     auto *reply=update->reply;
     if (reply->error()==QNetworkReply::NoError) writeUpdateData();
     update->reply=nullptr;
-    const bool verified=reply->error()==QNetworkReply::NoError
+    const bool verified=!update->cancelled && reply->error()==QNetworkReply::NoError
         && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()==200
         && update->package.matches(update->received,update->hash.result())
         && update->file.commit();
@@ -324,11 +324,11 @@ bool UpdateChecker::hasStagedUpdate() const
     return update && update->staged;
 }
 
-bool UpdateChecker::launchStagedUpdate()
+bool UpdateChecker::launchStagedUpdate(bool reconnect)
 {
     if (!hasStagedUpdate()) return false;
     const auto path=update->directory.filePath(update->package.fileName);
-    if (!UpdateInstaller::launch(update->package,path)) return false;
+    if (!UpdateInstaller::launch(update->package,path,reconnect)) return false;
     update->directory.setAutoRemove(false);
     update.reset();
     return true;

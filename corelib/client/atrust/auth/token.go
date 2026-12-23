@@ -1,9 +1,7 @@
 package auth
 
 import (
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"time"
 
@@ -11,12 +9,6 @@ import (
 
 	"github.com/pquerna/otp/totp"
 )
-
-type tokenResponse struct {
-	Code    int          `json:"code"`
-	Message string       `json:"message"`
-	Data    authStepData `json:"data"`
-}
 
 func (s *Session) completeTOTP() (authStep, error) {
 	response := authchallenge.CodeResponse{}
@@ -97,14 +89,12 @@ func (s *Session) submitTokenAt(service string, payload map[string]interface{}) 
 		return authStep{}, fmt.Errorf("%w: token service %s", authchallenge.ErrUnsupported, service)
 	}
 
-	var result tokenResponse
-	if err := s.postJSON("/passport/v1/"+service, payload, &result); err != nil {
+	req, err := s.newJSONPost("/passport/v1/"+service, nil, payload)
+	if err != nil {
 		return authStep{}, err
 	}
-	if result.Code != 0 {
-		return authStep{}, fmt.Errorf("token authentication failed with code %d: %s", result.Code, result.Message)
-	}
-	return authStepFromData(result.Data), nil
+	req.Header.Set("x-sdp-env", s.env)
+	return s.readNextStep(req, "token authentication")
 }
 
 func (s *Session) accessCheck() (authStep, error) {
@@ -114,26 +104,7 @@ func (s *Session) accessCheck() (authStep, error) {
 	if err != nil {
 		return authStep{}, err
 	}
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("x-csrf-token", s.csrfToken)
-	req.Header.Set("x-sdp-traceid", s.randSdpId())
+	s.setAuthHeaders(req)
 
-	resp, err := s.request(req)
-	if err != nil {
-		return authStep{}, err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return authStep{}, err
-	}
-
-	var result tokenResponse
-	if err := json.Unmarshal(body, &result); err != nil {
-		return authStep{}, err
-	}
-	if result.Code != 0 {
-		return authStep{}, fmt.Errorf("accessCheck failed with code %d: %s", result.Code, result.Message)
-	}
-	return authStepFromData(result.Data), nil
+	return s.readNextStep(req, "accessCheck")
 }

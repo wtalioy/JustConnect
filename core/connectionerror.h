@@ -17,5 +17,6 @@ enum class ConnectionError
     CLIENT_FAILED,
     BACKGROUND_HELPER_UNAVAILABLE,
     LOCAL_PROXY_LISTEN,
+    LOCAL_HTTP_LISTEN,
     OTHER,
 };

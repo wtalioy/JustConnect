@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/wtalioy/JustConnect/corelib/client/atrust/auth"
 	"io"
 	"io/fs"
 	"net"
@@ -22,6 +21,7 @@ import (
 	"time"
 
 	"github.com/wtalioy/JustConnect/corelib/client"
+	"github.com/wtalioy/JustConnect/corelib/client/atrust/auth"
 	"github.com/wtalioy/JustConnect/corelib/internal/ipresource"
 	"github.com/wtalioy/JustConnect/corelib/internal/zctcpip"
 )
@@ -40,13 +40,13 @@ func TestForwardFromConnPreservesPacket(t *testing.T) {
 	transport := &trackingNetConn{closed: make(chan struct{})}
 	conn := &l3TunnelConn{
 		tlsConn:      tls.Client(transport, &tls.Config{InsecureSkipVerify: true}),
-		incoming:     make(chan []byte, 1),
+		incoming:     make(chan *inboundFrame, 1),
 		closeCh:      make(chan struct{}),
 		conntrackMgr: newConntrackMgr(),
 	}
 	tunnel := &L3Tunnel{
 		conns:    map[string]*l3TunnelConn{"group": conn},
-		dataChan: make(chan []byte, 1),
+		dataChan: make(chan *inboundFrame, 1),
 		closeCh:  make(chan struct{}),
 	}
 	want := makeUDPPacket(12345, 53)
@@ -55,10 +55,11 @@ func TestForwardFromConnPreservesPacket(t *testing.T) {
 		tunnel.forwardFromConn("group", conn)
 		close(done)
 	}()
-	conn.incoming <- want
+	conn.incoming <- &inboundFrame{payload: want}
 
 	select {
-	case got := <-tunnel.dataChan:
+	case packet := <-tunnel.dataChan:
+		got := packet.payload
 		if !bytes.Equal(got, want) {
 			t.Fatalf("forwarded packet = % X, want % X", got, want)
 		}
@@ -80,7 +81,7 @@ func TestGetConnCoalescesConcurrentConnects(t *testing.T) {
 		client:     client,
 		conns:      make(map[string]*l3TunnelConn),
 		connecting: make(map[string]*l3TunnelConnectCall),
-		dataChan:   make(chan []byte, 1),
+		dataChan:   make(chan *inboundFrame, 1),
 		closeCh:    make(chan struct{}),
 	}
 	started := make(chan struct{})
@@ -89,7 +90,7 @@ func TestGetConnCoalescesConcurrentConnects(t *testing.T) {
 	transport := &trackingNetConn{closed: make(chan struct{})}
 	want := &l3TunnelConn{
 		tlsConn:      tls.Client(transport, &tls.Config{InsecureSkipVerify: true}),
-		incoming:     make(chan []byte),
+		incoming:     make(chan *inboundFrame),
 		closeCh:      make(chan struct{}),
 		conntrackMgr: newConntrackMgr(),
 	}
@@ -138,14 +139,15 @@ func TestTunnelAuthUsesContextDeadline(t *testing.T) {
 	ctx, cancel := context.WithDeadline(context.Background(), wantDeadline)
 	defer cancel()
 
-	if err := conn.withContextDeadline(ctx, func() error {
+	deadline, _ := ctx.Deadline()
+	if err := tunnelHandshake(ctx, conn.tlsConn, deadline, func() error {
 		deadlines := transport.recordedDeadlines()
 		if len(deadlines) != 1 || !deadlines[0].Equal(wantDeadline) {
 			t.Fatalf("active deadlines = %v, want [%v]", deadlines, wantDeadline)
 		}
 		return nil
 	}); err != nil {
-		t.Fatalf("withContextDeadline() error = %v", err)
+		t.Fatalf("tunnelHandshake() error = %v", err)
 	}
 	deadlines := transport.recordedDeadlines()
 	if len(deadlines) != 2 || !deadlines[1].IsZero() {
@@ -160,14 +162,14 @@ func TestTunnelReconnectUsesExponentialDelayAndSharesResult(t *testing.T) {
 		client:            client,
 		conns:             make(map[string]*l3TunnelConn),
 		connecting:        make(map[string]*l3TunnelConnectCall),
-		dataChan:          make(chan []byte, 1),
+		dataChan:          make(chan *inboundFrame, 1),
 		closeCh:           make(chan struct{}),
 		reconnectInterval: 10 * time.Millisecond,
 	}
 	transport := &trackingNetConn{closed: make(chan struct{})}
 	want := &l3TunnelConn{
 		tlsConn:      tls.Client(transport, &tls.Config{InsecureSkipVerify: true}),
-		incoming:     make(chan []byte),
+		incoming:     make(chan *inboundFrame),
 		closeCh:      make(chan struct{}),
 		conntrackMgr: newConntrackMgr(),
 	}
@@ -214,7 +216,7 @@ func TestReconnectDoesNotRaceForegroundConnect(t *testing.T) {
 		client:            client,
 		conns:             make(map[string]*l3TunnelConn),
 		connecting:        make(map[string]*l3TunnelConnectCall),
-		dataChan:          make(chan []byte, 1),
+		dataChan:          make(chan *inboundFrame, 1),
 		closeCh:           make(chan struct{}),
 		reconnectInterval: time.Millisecond,
 	}
@@ -223,7 +225,7 @@ func TestReconnectDoesNotRaceForegroundConnect(t *testing.T) {
 	transport := &trackingNetConn{closed: make(chan struct{})}
 	want := &l3TunnelConn{
 		tlsConn:      tls.Client(transport, &tls.Config{InsecureSkipVerify: true}),
-		incoming:     make(chan []byte),
+		incoming:     make(chan *inboundFrame),
 		closeCh:      make(chan struct{}),
 		conntrackMgr: newConntrackMgr(),
 	}
@@ -259,7 +261,7 @@ func TestTunnelReconnectStopsWhenTunnelCloses(t *testing.T) {
 		client:            client,
 		conns:             make(map[string]*l3TunnelConn),
 		connecting:        make(map[string]*l3TunnelConnectCall),
-		dataChan:          make(chan []byte, 1),
+		dataChan:          make(chan *inboundFrame, 1),
 		closeCh:           make(chan struct{}),
 		reconnectInterval: time.Hour,
 	}
@@ -294,7 +296,7 @@ func TestTunnelReconnectPreservesConntrackAndToken(t *testing.T) {
 		conns:             make(map[string]*l3TunnelConn),
 		connecting:        make(map[string]*l3TunnelConnectCall),
 		conntrackMgrs:     make(map[string]*conntrackMgr),
-		dataChan:          make(chan []byte, 1),
+		dataChan:          make(chan *inboundFrame, 1),
 		closeCh:           make(chan struct{}),
 		reconnectInterval: time.Millisecond,
 	}
@@ -303,7 +305,7 @@ func TestTunnelReconnectPreservesConntrackAndToken(t *testing.T) {
 	tunnel.connect = func(_ context.Context, _ string, manager *conntrackMgr) (*l3TunnelConn, error) {
 		conn := &l3TunnelConn{
 			tlsConn:      tls.Client(&trackingNetConn{closed: make(chan struct{})}, &tls.Config{InsecureSkipVerify: true}),
-			incoming:     make(chan []byte),
+			incoming:     make(chan *inboundFrame),
 			closeCh:      make(chan struct{}),
 			conntrackMgr: manager,
 		}
@@ -323,7 +325,7 @@ func TestTunnelReconnectPreservesConntrackAndToken(t *testing.T) {
 	ct := manager.getOrCreate(testConntrackKey("flow"), "app", "group")
 	manager.completeAuth(ct.authID, "connect-token", nil)
 
-	tunnel.evictConn("group", conn)
+	tunnel.evictConn("group", conn, nil)
 	tunnel.startReconnect("group")
 	reconnected, err := tunnel.getConn("group")
 	if err != nil {
@@ -359,46 +361,55 @@ func TestTunnelReconnectPreservesConntrackAndToken(t *testing.T) {
 
 func TestTunnelRecoversFromReadAndHeartbeatFailures(t *testing.T) {
 	tests := []struct {
-		name  string
-		start func(*l3TunnelConn)
+		name, want string
+		start      func(*l3TunnelConn)
 	}{
 		{
-			name: "TLS EOF",
+			name: "TLS EOF", want: "l3_read_header",
 			start: func(conn *l3TunnelConn) {
 				conn.reader = bufio.NewReader(bytes.NewReader(nil))
 				go conn.readLoop()
 			},
 		},
 		{
-			name: "unknown version",
+			name: "unknown version", want: "unexpected L3 tunnel version 0xff",
 			start: func(conn *l3TunnelConn) {
 				conn.reader = bufio.NewReader(bytes.NewReader([]byte{0xff, cmdDataResp}))
 				go conn.readLoop()
 			},
 		},
 		{
-			name: "unknown command",
+			name: "unknown command", want: "unexpected L3 tunnel command 0x92",
 			start: func(conn *l3TunnelConn) {
 				conn.reader = bufio.NewReader(bytes.NewReader([]byte{l3Version, 0x92}))
 				go conn.readLoop()
 			},
 		},
 		{
-			name: "late tunnel auth",
+			name: "late tunnel auth", want: "unexpected L3 tunnel version 0x53",
 			start: func(conn *l3TunnelConn) {
 				conn.reader = bufio.NewReader(bytes.NewReader([]byte{0x53, 0x00, 0x00, 0x00}))
 				go conn.readLoop()
 			},
 		},
 		{
-			name: "truncated frame",
+			name: "truncated frame", want: "l3_read_payload",
 			start: func(conn *l3TunnelConn) {
 				conn.reader = bufio.NewReader(bytes.NewReader([]byte{l3Version, cmdDataResp, 0x00, 0x04, 0x45}))
 				go conn.readLoop()
 			},
 		},
 		{
-			name: "blocked heartbeat writer lock",
+			name: "closed with a full receive queue",
+			start: func(conn *l3TunnelConn) {
+				// The second packet is held by the forwarder until the connection closes.
+				conn.incoming <- &inboundFrame{payload: makeUDPPacket(12345, 53)}
+				conn.incoming <- &inboundFrame{payload: makeUDPPacket(12346, 53)}
+				_ = conn.Close()
+			},
+		},
+		{
+			name: "blocked heartbeat writer lock", want: "l3_heartbeat",
 			start: func(conn *l3TunnelConn) {
 				conn.heartbeatInterval = time.Millisecond
 				conn.heartbeatMissLimit = 1
@@ -411,11 +422,17 @@ func TestTunnelRecoversFromReadAndHeartbeatFailures(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			client := newSessionTestClient()
+			var failures []string
+			client.observe = func(stage, result string, cause error) {
+				if stage == "tunnel" && result == "failed" {
+					failures = append(failures, FailureStage(cause))
+				}
+			}
 			client.BestNodes = map[string]string{"group": "node:443"}
 			manager := newConntrackMgr()
 			oldConn := &l3TunnelConn{
 				tlsConn:      tls.Client(&trackingNetConn{closed: make(chan struct{})}, &tls.Config{InsecureSkipVerify: true}),
-				incoming:     make(chan []byte),
+				incoming:     make(chan *inboundFrame),
 				closeCh:      make(chan struct{}),
 				conntrackMgr: manager,
 			}
@@ -425,14 +442,14 @@ func TestTunnelRecoversFromReadAndHeartbeatFailures(t *testing.T) {
 				conns:             map[string]*l3TunnelConn{"group": oldConn},
 				connecting:        make(map[string]*l3TunnelConnectCall),
 				conntrackMgrs:     map[string]*conntrackMgr{"group": manager},
-				dataChan:          make(chan []byte, 1),
+				dataChan:          make(chan *inboundFrame, 1),
 				closeCh:           make(chan struct{}),
 				reconnectInterval: time.Millisecond,
 			}
 			tunnel.connect = func(_ context.Context, _ string, gotManager *conntrackMgr) (*l3TunnelConn, error) {
 				conn := &l3TunnelConn{
 					tlsConn:      tls.Client(&trackingNetConn{closed: make(chan struct{})}, &tls.Config{InsecureSkipVerify: true}),
-					incoming:     make(chan []byte),
+					incoming:     make(chan *inboundFrame),
 					closeCh:      make(chan struct{}),
 					conntrackMgr: gotManager,
 				}
@@ -451,12 +468,21 @@ func TestTunnelRecoversFromReadAndHeartbeatFailures(t *testing.T) {
 				t.Fatal("failure did not establish a replacement tunnel")
 			}
 			tunnel.Close()
+			if len(failures) != 0 && test.want == "" || test.want != "" && (len(failures) != 1 || failures[0] != test.want) {
+				t.Fatalf("failure before successful recovery = %q, want %q", failures, test.want)
+			}
 		})
 	}
 }
 
 func TestTunnelRecoversFromDataWriteFailure(t *testing.T) {
 	client := newSessionTestClient()
+	var failure error
+	client.observe = func(stage, result string, cause error) {
+		if stage == "tunnel" && result == "failed" {
+			failure = cause
+		}
+	}
 	client.BestNodes = map[string]string{"group": "node:443"}
 	manager := newConntrackMgr()
 	packet := zctcpip.IPv4Packet(makeUDPPacket(12345, 53))
@@ -469,7 +495,7 @@ func TestTunnelRecoversFromDataWriteFailure(t *testing.T) {
 	manager.completeAuth(ct.authID, "connect-token", nil)
 	oldConn := &l3TunnelConn{
 		tlsConn:        tls.Client(&trackingNetConn{closed: make(chan struct{})}, &tls.Config{InsecureSkipVerify: true}),
-		incoming:       make(chan []byte),
+		incoming:       make(chan *inboundFrame),
 		closeCh:        make(chan struct{}),
 		conntrackMgr:   manager,
 		writeFrameHook: func([]byte) error { return net.ErrClosed },
@@ -479,7 +505,7 @@ func TestTunnelRecoversFromDataWriteFailure(t *testing.T) {
 		conns:             map[string]*l3TunnelConn{"group": oldConn},
 		connecting:        make(map[string]*l3TunnelConnectCall),
 		conntrackMgrs:     map[string]*conntrackMgr{"group": manager},
-		dataChan:          make(chan []byte, 1),
+		dataChan:          make(chan *inboundFrame, 1),
 		closeCh:           make(chan struct{}),
 		reconnectInterval: time.Millisecond,
 	}
@@ -487,7 +513,7 @@ func TestTunnelRecoversFromDataWriteFailure(t *testing.T) {
 	tunnel.connect = func(_ context.Context, _ string, gotManager *conntrackMgr) (*l3TunnelConn, error) {
 		return &l3TunnelConn{
 			tlsConn:      tls.Client(&trackingNetConn{closed: make(chan struct{})}, &tls.Config{InsecureSkipVerify: true}),
-			incoming:     make(chan []byte),
+			incoming:     make(chan *inboundFrame),
 			closeCh:      make(chan struct{}),
 			conntrackMgr: gotManager,
 			writeFrameHook: func(frame []byte) error {
@@ -509,22 +535,25 @@ func TestTunnelRecoversFromDataWriteFailure(t *testing.T) {
 		t.Fatal("packet was not retried on a replacement tunnel")
 	}
 	tunnel.Close()
+	if !errors.Is(failure, net.ErrClosed) || FailureStage(failure) != "l3_write" {
+		t.Fatal("missing write failure before successful retry", failure)
+	}
 }
 
 func TestForwardFromConnStopsWhenTunnelClosesWithFullQueue(t *testing.T) {
 	transport := &trackingNetConn{closed: make(chan struct{})}
 	conn := &l3TunnelConn{
 		tlsConn:      tls.Client(transport, &tls.Config{InsecureSkipVerify: true}),
-		incoming:     make(chan []byte),
+		incoming:     make(chan *inboundFrame),
 		closeCh:      make(chan struct{}),
 		conntrackMgr: newConntrackMgr(),
 	}
 	tunnel := &L3Tunnel{
 		conns:    map[string]*l3TunnelConn{"group": conn},
-		dataChan: make(chan []byte, 1),
+		dataChan: make(chan *inboundFrame, 1),
 		closeCh:  make(chan struct{}),
 	}
-	tunnel.dataChan <- []byte("queue full")
+	tunnel.dataChan <- &inboundFrame{payload: []byte("queue full")}
 	done := make(chan struct{})
 	go func() {
 		tunnel.forwardFromConn("group", conn)
@@ -532,7 +561,7 @@ func TestForwardFromConnStopsWhenTunnelClosesWithFullQueue(t *testing.T) {
 	}()
 	sent := make(chan struct{})
 	go func() {
-		conn.incoming <- makeUDPPacket(12345, 53)
+		conn.incoming <- &inboundFrame{payload: makeUDPPacket(12345, 53)}
 		close(sent)
 	}()
 	select {
@@ -557,12 +586,12 @@ func TestReadLoopProcessesControlFramesWhenIncomingQueueIsFull(t *testing.T) {
 	conn := &l3TunnelConn{
 		tlsConn:      tls.Client(transport, &tls.Config{InsecureSkipVerify: true}),
 		reader:       bufio.NewReader(bytes.NewReader(frameData)),
-		incoming:     make(chan []byte, 1),
+		incoming:     make(chan *inboundFrame, 1),
 		closeCh:      make(chan struct{}),
 		conntrackMgr: newConntrackMgr(),
 	}
 	atomic.StoreUint32(&conn.heartbeatHasWrite, 1)
-	conn.incoming <- []byte("already queued")
+	conn.incoming <- &inboundFrame{payload: []byte("already queued")}
 	done := make(chan struct{})
 	go func() {
 		conn.readLoop()
@@ -577,25 +606,25 @@ func TestReadLoopProcessesControlFramesWhenIncomingQueueIsFull(t *testing.T) {
 	if hasWrite := atomic.LoadUint32(&conn.heartbeatHasWrite); hasWrite != 0 {
 		t.Fatalf("heartbeat hasWrite = %d, want control response to clear activity", hasWrite)
 	}
-	if got := <-conn.incoming; !bytes.Equal(got, []byte("already queued")) {
+	if got := (<-conn.incoming).payload; !bytes.Equal(got, []byte("already queued")) {
 		t.Fatalf("full queue content changed to % X", got)
 	}
 }
 
 func TestIncomingFullQueueDropsPacket(t *testing.T) {
 	conn := &l3TunnelConn{
-		incoming: make(chan []byte, 1),
+		incoming: make(chan *inboundFrame, 1),
 		closeCh:  make(chan struct{}),
 	}
-	conn.incoming <- []byte("full")
-	if !conn.deliverIncoming([]byte("dropped")) {
+	conn.incoming <- &inboundFrame{payload: []byte("full")}
+	if !conn.deliverIncoming(&inboundFrame{payload: []byte("dropped")}) {
 		t.Fatal("full queue was treated as a closed connection")
 	}
-	if got := <-conn.incoming; !bytes.Equal(got, []byte("full")) {
+	if got := (<-conn.incoming).payload; !bytes.Equal(got, []byte("full")) {
 		t.Fatalf("queued packet = %q, want original packet", got)
 	}
 	close(conn.closeCh)
-	if conn.deliverIncoming([]byte("closed")) {
+	if conn.deliverIncoming(&inboundFrame{payload: []byte("closed")}) {
 		t.Fatal("packet was accepted after close")
 	}
 }
@@ -819,11 +848,17 @@ func TestReadLoopHandlesMultipleAndPartialPackets(t *testing.T) {
 	large := make([]byte, 2000)
 	large[0] = zctcpip.IPv4Version<<4 | 5
 	binary.BigEndian.PutUint16(large[2:4], uint16(len(large)))
+	ipv6 := make([]byte, 54)
+	ipv6[0] = 6 << 4
+	binary.BigEndian.PutUint16(ipv6[4:6], uint16(len(ipv6)-40))
 	fragments := [][]byte{
 		single,
 		append(append([]byte(nil), first...), second[:10]...),
 		append(append([]byte(nil), second[10:]...), large[:1000]...),
 		large[1000:],
+		ipv6[:3],
+		append(append([]byte(nil), ipv6[3:]...), first...),
+		second,
 	}
 	var stream []byte
 	for _, fragment := range fragments {
@@ -831,16 +866,19 @@ func TestReadLoopHandlesMultipleAndPartialPackets(t *testing.T) {
 		stream = append(stream, fragment...)
 		stream = append(stream, l3Version, cmdHeartbeatResp, 0, 0)
 	}
+	wantPackets := [][]byte{single, first, second, large, ipv6, first, second}
 	conn := &l3TunnelConn{reader: bufio.NewReader(bytes.NewReader(stream)),
-		incoming: make(chan []byte, 4), closeCh: make(chan struct{}), conntrackMgr: newConntrackMgr()}
+		incoming: make(chan *inboundFrame, len(wantPackets)), closeCh: make(chan struct{}), conntrackMgr: newConntrackMgr()}
 	conn.readLoop()
-	if len(conn.dataStream) != 0 || len(conn.incoming) != 4 {
-		t.Fatal("read loop lost packets or retained a complete fragment", len(conn.incoming), len(conn.dataStream))
+	if conn.partial != nil || len(conn.incoming) != len(wantPackets) {
+		t.Fatal("read loop lost packets or retained a complete fragment", len(conn.incoming), conn.partial != nil)
 	}
-	for _, want := range [][]byte{single, first, second, large} {
-		if got := <-conn.incoming; !bytes.Equal(got, want) {
-			t.Fatalf("packet changed after later frames: got %d bytes, want %d", len(got), len(want))
+	for _, want := range wantPackets {
+		got := <-conn.incoming
+		if !bytes.Equal(got.payload, want) {
+			t.Fatalf("packet changed after later frames: got %d bytes, want %d", len(got.payload), len(want))
 		}
+		got.release()
 	}
 }
 
@@ -849,7 +887,7 @@ func TestReadLoopRejectsWholeMalformedDataFrame(t *testing.T) {
 	frame := append([]byte{l3Version, cmdDataResp, 0, byte(len(packet) + 1)}, packet...)
 	frame = append(frame, 0xff)
 	conn := &l3TunnelConn{reader: bufio.NewReader(bytes.NewReader(frame)),
-		incoming: make(chan []byte, 1), closeCh: make(chan struct{}), conntrackMgr: newConntrackMgr()}
+		incoming: make(chan *inboundFrame, 1), closeCh: make(chan struct{}), conntrackMgr: newConntrackMgr()}
 	conn.readLoop()
 	if len(conn.incoming) != 0 {
 		t.Fatal("read loop delivered a packet from a malformed frame")
@@ -866,25 +904,56 @@ func BenchmarkGetDataPayload(b *testing.B) {
 	}
 }
 
-func BenchmarkReadLoopPacket(b *testing.B) {
-	packet := append(makeUDPPacket(12345, 53), make([]byte, 1200-28)...)
-	binary.BigEndian.PutUint16(packet[2:4], uint16(len(packet)))
-	binary.BigEndian.PutUint16(packet[24:26], uint16(len(packet)-20))
-	frame := append([]byte{l3Version, cmdDataResp, byte(len(packet) >> 8), byte(len(packet))}, packet...)
+func startReadLoopBenchmark(b *testing.B, size int) (*l3TunnelConn, *io.PipeWriter, []byte) {
+	packet := make([]byte, size)
+	copy(packet, makeUDPPacket(12345, 53))
+	binary.BigEndian.PutUint16(packet[2:4], uint16(size))
+	binary.BigEndian.PutUint16(packet[24:26], uint16(size-20))
+	wire := append([]byte{l3Version, cmdDataResp, byte(size >> 8), byte(size)}, packet...)
 	reader, writer := io.Pipe()
-	conn := &l3TunnelConn{reader: bufio.NewReader(reader), incoming: make(chan []byte, 1),
+	conn := &l3TunnelConn{reader: bufio.NewReader(reader), incoming: make(chan *inboundFrame, 1),
 		closeCh: make(chan struct{}), conntrackMgr: newConntrackMgr()}
 	conn.startWorker(conn.readLoop)
 	b.Cleanup(func() { _ = writer.Close(); conn.Wait(); _ = reader.Close() })
 	b.ReportAllocs()
-	b.SetBytes(int64(len(packet)))
+	b.SetBytes(int64(size))
+	return conn, writer, wire
+}
+
+func BenchmarkReadLoopPacket(b *testing.B) {
+	conn, writer, wire := startReadLoopBenchmark(b, 1200)
 	for b.Loop() {
-		if _, err := writer.Write(frame); err != nil {
+		if _, err := writer.Write(wire); err != nil {
 			b.Fatal(err)
 		}
-		if got := <-conn.incoming; !bytes.Equal(got, packet) {
+		got := <-conn.incoming
+		if !bytes.Equal(got.payload, wire[4:]) {
 			b.Fatal("read loop changed the packet")
 		}
+		got.release()
+	}
+}
+
+func BenchmarkL3Inbound(b *testing.B) {
+	for _, size := range []int{64, 1200} {
+		b.Run(fmt.Sprint(size), func(b *testing.B) {
+			conn, writer, wire := startReadLoopBenchmark(b, size)
+			tunnel := &L3Tunnel{dataChan: make(chan *inboundFrame, 1), closeCh: make(chan struct{})}
+			out, err := tunnel.NewL3Conn()
+			if err != nil {
+				b.Fatal(err)
+			}
+			conn.startWorker(func() { tunnel.forwardFromConn("test", conn) })
+			buf := make([]byte, size)
+			for b.Loop() {
+				if _, err := writer.Write(wire); err != nil {
+					b.Fatal(err)
+				}
+				if n, err := out.Read(buf); err != nil || n != size || !bytes.Equal(buf, wire[4:]) {
+					b.Fatal("incorrect tunnel payload", n, err)
+				}
+			}
+		})
 	}
 }
 
@@ -917,10 +986,10 @@ func TestL3TunnelAcceptsTCPOnlyWhenResourcePrefersL3(t *testing.T) {
 func TestL3ConnReadRejectsShortBuffer(t *testing.T) {
 	packet := make([]byte, 1500)
 	tunnel := &L3Tunnel{
-		dataChan: make(chan []byte, 1),
+		dataChan: make(chan *inboundFrame, 1),
 		closeCh:  make(chan struct{}),
 	}
-	tunnel.dataChan <- packet
+	tunnel.dataChan <- &inboundFrame{payload: packet}
 	conn := &L3Conn{l3Tunnel: tunnel, closeCh: make(chan struct{})}
 
 	n, err := conn.Read(make([]byte, 1400))
@@ -987,7 +1056,7 @@ func TestL3ConnWritesDoNotBlockUnrelatedFlows(t *testing.T) {
 }
 
 func TestL3ConnCloseUnblocksRead(t *testing.T) {
-	tunnel := &L3Tunnel{dataChan: make(chan []byte), closeCh: make(chan struct{})}
+	tunnel := &L3Tunnel{dataChan: make(chan *inboundFrame), closeCh: make(chan struct{})}
 	conn := &L3Conn{l3Tunnel: tunnel, closeCh: make(chan struct{})}
 	done := make(chan error, 1)
 	go func() {
@@ -1014,7 +1083,7 @@ func TestL3ConnCloseUnblocksRead(t *testing.T) {
 func TestL3TunnelCloseUnblocksL3ConnRead(t *testing.T) {
 	tunnel := &L3Tunnel{
 		conns:    make(map[string]*l3TunnelConn),
-		dataChan: make(chan []byte),
+		dataChan: make(chan *inboundFrame),
 		closeCh:  make(chan struct{}),
 	}
 	conn := &L3Conn{l3Tunnel: tunnel, closeCh: make(chan struct{})}
@@ -1044,7 +1113,7 @@ func TestEvictConnClosesRemovedTunnel(t *testing.T) {
 	}
 	tunnel := &L3Tunnel{conns: map[string]*l3TunnelConn{"group": conn}}
 
-	tunnel.evictConn("group", conn)
+	tunnel.evictConn("group", conn, nil)
 
 	select {
 	case <-conn.closeCh:
@@ -1876,7 +1945,7 @@ func TestUpdateVIPKeepsOldAddressWhenStackRejectsUpdate(t *testing.T) {
 	tunnel.updateVIP([]net.IP{net.IPv4(198, 51, 100, 7)})
 	select {
 	case err := <-client.Errors():
-		if err.Error() != "apply failed" {
+		if err.Error() != "apply failed" || FailureStage(err) != "l3_ip_update" {
 			t.Fatal(err)
 		}
 	case <-time.After(time.Second):
@@ -1991,7 +2060,7 @@ func TestTunnelAuthenticationCancellationWithoutDeadline(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- conn.withContextDeadline(ctx, func() error { _, err := conn.tlsConn.Read(make([]byte, 1)); return err })
+		done <- tunnelHandshake(ctx, conn.tlsConn, time.Time{}, func() error { _, err := conn.tlsConn.Read(make([]byte, 1)); return err })
 	}()
 	cancel()
 	select {
@@ -2081,7 +2150,7 @@ func TestTunnelRecoveryBudgetAndPermanentFailures(t *testing.T) {
 				}
 				select {
 				case err := <-c.Errors():
-					if !errors.Is(err, test.err) {
+					if !errors.Is(err, test.err) || FailureStage(err) != fmt.Sprintf("l3_connect attempt=%d", test.attempts) {
 						t.Fatal(err)
 					}
 				default:
@@ -2116,7 +2185,7 @@ func TestTunnelRecoveryBudgetSurvivesShortLivedConnections(t *testing.T) {
 					calls++
 					return &l3TunnelConn{
 						tlsConn:  tls.Client(&trackingNetConn{closed: make(chan struct{})}, &tls.Config{InsecureSkipVerify: true}),
-						incoming: make(chan []byte), closeCh: make(chan struct{}), conntrackMgr: manager,
+						incoming: make(chan *inboundFrame), closeCh: make(chan struct{}), conntrackMgr: manager,
 					}, nil
 				}
 				for i := 0; i < 6; i++ {
@@ -2126,7 +2195,10 @@ func TestTunnelRecoveryBudgetSurvivesShortLivedConnections(t *testing.T) {
 							t.Fatal("short connections reset the recovery budget", calls, err)
 						}
 						select {
-						case <-c.Errors():
+						case err := <-c.Errors():
+							if FailureStage(err) != "l3_reconnect_exhausted attempts=5" {
+								t.Fatal("missing exhausted attempts", err)
+							}
 						default:
 							t.Fatal("exhausted recovery did not terminate the session")
 						}

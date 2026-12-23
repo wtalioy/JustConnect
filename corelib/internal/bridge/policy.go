@@ -32,16 +32,12 @@ func (e *Engine) UpdatePolicy(handle uint64, input []byte) (uint64, Status) {
 	if err != nil {
 		return 0, InvalidArgument
 	}
-	s := e.lookup(handle)
-	if s == nil {
-		return 0, InvalidHandle
+	s, status := e.lockRequest(handle, update.Generation)
+	if status != OK {
+		return 0, status
 	}
-	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.destroyed {
-		return 0, InvalidHandle
-	}
-	if !s.running || s.stopping || update.Generation != s.generation || update.Revision <= s.policyRevision {
+	if update.Revision <= s.policyRevision {
 		return 0, StaleRequest
 	}
 	if !s.captureOperation {

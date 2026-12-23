@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -48,22 +49,19 @@ func authorizedDNS(address string, dialer *dial.Dialer) net.IP {
 }
 
 // trafficProbe uses only campus resources and never falls back to the original network.
-func trafficProbe(ctx context.Context, mode, target string, dnsIP net.IP, campus *dial.Dialer, resolver *resolve.Resolver, tlsPolicy *tls.Config) string {
+func trafficProbe(ctx context.Context, mode, target string, dnsIP net.IP, campus *dial.Dialer, resolver *resolve.Resolver, tlsPolicy *tls.Config) (string, error) {
 	if mode == "off" {
-		return "disabled"
+		return "disabled", nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, TrafficProbeTimeout)
 	defer cancel()
 	if mode != "target" {
 		if dnsIP == nil {
-			return "unavailable"
+			return "unavailable", nil
 		}
 		conn, err := campus.DialIPPort(ctx, "udp", net.JoinHostPort(dnsIP.String(), "53"))
 		if err != nil {
-			if errors.Is(err, policy.ErrProtectedTarget) {
-				return "unavailable"
-			}
-			return "failed"
+			return probeFailure("dns_dial", err)
 		}
 		defer conn.Close()
 		stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
@@ -71,13 +69,16 @@ func trafficProbe(ctx context.Context, mode, target string, dnsIP net.IP, campus
 		request := new(dns.Msg)
 		request.SetQuestion(".", dns.TypeNS)
 		reply, _, err := (&dns.Client{Timeout: TrafficProbeTimeout}).ExchangeWithConnContext(ctx, request, &dns.Conn{Conn: conn})
-		if err != nil || reply == nil || reply.Rcode != dns.RcodeSuccess {
-			return "failed"
+		if err != nil || reply == nil {
+			return probeFailure("dns_exchange", err)
 		}
-		return "succeeded"
+		if reply.Rcode != dns.RcodeSuccess {
+			return "failed", &sessionError{stage: fmt.Sprintf("dns rcode=%d", reply.Rcode)}
+		}
+		return "succeeded", nil
 	}
 	if ValidateKeepAlive(mode, target) != nil {
-		return "unavailable"
+		return "unavailable", nil
 	}
 	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, protocol, address string) (net.Conn, error) {
@@ -105,18 +106,27 @@ func trafficProbe(ctx context.Context, mode, target string, dnsIP net.IP, campus
 	httpClient := &http.Client{Transport: transport, Timeout: TrafficProbeTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return "unavailable"
+		return "unavailable", nil
 	}
 	reply, err := httpClient.Do(request)
 	if err != nil {
-		if errors.Is(err, policy.ErrProtectedTarget) || errors.Is(err, dial.ErrACLDenied) || errors.Is(err, resolve.ErrCampusDNSUnavailable) {
-			return "unavailable"
-		}
-		return "failed"
+		return probeFailure("http_request", err)
 	}
 	defer reply.Body.Close()
 	if reply.StatusCode < 200 || reply.StatusCode >= 300 {
-		return "failed"
+		return "failed", &sessionError{stage: fmt.Sprintf("http status=%d", reply.StatusCode)}
 	}
-	return "succeeded"
+	return "succeeded", nil
+}
+
+func probeFailure(stage string, err error) (string, error) {
+	switch {
+	case errors.Is(err, policy.ErrProtectedTarget):
+		return "unavailable", &sessionError{stage: "protected_target"}
+	case errors.Is(err, dial.ErrACLDenied):
+		return "unavailable", &sessionError{stage: "destination_denied"}
+	case errors.Is(err, resolve.ErrCampusDNSUnavailable):
+		return "unavailable", &sessionError{stage: "campus_dns_unavailable"}
+	}
+	return "failed", &sessionError{stage, err}
 }

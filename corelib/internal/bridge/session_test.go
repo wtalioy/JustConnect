@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -151,6 +152,25 @@ func TestConcurrentStarts(t *testing.T) {
 	}
 }
 
+func waitForChallenge(t *testing.T, s *Session) {
+	t.Helper()
+	deadline := time.After(time.Second)
+	for {
+		s.mu.Lock()
+		pending := s.auth != nil
+		changed := s.changes()
+		s.mu.Unlock()
+		if pending {
+			break
+		}
+		select {
+		case <-changed:
+		case <-deadline:
+			t.Fatal("authentication not queued")
+		}
+	}
+}
+
 func TestBoundedQueuePreservesAuthenticationAndTerminal(t *testing.T) {
 	full := make(chan struct{})
 	e := New(func(ctx context.Context, _ Config, s *Session) Status {
@@ -170,27 +190,14 @@ func TestBoundedQueuePreservesAuthenticationAndTerminal(t *testing.T) {
 		}
 		close(full)
 		_, status := s.Authenticate(ctx, Challenge{Kind: "sms"})
+		s.Diagnostic("tcp_close_timeout")
 		return status
 	})
 	h := create(t, e)
 	e.Start(h, []byte(configJSON))
 	<-full
 	s := e.lookup(h)
-	deadline := time.After(time.Second)
-	for {
-		s.mu.Lock()
-		pending := s.auth != nil
-		changed := s.changed
-		s.mu.Unlock()
-		if pending {
-			break
-		}
-		select {
-		case <-changed:
-		case <-deadline:
-			t.Fatal("authentication not queued")
-		}
-	}
+	waitForChallenge(t, s)
 	s.mu.Lock()
 	if len(s.queue) > MaxDiagnostics+3 || s.diagnostics != MaxDiagnostics {
 		t.Error("unbounded queue", len(s.queue))
@@ -214,7 +221,7 @@ func TestBoundedQueuePreservesAuthenticationAndTerminal(t *testing.T) {
 		var ev event
 		json.Unmarshal(data, &ev)
 		auth = auth || ev.Type == "authentication"
-		terminal = terminal || ev.Type == "terminal"
+		terminal = terminal || ev.Type == "terminal" && ev.Status == Cancelled && strings.Join(ev.Cleanup, ",") == "tcp_close_timeout"
 	}
 	if !auth || !terminal {
 		t.Fatal("terminal lost")
@@ -267,11 +274,96 @@ func TestAuthenticationOwnershipAndStaleResponses(t *testing.T) {
 	}
 }
 
+func TestWakeRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := New(func(ctx context.Context, _ Config, _ *Session) Status {
+			<-ctx.Done()
+			return Cancelled
+		})
+		h := create(t, e)
+		if e.WakeRead(0) != InvalidHandle || e.WakeRead(h) != StaleRequest {
+			t.Fatal("wake accepted without an active session")
+		}
+		start := func() {
+			if _, status := e.Start(h, []byte(configJSON)); status != OK || read(t, e, h).State != "starting" {
+				t.Fatal("start failed", status)
+			}
+		}
+		wait := func(want time.Duration) {
+			before := time.Now()
+			data, n, status := e.Read(h, MaxOutput, 1000)
+			if elapsed := time.Since(before); status != Timeout || n != 0 || data != nil || elapsed != want {
+				t.Fatalf("read returned %v after %v, want timeout after %v", status, elapsed, want)
+			}
+		}
+		start()
+		if e.WakeRead(h) != OK || e.WakeRead(h) != OK {
+			t.Fatal("wake failed")
+		}
+		wait(0)
+		wait(time.Second)
+		go func() {
+			time.Sleep(time.Millisecond)
+			e.WakeRead(h)
+		}()
+		wait(time.Millisecond)
+		e.WakeRead(h)
+		if e.Stop(h, 1000) != OK || read(t, e, h).Status != Cancelled {
+			t.Fatal("wake lost terminal event")
+		}
+		start()
+		wait(time.Second)
+	})
+}
+
+func TestStopCancelsWithoutWaitingForSessionWork(t *testing.T) {
+	for _, destroy := range []bool{false, true} {
+		cancelled := make(chan struct{})
+		e := New(func(ctx context.Context, _ Config, _ *Session) Status {
+			<-ctx.Done()
+			close(cancelled)
+			return OK
+		})
+		h, other := create(t, e), create(t, e)
+		if _, status := e.Start(h, []byte(configJSON)); status != OK {
+			t.Fatal(status)
+		}
+		read(t, e, h)
+		// A snapshot or device operation is in flight on the core worker.
+		s := e.lookup(h)
+		s.mu.Lock()
+		result := make(chan Status, 1)
+		go func() {
+			status := e.stop(h, 0, destroy)
+			<-cancelled
+			if _, next := e.Start(other, []byte(configJSON)); next != Busy {
+				t.Errorf("session slot released early: %v", next)
+			}
+			result <- status
+		}()
+		select {
+		case status := <-result:
+			s.mu.Unlock()
+			if status != Timeout {
+				t.Fatal("expected cleanup to remain pending", status)
+			}
+		case <-time.After(time.Second):
+			s.mu.Unlock()
+			t.Fatal("stop or cancellation blocked behind session work")
+		}
+		if e.Stop(h, 1000) != OK || read(t, e, h).Status != Cancelled || e.Destroy(h, 1000) != OK {
+			t.Fatal("in-flight operation lost terminal cleanup")
+		}
+	}
+}
+
 func TestSlowCleanupRetainsBusyAndWakesReaders(t *testing.T) {
 	release := make(chan struct{})
 	stopping := make(chan struct{})
-	e := New(func(ctx context.Context, _ Config, _ *Session) Status {
+	e := New(func(ctx context.Context, _ Config, s *Session) Status {
 		<-ctx.Done()
+		s.Diagnostic("closing_listeners")
+		s.Diagnostic("closing_private-password")
 		close(stopping)
 		<-release
 		return OK
@@ -292,6 +384,18 @@ func TestSlowCleanupRetainsBusyAndWakesReaders(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("reader not woken")
+	}
+	if step, status := e.CleanupStep(h); status != OK || step != "closing_listeners" {
+		t.Fatalf("missing or unsafe cleanup step %q (%v)", step, status)
+	}
+	s := e.lookup(h)
+	for _, lock := range []*sync.Mutex{&s.mu, &e.mu} {
+		lock.Lock()
+		_, status := e.CleanupStep(h)
+		lock.Unlock()
+		if status != Busy {
+			t.Fatal("cleanup diagnostic waited on a contended lock")
+		}
 	}
 	if _, s := e.Start(other, []byte(configJSON)); s != Busy {
 		t.Fatal("active released before cleanup")
@@ -355,8 +459,16 @@ func TestPanicRedactionAndLimits(t *testing.T) {
 }
 
 func TestStopPreservesCleanupFailure(t *testing.T) {
-	e := New(func(ctx context.Context, _ Config, _ *Session) Status {
+	e := New(func(ctx context.Context, _ Config, s *Session) Status {
 		<-ctx.Done()
+		if s.generation == 1 {
+			s.Diagnostic("closing_transport")
+			s.Diagnostic("tcp_close_timeout")
+			s.Diagnostic("tcp_close_timeout")
+			s.Diagnostic("l3_close_timeout")
+			s.Diagnostic("l3_retire_timeout")
+			s.Diagnostic("private-password")
+		}
 		return Internal
 	})
 	h := create(t, e)
@@ -365,8 +477,16 @@ func TestStopPreservesCleanupFailure(t *testing.T) {
 	if e.Stop(h, 1000) != OK {
 		t.Fatal("stop failed")
 	}
-	if ev := read(t, e, h); ev.Status != Internal {
+	if ev := read(t, e, h); ev.Status != Internal || strings.Join(ev.Cleanup, ",") != "tcp_close_timeout,l3_close_timeout,l3_retire_timeout" {
 		t.Fatal("cleanup failure hidden", ev)
+	}
+	e.Start(h, []byte(configJSON))
+	read(t, e, h)
+	if step, status := e.CleanupStep(h); status != OK || step != "" {
+		t.Fatal("cleanup step leaked across generations")
+	}
+	if e.Stop(h, 1000) != OK || len(read(t, e, h).Cleanup) != 0 {
+		t.Fatal("cleanup warnings leaked across generations")
 	}
 }
 
@@ -389,21 +509,7 @@ func TestExpiredChallengeCannotAcceptOrAccumulateReplies(t *testing.T) {
 	e.Start(h, []byte(configJSON))
 	read(t, e, h)
 	s := e.lookup(h)
-	deadline := time.After(time.Second)
-	for {
-		s.mu.Lock()
-		queued := s.auth != nil
-		changed := s.changed
-		s.mu.Unlock()
-		if queued {
-			break
-		}
-		select {
-		case <-changed:
-		case <-deadline:
-			t.Fatal("challenge not queued")
-		}
-	}
+	waitForChallenge(t, s)
 	cancel()
 	if status := <-expired; status != Cancelled {
 		t.Fatal(status)

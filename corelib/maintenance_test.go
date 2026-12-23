@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -22,7 +23,7 @@ import (
 )
 
 func runTrafficProbe(ctx context.Context, mode, target, dns string, network *probeStack, resolver *resolve.Resolver,
-	ips []client.IPResource, tlsPolicy *tls.Config, protection func() *policy.ProtectionPolicy) string {
+	ips []client.IPResource, tlsPolicy *tls.Config, protection func() *policy.ProtectionPolicy) (string, error) {
 	campus := dial.NewDialer(network, resolver, ips, true)
 	campus.ProtectionPolicy = protection
 	return trafficProbe(ctx, mode, target, authorizedDNS(dns, campus), campus, resolver, tlsPolicy)
@@ -37,8 +38,8 @@ func TestKeepAliveDoesNotProbeProtectedOriginalTargets(t *testing.T) {
 	ip := net.ParseIP("192.0.2.53")
 	ips := []client.IPResource{{IPMin: ip, IPMax: ip, PortMin: 1, PortMax: 65535, Protocol: "all"}}
 	for _, mode := range []string{"auto", "target"} {
-		if result := runTrafficProbe(t.Context(), mode, "http://192.0.2.53/", ip.String(), s, nil, ips, nil, func() *policy.ProtectionPolicy { return &snapshot }); result != "unavailable" {
-			t.Fatal(mode, result)
+		if result, err := runTrafficProbe(t.Context(), mode, "http://192.0.2.53/", ip.String(), s, nil, ips, nil, func() *policy.ProtectionPolicy { return &snapshot }); result != "unavailable" || FailureDiagnostic(err) != "protected_target" {
+			t.Fatal(mode, result, err)
 		}
 	}
 	if s.calls.Load() != 0 {
@@ -83,7 +84,7 @@ func TestKeepAliveRejectsUnsafeTargetsAndNeverEscapesResources(t *testing.T) {
 	}
 	s := &probeStack{serve: func(net.Conn) { t.Error("probe escaped campus authorization") }}
 	for _, mode := range []string{"off", "auto", "target"} {
-		got := runTrafficProbe(t.Context(), mode, "http://192.0.2.10/", "192.0.2.53", s, nil, nil, nil, nil)
+		got, _ := runTrafficProbe(t.Context(), mode, "http://192.0.2.10/", "192.0.2.53", s, nil, nil, nil, nil)
 		if got != "disabled" && got != "unavailable" {
 			t.Fatal(mode, got)
 		}
@@ -110,7 +111,10 @@ func TestTrafficProbeDistinguishesDNSFromHTTPAndRefusesRedirects(t *testing.T) {
 			reply.Rcode = rcode
 			_ = server.WriteMsg(reply)
 		}}
-		got := runTrafficProbe(t.Context(), "auto", "", ip.String(), s, nil, ips, nil, nil)
+		got, cause := runTrafficProbe(t.Context(), "auto", "", ip.String(), s, nil, ips, nil, nil)
+		if rcode != dns.RcodeSuccess && FailureDiagnostic(cause) != fmt.Sprintf("dns rcode=%d", rcode) {
+			t.Fatal("probe failure detail", FailureDiagnostic(cause))
+		}
 		if (got == "succeeded") != (rcode == dns.RcodeSuccess) || s.calls.Load() != 1 {
 			t.Fatal(got, rcode, s.calls.Load())
 		}
@@ -128,7 +132,10 @@ func TestTrafficProbeDistinguishesDNSFromHTTPAndRefusesRedirects(t *testing.T) {
 			_ = response.Write(conn)
 		}}
 		resolver := resolve.NewResolver(s, "", "", 60, nil, map[string][]net.IP{"campus.test": {ip}}, false)
-		got := runTrafficProbe(t.Context(), "target", "http://campus.test/repeatable", "", s, resolver, ips, nil, nil)
+		got, cause := runTrafficProbe(t.Context(), "target", "http://campus.test/repeatable", "", s, resolver, ips, nil, nil)
+		if status != 200 && FailureDiagnostic(cause) != fmt.Sprintf("http status=%d", status) {
+			t.Fatal("probe failure detail", FailureDiagnostic(cause))
+		}
 		resolver.Close()
 		if (got == "succeeded") != (status == 200) || s.calls.Load() != 1 {
 			t.Fatal(got, status, s.calls.Load())
@@ -141,7 +148,7 @@ func TestTrafficProbeCancellationClosesOwnedSocket(t *testing.T) {
 	closed := make(chan struct{})
 	s := &probeStack{serve: func(conn net.Conn) { defer close(closed); cancel(); _, _ = io.Copy(io.Discard, conn) }}
 	ip := net.ParseIP("192.0.2.53")
-	got := runTrafficProbe(ctx, "auto", "", ip.String(), s, nil, []client.IPResource{{IPMin: ip, IPMax: ip, PortMin: 53, PortMax: 53, Protocol: "udp"}}, nil, nil)
+	got, _ := runTrafficProbe(ctx, "auto", "", ip.String(), s, nil, []client.IPResource{{IPMin: ip, IPMax: ip, PortMin: 53, PortMax: 53, Protocol: "udp"}}, nil, nil)
 	select {
 	case <-closed:
 	case <-time.After(time.Second):
@@ -172,7 +179,10 @@ func TestHTTPSProbeRequiresTrustAndUsesTheCampusStack(t *testing.T) {
 		if trusted {
 			policy = &tls.Config{RootCAs: roots}
 		}
-		got := runTrafficProbe(t.Context(), "target", "https://127.0.0.1/repeatable", "", s, nil, ips, policy, nil)
+		got, cause := runTrafficProbe(t.Context(), "target", "https://127.0.0.1/repeatable", "", s, nil, ips, policy, nil)
+		if !trusted && FailureDiagnostic(cause) != "http_request tls_unknown_authority" {
+			t.Fatal("probe failure detail", FailureDiagnostic(cause))
+		}
 		if (got == "succeeded") != trusted || s.calls.Load() != 1 {
 			t.Fatal("HTTPS trust or campus routing bypassed", trusted, got, s.calls.Load())
 		}

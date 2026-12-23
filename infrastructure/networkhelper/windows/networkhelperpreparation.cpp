@@ -25,7 +25,7 @@ std::optional<QStringList> windowsDnsDomains(const QStringList &scopes, const QJ
             return (kind=="exact" && host==value) || (kind=="suffix" && (host==value || host.endsWith('.'+value)))
                 || (kind=="prefix" && host.startsWith(value));
         })) continue;
-        if (std::any_of(result.begin(),result.end(),[&](const auto &scope){return host==scope || host.endsWith('.'+scope);})) continue;
+        if (matchesTunDnsRule(result,host)) continue;
         result.append(QChar(ushort(WindowsDNS::ExactDomainMarker))+host);
         if (result.size()>qsizetype(NetworkDnsDomainLimit)) return {};
     }
@@ -43,6 +43,24 @@ bool sameServer(const QString &left,const QString &right)
     QHostAddress a(left),b(right);a.setScopeId({});b.setScopeId({});
     return !a.isNull() && !b.isNull() && a==b;
 }
+PlatformOperationResult::DnsConflict searchConflict(const QJsonObject &origin, const QJsonObject &dns)
+{
+    using Conflict = PlatformOperationResult::DnsConflict;
+    if (origin["provider"] == "global") return Conflict::GlobalSearch;
+    const auto clients = dns["clients"].toArray();
+    const auto index = origin["row"].toInt(-1);
+    if (origin["provider"] != "clients" || index < 0 || index >= clients.size()) return Conflict::UnknownAdapter;
+    const auto id = clients.at(index).toObject()["InterfaceIndex"].toInteger();
+    if (id <= 0) return Conflict::UnknownAdapter;
+    for (const auto &value : dns["adapters"].toArray()) {
+        const auto adapter = value.toObject();
+        if (adapter["OperStatus"].toInteger() == 1 // IfOperStatusUp
+            && (adapter["InterfaceIndex"].toInteger() == id || adapter["Ipv6IfIndex"].toInteger() == id))
+            return Conflict::ActiveAdapter;
+    }
+    return Conflict::UnknownAdapter;
+}
+
 WindowsHelperPreparation prepareOriginalDNS(const QJsonArray &required,const QJsonObject &network,const QJsonObject &dns)
 {
     using Status=PlatformOperationResult::Status;
@@ -71,8 +89,12 @@ WindowsHelperPreparation prepareOriginalDNS(const QJsonArray &required,const QJs
                 const auto ref=reference.toObject();const auto at=ref["index"].toInt(-1);
                 if(ref["kind"]!="namespace" || at<0 || at>=facts.size())return unsupported("A protected Windows name lacks a native namespace source.");
                 const auto fact=facts[at].toObject();
-                if(fact["role"]=="search")return unsupported("A Windows DNS search suffix overlaps the campus DNS scope and has no supported native forwarding source.");
                 const auto origin=fact["source"].toObject();const auto index=origin["row"].toInt(-1);
+                if(fact["role"]=="search") {
+                    auto failure=unsupported("A Windows DNS search suffix overlaps the campus DNS scope.");
+                    failure.result.dnsConflict=searchConflict(origin,dns);
+                    return failure;
+                }
                 if(origin["provider"]!="nrpt" || index<0 || index>=policies.size())return unsupported("The protected name requires an unsupported Windows DNS provider.");
                 const auto policy=policies[index].toObject();const auto names=namespaces(policy["Namespace"].toArray());
                 const auto servers=policy["NameServers"].toArray();
@@ -209,6 +231,18 @@ WindowsHelperPreparation prepareWindowsNetworkHelper(const QJsonObject &resource
         {"original_dns",original.configuration.value("original_dns").toArray()}},original.originalSources,original.originalContext};
 }
 
+
+std::optional<bool> hasWindowsDnsRule(const QJsonObject &configuration,const QString &name)
+{
+    const auto domains=configuration["dns_domains"];
+    if (!domains.isArray()) return {};
+    const auto marker=QChar(ushort(WindowsDNS::ExactDomainMarker));
+    for (const auto value : domains.toArray()) {
+        const auto scope=value.toString();
+        if (scope.startsWith(marker) ? scope.sliced(1)==name : dnsScopeCovers(scope,name)) return true;
+    }
+    return false;
+}
 
 std::optional<QJsonObject> completeWindowsOriginalDNS(QJsonObject configuration,const QJsonObject &listeners)
 {

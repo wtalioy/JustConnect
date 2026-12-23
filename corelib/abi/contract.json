@@ -49,6 +49,7 @@
     "CredentialsRequired": -15,
     "SessionInvalid": -16,
     "PermissionDenied": -17,
-    "LocalProxyListen": -18
+    "LocalProxyListen": -18,
+    "LocalHTTPListen": -19
   }
 }

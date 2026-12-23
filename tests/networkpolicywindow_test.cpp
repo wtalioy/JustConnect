@@ -1,9 +1,11 @@
 #include "presentation/dialogs/networkpolicywindow.h"
+#include "presentation/appearance/applicationappearance.h"
 #include "application/networkpolicysession.h"
+#include <QAccessible>
 #include <QApplication>
 #include <QPersistentModelIndex>
 #include <QElapsedTimer>
-#include <QFile>
+#include <QDir>
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
@@ -63,9 +65,8 @@ public:
 int main(int argc, char **argv) try
 {
     QApplication app(argc, argv);
-    QFile style(":/resource/appearance.qss");
-    check(style.open(QIODevice::ReadOnly),"load the shared network protection styles");
-    app.setStyleSheet(QString::fromUtf8(style.readAll()));
+    ApplicationAppearance::install();
+    check(!app.styleSheet().isEmpty(),"load the shared network protection styles");
     Engine engine;
     std::atomic_bool fail = false;
     const auto readDns = [&] {
@@ -83,11 +84,21 @@ int main(int argc, char **argv) try
     NetworkPolicySession session(&engine, readDns);
     NetworkPolicyWindow window(&session);
     window.show();
+    auto *tabs = window.findChild<QTabWidget *>();
+    const auto capture=[&](const QString &name) {
+        const auto report=qEnvironmentVariable("JC_UI_REPORT_DIR");
+        if (!report.isEmpty()) {
+            QCoreApplication::processEvents();
+            const auto label=tabs->tabText(tabs->currentIndex());
+            check(!label.isEmpty() && tabs->fontMetrics().inFont(label.front()),
+                "network protection previews need a font for the active tab language");
+            check(window.grab().save(QDir(report).filePath("policy-"+name+".png")),"save network protection preview");
+        }
+    };
     auto *tree = window.findChild<QTreeWidget *>("networkPolicyTargets");
     auto *retry = window.findChild<QPushButton *>("retryNetworkPolicy");
     auto *status = window.findChild<QLabel *>("networkPolicyStatus");
     auto *dns = window.findChild<QTreeWidget *>("networkPolicyDnsNamespaces");
-    auto *tabs = window.findChild<QTabWidget *>();
     check(tree && retry && status && tree->topLevelItemCount() == 0 && retry->isHidden(), "Inactive model became actionable");
     emit engine.sessionStarted("1");
     check(tree->topLevelItemCount() == 0, "Pending model retained rows");
@@ -127,6 +138,14 @@ int main(int argc, char **argv) try
           "Native source, protocol/port or DNS role lost in explanation");
     check(lan->toolTip(2)==lan->text(2), "Long overlap details became inaccessible in a narrow column");
     check(dns && tabs && dns->topLevelItemCount() == 9, "Native and reserved DNS namespace sources are reachable in a separate tab");
+    // Overlaps wrap to extra lines at the default size and shrink again on a wide display.
+    const auto rowHeight=[&]{return tree->visualItemRect(lan).height();};
+    QCoreApplication::processEvents();
+    const int wrappedHeight=rowHeight();
+    window.resize(4*tree->fontMetrics().horizontalAdvance("Published DNS: ssh.campus.test → 192.168.24.12")+320,window.height());
+    until([&]{return rowHeight()<wrappedHeight;});
+    window.resize(originalSize);
+    until([&]{return rowHeight()==wrappedHeight;});
     tabs->setCurrentIndex(1);
     checkTable(dns);
     QTreeWidgetItem *rootSource=nullptr, *hostSource=nullptr, *boundSource=nullptr, *localhostSource=nullptr;
@@ -171,6 +190,9 @@ int main(int argc, char **argv) try
     if(app.arguments().size()==3 && app.arguments()[1]=="--catalog"){
         QTranslator translation;check(translation.load(app.arguments()[2]),"load the application catalog during refresh");
         app.installTranslator(&translation);QCoreApplication::sendPostedEvents(nullptr,QEvent::LanguageChange);
+        check(QAccessible::queryAccessibleInterface(tree)->text(QAccessible::Name)==tabs->tabText(0)
+            && QAccessible::queryAccessibleInterface(dns)->text(QAccessible::Name)==tabs->tabText(1),
+            "the two policy tables are announced with their translated tab names");
         check(session.status()==CoreEngine::RequestStatus::Pending && !choose->isEnabled()
             && lanRow() && lanRow()->text(1).contains(QString::fromUtf8("路由记录"))
             && hostSource->text(1)==QString::fromUtf8("系统名称规则（原生表达式）")
@@ -227,6 +249,7 @@ int main(int argc, char **argv) try
             && input->windowTitle()==QString::fromUtf8("选择校园地址") && input->textValue()=="192.168.24.12"
             && tree->currentItem() && tree->currentItem()->text(0)=="192.168.24.0/24"
             && engine.policies==0 && input->isVisible(),"language switching preserves the address draft, scope and policy generation without applying it");
+        capture("zh");
         app.removeTranslator(&translation);QCoreApplication::processEvents();
         check(input->windowTitle()=="Use campus address" && input->textValue()=="192.168.24.12"
             && window.windowTitle()=="Network protection","English is restored without replacing the active editor");
@@ -304,13 +327,20 @@ int main(int argc, char **argv) try
     check(session.campusNames()==QJsonArray{"host.mesh.test"} && restoreName->isEnabled()
           && nameChoices->text().contains("host.mesh.test") && nameChoices->textFormat()==Qt::PlainText
           && session.campusAddresses()==QJsonArray{"192.168.24.12"}, "Confirmed name display lost normalization or changed its address");
-    if (app.arguments().size()==2) {
-        QCoreApplication::processEvents();check(window.grab().save(app.arguments()[1]+".dns.png"),"Save concrete name choice preview");
-        tabs->setCurrentIndex(0);QCoreApplication::processEvents();check(window.grab().save(app.arguments()[1]),"Save shared address and name preview");
-    }
+    check(preferenceStatus->isVisible() && preferenceStatus->text().contains("IPv4 1")
+        && preferenceStatus->text().contains("Names 1"),"the summary includes confirmed exceptions on both tabs");
+    capture("dns");
+    tabs->setCurrentIndex(0);
+    capture("addresses");
+    tabs->setCurrentIndex(1);
     QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     fail = true;check(session.refresh(),"simulate an automatic DNS observation failure");
     until([&]{return session.status()==CoreEngine::RequestStatus::Failed;});
+    until([&]{return dns->verticalScrollBar()->maximum()==0;});
+    check(dns->topLevelItemCount()==0 && retry->isVisible() && retry->isEnabled()
+        && window.rect().contains(QRect(retry->mapTo(&window,QPoint()),retry->size())),
+        "an empty DNS table keeps Retry visible after clearing its scroll range");
+    capture("retry");
     check(!chooseName->isEnabled() && restoreName->isEnabled() && nameChoices->text().contains("host.mesh.test"),
           "Failed inspection enabled a new name or hid confirmed recovery");
     tabs->setCurrentIndex(1);restoreName->click();input=activeInput();

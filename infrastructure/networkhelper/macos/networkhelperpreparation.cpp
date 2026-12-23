@@ -1,5 +1,6 @@
 #include "infrastructure/networkhelper/macos/networkhelperpreparation.h"
 #include "application/campuscapture.h"
+#include "infrastructure/dns/dnsdomains.h"
 #include "application/networkprotection.h"
 #include "infrastructure/dns/dnssnapshot.h"
 #include "infrastructure/dns/domainlimits.h"
@@ -60,14 +61,13 @@ QJsonArray supplementalFallbacks(const QStringList &exact, const QStringList &sc
     const auto endpoints=resolverEndpoints(primary,interface);
     if(endpoints.isEmpty())return {};
     QJsonArray result;
-    const auto covers=[](const QString &scope,const QString &name){return name==scope || name.endsWith('.'+scope);};
     const auto protectedNames=protection["protected_names"].toArray();
     for(const auto &host:exact){
-        if(std::any_of(scopes.begin(),scopes.end(),[&](const auto &scope){return covers(scope,host);}))continue;
+        if(matchesTunDnsRule(scopes,host))continue;
         // A more specific supplemental resolver must not shadow an original split-DNS scope.
         if(std::any_of(protectedNames.begin(),protectedNames.end(),[&](const auto &value){
             const auto rule=value.toObject();const auto kind=rule["kind"].toString(), name=rule["value"].toString();
-            return kind=="prefix" || ((kind=="exact" || kind=="suffix") && covers(host,name)) || (kind=="suffix" && covers(name,host));
+            return kind=="prefix" || ((kind=="exact" || kind=="suffix") && dnsScopeCovers(host,name)) || (kind=="suffix" && dnsScopeCovers(name,host));
         }))continue;
         result.append(QJsonObject{{"name",QJsonObject{{"kind","suffix"},{"value",host}}},
             {"servers",endpoints},{"interface",interface},{"supplemental_fallback",true}});

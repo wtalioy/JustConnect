@@ -67,6 +67,7 @@ static void captureTargets()
         "ip_resources":[
             {"ip_min":"192.168.24.250","ip_max":"192.168.25.8","protocol":"tcp","port_min":22,"port_max":22},
             {"ip_min":"100.74.12.3","ip_max":"100.74.12.3","protocol":"udp","port_min":53,"port_max":53},
+            {"ip_min":"192.0.2.21","ip_max":"192.0.2.21","protocol":"icmp","port_min":1,"port_max":65535},
             {"ip_min":"127.9.0.1","ip_max":"127.9.0.1","protocol":"all","port_min":1,"port_max":65535},
             {"ip_min":"2001:db8::1","ip_max":"2001:db8::ffff","protocol":"tcp","port_min":80,"port_max":80}
         ],
@@ -79,7 +80,7 @@ static void captureTargets()
         {"protected_names",QJsonArray{QJsonObject{{"kind","exact"},{"value","localhost"}}}}, {"campus_names",QJsonArray{}}};
     const auto plan = campusCaptureTargets(resources, policy);
     check(plan && plan->ipv4Prefixes == QStringList{"100.74.12.3/32","192.168.24.253/32","192.168.25.0/29","192.168.25.8/32","203.0.113.53/32"},
-          "Initial capture lost exact choices, range boundaries, coalescing or actual DNS");
+          "Initial capture must preserve authorized TCP/UDP ranges and DNS and exclude ICMP-only and IPv6 targets");
     check(plan->dnsDomains == QStringList{"campus.test"},"DNS domains were not derived from normalized resources");
     auto originalAnswers = resources;
     originalAnswers["original_dns_records"] = QJsonObject{{"private.original.test",QJsonArray{"203.0.113.9","192.168.24.252"}}};
@@ -197,6 +198,13 @@ static void captureTargets()
         && exact.configuration["capture_prefixes"]==prepared.configuration["capture_prefixes"]
         && updatedWindowsCapturePrefixes(named,namePolicy,exact.configuration,exact.originalSources).has_value(),
         "An exact DNS rule must preserve protected names and must not add IP routes");
+    check(hasWindowsDnsRule(exact.configuration,"service.custom.test")==true
+        && hasWindowsDnsRule(exact.configuration,"child.service.custom.test")==false
+        && hasWindowsDnsRule(exact.configuration,"peer.mesh.test")==false
+        && hasWindowsDnsRule(exact.configuration,"inside.campus.test")==true
+        && hasWindowsDnsRule(exact.configuration,"notcampus.test")==false
+        && !hasWindowsDnsRule({},"campus.test").has_value(),
+        "Windows DNS evidence separates exact rules, suffixes, protected omissions and unknown ownership");
     for(const auto &field:{"address","peer"}){
         const QHostAddress address(prepared.configuration[field].toString());
         check(!address.isInSubnet(QHostAddress::parseSubnet("10.0.0.0/8"))
@@ -223,8 +231,10 @@ static void captureTargets()
         && legacyNRPT.configuration.isEmpty(),"Unknown Windows DNS transport policy permitted native DNS changes");
     legacyDNS["nrpt"]=legacyDNS["nrpt_sources"]=QJsonArray{};
     legacyDNS["global"]=QJsonObject{{"SuffixSearchList",QJsonArray{"campus.test"}}};
+    using Conflict = PlatformOperationResult::DnsConflict;
     const auto legacySearch=prepareWindowsNetworkHelper(resources,nativePolicy,nativeNetwork,legacyDNS,{},1400);
     check(!legacySearch.result.succeeded() && legacySearch.result.detail.contains("DNS search suffix")
+        && legacySearch.result.dnsConflict==Conflict::GlobalSearch && !legacySearch.result.detail.contains("campus.test")
         && legacySearch.configuration.isEmpty(),"A search suffix conflict was reported as an unreadable transport policy");
     check(prepareWindowsNetworkHelper(resources,policy,nativeNetwork,legacyDNS,{},1400).result.succeeded(),
         "Windows DNS transport policy blocked a connection with no protected scope to redirect");
@@ -240,7 +250,15 @@ static void captureTargets()
         const auto prepared=prepareWindowsNetworkHelper(resources,projected,nativeNetwork,legacyDNS,{},1400);
         check(prepared.result.succeeded()==(status==2 || status==6 || status==7),
               "Windows DNS preparation must reject active or unknown overlaps but ignore disconnected adapters");
+        check(prepared.result.dnsConflict==(status==1 ? Conflict::ActiveAdapter : status==4 ? Conflict::UnknownAdapter : Conflict::None),
+              "A search conflict must report only its confirmed adapter state");
     }
+    legacyDNS["adapters"]=QJsonArray{QJsonObject{{"Ipv6IfIndex",7},{"OperStatus",1}}};
+    check(prepareWindowsNetworkHelper(resources,nativePolicy,nativeNetwork,legacyDNS,{},1400).result.dnsConflict==Conflict::ActiveAdapter,
+          "A client suffix can belong to the adapter IPv6 index");
+    legacyDNS.remove("adapters");
+    check(prepareWindowsNetworkHelper(resources,nativePolicy,nativeNetwork,legacyDNS,{},1400).result.dnsConflict==Conflict::UnknownAdapter,
+          "A missing adapter cannot establish an active or disconnected state");
     const auto native=prepareWindowsNetworkHelper(resources,nativePolicy,nativeNetwork,nativeDNS,{},1400);
     check(native.result.succeeded() && native.originalSources.size()==1 && native.configuration["dns_domains"].toArray().isEmpty(),
         "Native NRPT source was not prepared without a competing campus namespace");

@@ -22,7 +22,7 @@
 #include <QWindow>
 #include <QLineEdit>
 #include <QMenu>
-#include <QPlainTextEdit>
+#include <QTextEdit>
 #include <QComboBox>
 #include "presentation/widgets/alignedcheckbox.h"
 #include <QAbstractItemView>
@@ -79,8 +79,9 @@ static void actionPromptLayout(QWidget &parent,PromptDialog::Tone tone,const QSt
         check(dialog->accessibleName()==title && heading->text()==title && text->text()==body
             && heading->font().pointSizeF()>text->font().pointSizeF()
             && heading->geometry().bottom()<text->geometry().top(),"the heading and wrapped body form a clear hierarchy");
-        check(icon->size()==QSize(44,44) && !icon->pixmap().isNull() && icon->y()==heading->y(),
-            "the icon starts at the same inset as the heading");
+        check(!icon->pixmap().isNull(),"Qt loads the prompt SVG icon");
+        check(icon->size()==QSize(44,44) && icon->y()==heading->y(),
+            "the icon starts at the same top inset as the heading");
         check(dialog->width()==qMin(504,dialog->screen()->availableGeometry().width()-32)
             && text->height()>=text->heightForWidth(text->width())
             && dialog->contentsRect().contains(text->geometry())
@@ -154,7 +155,7 @@ static void updateProgressLayout(QWidget &parent)
         return dialog.contentsRect().contains(heading->geometry())
             && heading->height()>=heading->sizeHint().height();
     };
-    check(progress->value()==37 && progress->height()==8 && filled.blue()>filled.red()+60 && empty.red()>210
+    check(dialog.findChild<QLabel *>("promptBody")->text().contains("Esc") && progress->value()==37 && progress->height()==8 && filled.blue()>filled.red()+60 && empty.red()>210
         && status->text()==progress->text() && !status->text().isEmpty()
         && status->alignment().testFlag(Qt::AlignLeft) && status->x()-progress->geometry().right()<=13
         && dialog.contentsRect().contains(progress->geometry()) && headingFits() && !dialog.findChild<QPushButton *>(),
@@ -170,7 +171,7 @@ static void updateProgressLayout(QWidget &parent)
     dialog.show();
     dialog.prepareToInstall();
     QCoreApplication::processEvents();
-    check(heading->text()=="Installing update" && status->text()=="Preparing…"
+    check(heading->text()=="Installing update" && !dialog.findChild<QLabel *>("promptBody")->text().contains("Esc") && status->text()=="Preparing…"
         && progress->minimum()==0 && progress->maximum()==0 && progress->width()==trackWidth && headingFits(),
         "installer preparation switches the track to a busy indicator at the same width");
     QCoreApplication::sendEvent(&dialog,&escape);
@@ -249,7 +250,7 @@ static void textContextMenus()
     label.setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     label.setSelection(0, 7);
     QLineEdit line("example.edu");
-    QPlainTextEdit log("Connection details");
+    QTextEdit log("Connection details");
     log.setReadOnly(true);
     QSpinBox port;
     port.setRange(1, 65535);
@@ -304,6 +305,29 @@ static void textContextMenus()
     openMenu(*log.viewport(), QContextMenuEvent::Mouse, "log-context-menu.png");
     check(log.textCursor().selectedText() == log.toPlainText(), "the read-only log menu selects its text");
     QIcon::setFallbackSearchPaths(oldIconPaths);
+}
+
+static void checkMenuSpacing(QAbstractButton &button,int minimumGap) {
+    const auto frame=button.grab().toImage();const auto ratio=frame.devicePixelRatio();
+    const auto inkColumn=[&](int x) {
+        for(int y=4*ratio;y<frame.height()-4*ratio;++y) {
+            const auto color=frame.pixelColor(x,y);
+            if(color.alpha()>100 && qMax(color.red(),qMax(color.green(),color.blue()))<180) return true;
+        }
+        return false;
+    };
+    int x=frame.width()-1;
+    while(x>=0 && !inkColumn(x)) --x;
+    check(x>=0,"the button paints its chevron");
+    const int right=frame.width()-1-x;
+    while(x>=0 && inkColumn(x)) --x;
+    const int arrowStart=x+1;
+    while(x>=0 && !inkColumn(x)) --x;
+    const auto gap=(arrowStart-x-1)/ratio;
+    check(x>=0 && gap>=minimumGap && gap<=16,"the caption and chevron stay separated at every scale");
+    int left=0;
+    while(left<x && !inkColumn(left)) ++left;
+    check(qAbs(left-right)<=3*ratio,"outer margins balance the leading content and trailing chevron");
 }
 
 int main(int argc,char **argv) {
@@ -534,22 +558,22 @@ int main(int argc,char **argv) {
     layout.addWidget(&preset);preset.show();QCoreApplication::processEvents();
     check(preset.font().pointSize()>0,"menu tools supply the native style with a valid point size");
     const auto shortWidth=preset.width();
-    const auto frame=preset.grab().toImage();const auto ratio=frame.devicePixelRatio();
-    const auto inkColumn=[&](int x) {
-        for(int y=4*ratio;y<frame.height()-4*ratio;++y) {
-            const auto color=frame.pixelColor(x,y);
-            if(color.alpha()>100 && qMax(color.red(),qMax(color.green(),color.blue()))<180) return true;
-        }
-        return false;
-    };
-    int x=frame.width()-1;
-    while(x>=0 && !inkColumn(x)) --x;
-    check(x>=0,"the preset selector paints its chevron");
-    while(x>=0 && inkColumn(x)) --x;
-    const int arrowStart=x+1;
-    while(x>=0 && !inkColumn(x)) --x;
-    const auto gap=(arrowStart-x-1)/ratio;
-    check(x>=0 && gap>=8 && gap<=16,"the preset caption and chevron have a visible, balanced gap at every scale");
+    checkMenuSpacing(preset,8);
+    QWidget group;
+    group.setObjectName("profileGroup");
+    QPushButton exportButton("Export saved",&group);
+    QPushButton copyButton("Copy");
+    QPushButton domainsButton("Presets");
+    domainsButton.setObjectName("presetDomainsButton");
+    PresentationHelpers::setButtonIcon(&exportButton,":/resource/export.svg");
+    PresentationHelpers::setButtonIcon(&copyButton,":/resource/copy.svg");
+    for (auto *button:{&exportButton,&copyButton,&domainsButton}) {
+        button->setMenu(new QMenu(button));
+        button->resize(button->sizeHint());
+        checkMenuSpacing(*button,7);
+    }
+    check(domainsButton.height()==exportButton.height(),
+        "preset domains uses the compact height of the export action");
     preset.setText("A longer preset");QCoreApplication::processEvents();
     check(preset.width()>shortWidth,"the selector grows naturally with its caption");
     const auto windowWidth=inputs.width();const QString longName(100,'W');
@@ -560,10 +584,12 @@ int main(int argc,char **argv) {
     auto fractionalFont=preset.font();fractionalFont.setLetterSpacing(QFont::AbsoluteSpacing,0.2);preset.setFont(fractionalFont);
     preset.resize(preset.sizeHint());const auto caption=preset.grab().toImage();
     const int captionWidth=qCeil(QFontMetricsF(preset.font()).horizontalAdvance(preset.text()));
-    preset.resize(preset.width()+20,preset.height());
+    // Compare glyphs at the same pixel phase even at 125% and 175% scale.
+    constexpr int extraInset=12;
+    preset.resize(preset.width()+2*extraInset,preset.height());
     const auto roomy=preset.grab().toImage();const auto scale=caption.devicePixelRatio();
     check(caption.copy(10*scale,4*scale,captionWidth*scale,(preset.height()-8)*scale)
-        ==roomy.copy(20*scale,4*scale,captionWidth*scale,(preset.height()-8)*scale),
+        ==roomy.copy((10+extraInset)*scale,4*scale,captionWidth*scale,(preset.height()-8)*scale),
         "natural-width captions render fully, matching a roomier button even with fractional glyph advances");
     QPushButton details("Details");details.setObjectName("detailsButton");details.setFlat(true);layout.addWidget(&details);details.show();
     QToolButton tool;tool.setAutoRaise(true);tool.setFocusPolicy(Qt::StrongFocus);layout.addWidget(&tool);tool.show();

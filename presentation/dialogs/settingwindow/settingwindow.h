@@ -3,11 +3,12 @@
 #include <QElapsedTimer>
 #include <QSettings>
 #include <functional>
+#include "core/connectionerror.h"
 #include "infrastructure/settings/credentialaccess.h"
+#include "presentation/widgets/serversettingswidget.h"
 class QLabel;
 class QCheckBox;
 class QPushButton;
-class ServerSettingsWidget;
 class CoreEngine;
 class AuthMethodsQuery;
 class ControllerSelectionCoordinator;
@@ -20,7 +21,7 @@ public:
     SettingWindow(QWidget *parent,CredentialAccess *credentials,const CredentialSource &source,
         CoreEngine *queryEngine=nullptr,DraftPublisher publishDraft={});
     void setProfileEditable(bool editable);
-    void setConnectAfterSave(bool connect);
+    void prepareToConnect(ConnectionError reason=ConnectionError::NONE);
     ~SettingWindow() override;
     bool isSaving() const {return saving || savePending;}
 signals:
@@ -32,27 +33,33 @@ protected:
 private:
     void retranslate();
     void updateAuthFields();
+    void updateMethodLabels();
     void resetAuthChoices(const QString &namedType={});
     void loadSettings(const QSettings &source);
+    bool confirmImport(const QSettings &draft,int ignored);
     void readCredentials();
     void clearCredentials();
     void updateBusy();
     void clearDraftCredentials();
     void saveSettings();
+    using Field=ServerSettingsWidget::Field;
+    int focusError(Field field,int line=0);
+    void explainInvalidSettings(const ConnectionOptions &options);
     void saveDraft(const QVariantMap &changes,const ConnectionOptions &options,bool edited);
     void queryMethods();
     void cancelQuery();
     void finishQueryPresentation(bool letProgressSettle=true);
     void showQueriedMethods();
+    QVariantMap signInChanges() const;
     QVariantMap publicChanges() const;
-    ConnectionOptions currentOptions() const;
+    ConnectionOptions currentOptions(const QVariantMap &changes) const;
     Ui::SettingWindow *ui;
     DraftPublisher publishDraft;
     QSettings settings;
     CredentialAccess *credentials;
     CredentialSource credentialSource;
     ConnectionCredentials loadedCredentials;
-    QLabel *credentialStatus;
+    QLabel *credentialStatus,*linkedAccount;
     const char *credentialStatusText=nullptr;
     CredentialStatus credentialLoadStatus=CredentialStatus::NotFound;
     QPushButton *clearCredentialButton,*saveButton,*dismissButton;
@@ -63,7 +70,6 @@ private:
     quint64 loadGeneration=0;
     ServerSettingsWidget *serverEditor;
     QString selectedAuthId, selectedAuthSubType, selectedAuthDomain, selectedAuthType, selectedAuthName;
-    int selectedAuthIndex=-1;
     QVariantMap draftValues;
     AuthMethodsQuery *authQuery;
     ControllerSelectionCoordinator *controllerSelection;

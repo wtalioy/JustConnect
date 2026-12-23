@@ -33,18 +33,18 @@ func (c *Client) startSessionRefresh(refresh func(context.Context) (auth.LoginRe
 				return
 			case <-timer.C:
 			}
-			c.report("renewal", "running")
+			c.report("renewal", "running", nil)
 			snapshot, err := refresh(c.lifecycleCtx)
 			if c.lifecycleCtx.Err() != nil {
 				return
 			}
 			if errors.Is(err, auth.ErrSessionInvalid) {
-				c.report("renewal", "required")
-				c.fail(err)
+				c.report("renewal", "required", err)
+				c.fail("session_renewal", err)
 				return
 			}
 			if err != nil {
-				c.report("renewal", "failed")
+				c.report("renewal", "failed", err)
 				if c.diagnostic != nil {
 					c.diagnostic("keepalive_retry")
 				}
@@ -55,7 +55,7 @@ func (c *Client) startSessionRefresh(refresh func(context.Context) (auth.LoginRe
 				continue
 			}
 			c.setSessionSID(snapshot.SID, nil)
-			c.report("renewal", "succeeded")
+			c.report("renewal", "succeeded", nil)
 
 			data.Cookies = snapshot.Cookies
 			if save != nil {
@@ -78,13 +78,28 @@ func (c *Client) startSessionRefresh(refresh func(context.Context) (auth.LoginRe
 // Errors reports the first terminal failure. Close cancels and joins the workers.
 func (c *Client) Errors() <-chan error { return c.failures }
 
-func (c *Client) fail(err error) {
+type operationFailure struct {
+	error
+	stage string
+}
+
+func (e *operationFailure) Unwrap() error { return e.error }
+
+// FailureStage returns only a local operation and optional retry count.
+func FailureStage(err error) string {
+	if failure, ok := errors.AsType[*operationFailure](err); ok {
+		return failure.stage
+	}
+	return ""
+}
+
+func (c *Client) fail(stage string, err error) {
 	c.failureOnce.Do(func() {
 		if errors.Is(err, auth.ErrSessionInvalid) {
-			c.report("authentication", "required")
+			c.report("authentication", "required", err)
 		}
 		c.setSessionSID("", err)
-		c.failures <- err
+		c.failures <- &operationFailure{err, stage}
 		c.lifecycleCancel()
 		if errors.Is(err, auth.ErrSessionInvalid) && c.invalidateClientData != nil {
 			c.invalidateClientData()
@@ -98,15 +113,15 @@ func (c *Client) startWorker(work func()) {
 		defer c.workers.Done()
 		defer func() {
 			if recover() != nil {
-				c.fail(errors.New("aTrust worker panicked"))
+				c.fail("worker_panicked", errors.New("aTrust worker panicked"))
 			}
 		}()
 		work()
 	}()
 }
 
-func (c *Client) report(stage, result string) {
+func (c *Client) report(stage, result string, cause error) {
 	if c.observe != nil {
-		c.observe(stage, result)
+		c.observe(stage, result, cause)
 	}
 }

@@ -1,6 +1,8 @@
 #include "infrastructure/process/command.h"
 #include <QCoreApplication>
+#include <QTemporaryDir>
 #include <QThread>
+#include <csignal>
 #include <cstdio>
 #include <iostream>
 #include <stdexcept>
@@ -15,6 +17,9 @@ int main(int argc, char **argv) try
         return 0;
     }
     if (app.arguments().size()>1) {
+#ifdef Q_OS_UNIX
+        if (app.arguments()[1]=="--terminate") { std::raise(SIGTERM); return 7; }
+#endif
         if (app.arguments()[1]=="--denied") { std::cerr << "Operation not permitted\n"; return 1; }
         std::cerr << "private diagnostic\nJCDNS phase=nrpt elapsed_ms=123\n" << std::flush;
         std::cout << "partial" << std::flush;
@@ -30,12 +35,28 @@ int main(int argc, char **argv) try
         "Explicit command environment failed to isolate inherited variables");
     check(runPlatformCommand(app.applicationFilePath(), {"--denied"}).result.status == Status::PermissionDenied,
           "Kernel operation permission denial lost its classification");
-    const auto failed = runPlatformCommand(app.applicationFilePath(), {"--fail"});
+    QTemporaryDir privateDirectory;
+    check(privateDirectory.isValid(), "Cannot create test command directory");
+    const auto missing = runPlatformCommand(privateDirectory.filePath("missing-tool"), {"private-argument"});
+    check(missing.result.status == Status::Failed && missing.result.detail.contains("missing-tool")
+          && missing.result.detail.contains("stage=start") && missing.result.detail.contains("executable=missing")
+          && !missing.result.detail.contains(privateDirectory.path()) && !missing.result.detail.contains("private-argument"),
+          "Failed start lost the cause or exposed the installation directory or argument");
+    const auto failed = runPlatformCommand(app.applicationFilePath(), {"--fail", "private-argument"});
     check(failed.result.status==Status::Failed && failed.standardError.contains("JCDNS phase=nrpt")
-          && !failed.result.detail.contains("private diagnostic"), "Failed command lost stderr or exposed it as a public error");
+          && failed.result.detail.contains("exit 7") && failed.result.detail.contains("elapsed_ms=")
+          && !failed.result.detail.contains(app.applicationDirPath()) && !failed.result.detail.contains("private"),
+          "Failed command lost exit diagnostics or exposed private data");
+#ifdef Q_OS_UNIX
+    const auto terminated = runPlatformCommand(app.applicationFilePath(), {"--terminate"});
+    check(terminated.result.status == Status::Failed && terminated.result.detail.contains("crash "),
+          "Terminated process reported an ordinary nonzero exit or timeout");
+#endif
     const auto timed = runPlatformCommand(app.applicationFilePath(), {"--hang"}, 2000);
     check(timed.result.status==Status::TimedOut && timed.output.isEmpty()
-          && timed.standardError.contains("JCDNS phase=nrpt"), "Timed out command lost partial stderr or published partial stdout");
+          && timed.result.detail.contains("stage=run") && timed.result.detail.contains("timeout_ms=2000")
+          && !timed.result.detail.contains(app.applicationDirPath()) && !timed.result.detail.contains("private")
+          && timed.standardError.contains("JCDNS phase=nrpt"), "Timeout lost the command phase or exposed private output");
     std::cout << "PASS: exit and timeout preserve private stderr without publishing partial results\n";
     return 0;
 } catch (const std::exception &error) {

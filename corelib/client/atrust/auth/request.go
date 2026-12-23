@@ -24,15 +24,7 @@ func (s *Session) ServerVersionInfo() ([]byte, error) {
 	}
 	req.Header.Set("User-Agent", UserAgent)
 
-	resp, err := s.request(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("aTrust server manifest returned HTTP status %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := s.readBody(req, "server manifest")
 	if err != nil {
 		return nil, err
 	}
@@ -64,10 +56,8 @@ func (s *Session) authConfigContext(ctx context.Context, mod, needTicket, refres
 	if err != nil {
 		return 0, nil, err
 	}
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("x-csrf-token", s.csrfToken)
+	s.setAuthHeaders(req)
 	req.Header.Set("x-sdp-rid", s.rid)
-	req.Header.Set("x-sdp-traceid", s.randSdpId())
 
 	resp, err := s.request(req)
 	if err != nil {
@@ -76,10 +66,10 @@ func (s *Session) authConfigContext(ctx context.Context, mod, needTicket, refres
 
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return 0, nil, fmt.Errorf("%w: authConfig HTTP %d", ErrSessionInvalid, resp.StatusCode)
+		return 0, nil, gatewayHTTP("authConfig", resp.StatusCode, ErrSessionInvalid)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return 0, nil, fmt.Errorf("authConfig HTTP %d", resp.StatusCode)
+		return 0, nil, gatewayHTTP("authConfig", resp.StatusCode, nil)
 	}
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -106,16 +96,17 @@ func (s *Session) authConfigContext(ctx context.Context, mod, needTicket, refres
 		return 0, nil, err
 	}
 	if re.Code != nil && *re.Code != 0 {
-		if *re.Code == 10000004 || *re.Code == 75500002 {
-			return 0, nil, fmt.Errorf("%w: authConfig code %d", ErrSessionInvalid, *re.Code)
+		return 0, nil, gatewayCode("authConfig", *re.Code, "", sessionCause(*re.Code))
+	}
+	if refresh {
+		switch {
+		case re.Code == nil:
+			return 0, nil, &gatewayFailure{summary: "authConfig response missing code"}
+		case re.Data.IsLogin == nil:
+			return 0, nil, &gatewayFailure{summary: "authConfig response missing isLogin"}
+		case *re.Data.IsLogin != 1:
+			return 0, nil, &gatewayFailure{summary: fmt.Sprintf("authConfig isLogin=%d", *re.Data.IsLogin), cause: ErrSessionInvalid}
 		}
-		return 0, nil, fmt.Errorf("authConfig failed with code %d", *re.Code)
-	}
-	if refresh && (re.Code == nil || re.Data.IsLogin == nil) {
-		return 0, nil, fmt.Errorf("authConfig response missing code or isLogin")
-	}
-	if refresh && *re.Data.IsLogin != 1 {
-		return 0, nil, ErrSessionInvalid
 	}
 	responseCSRFToken := re.Data.CSRF
 	if responseCSRFToken == "" {
@@ -195,12 +186,12 @@ func (s *Session) performAntiMITMRequestContext(ctx context.Context, data antiMI
 		return fmt.Errorf("aTrust anti-MITM request failed: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return gatewayHTTP("anti-MITM request", resp.StatusCode, nil)
+	}
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return fmt.Errorf("aTrust anti-MITM request failed: %w", err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("aTrust anti-MITM request failed with HTTP status %d", resp.StatusCode)
 	}
 
 	var result struct {
@@ -234,10 +225,8 @@ func (s *Session) performAntiMITMRequestContext(ctx context.Context, data antiMI
 
 func (s *Session) reportEnv() error {
 
-	u := s.baseURL + "/controller/v1/public/reportEnv"
-
 	if s.ticket == "" {
-		return fmt.Errorf("ticket is empty")
+		return &gatewayFailure{summary: "reportEnv requires a ticket"}
 	}
 
 	payload := map[string]interface{}{
@@ -252,36 +241,20 @@ func (s *Session) reportEnv() error {
 			},
 		},
 	}
-	body, _ := json.Marshal(payload)
-
-	req, _ := http.NewRequest("POST", u+"?"+WithSharedParams(nil).Encode(), bytes.NewReader(body))
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("Content-Type", "application/json;charset=utf-8")
-	req.Header.Set("x-csrf-token", s.csrfToken)
-	req.Header.Set("x-sdp-traceid", s.randSdpId())
-
-	resp, err := s.request(req)
+	req, err := s.newJSONPost("/controller/v1/public/reportEnv", nil, payload)
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	body, err = io.ReadAll(resp.Body)
-	if err != nil {
-		return err
-	}
-
 	var re struct {
 		Code int `json:"code"`
 	}
 
-	err = json.Unmarshal(body, &re)
-	if err != nil {
+	if err := s.readJSON(req, "reportEnv", &re); err != nil {
 		return err
 	}
 
 	if re.Code != 0 {
-
-		return fmt.Errorf("reportEnv failed with code %d", re.Code)
+		return gatewayCode("reportEnv", re.Code, "", nil)
 	}
 
 	return nil
@@ -365,39 +338,28 @@ func authStepFromData(data authStepData) authStep {
 	return step
 }
 
-func (s *Session) authCheck() (authStep, error) {
-
-	u := s.baseURL + "/passport/v1/auth/authCheck"
-	req, _ := http.NewRequest("GET", u+"?"+WithSharedParams(nil).Encode(), nil)
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("x-csrf-token", s.csrfToken)
-	req.Header.Set("x-sdp-traceid", s.randSdpId())
-
-	resp, err := s.request(req)
-	if err != nil {
-		return authStep{}, err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return authStep{}, err
-	}
-
-	var ac struct {
+func (s *Session) readNextStep(req *http.Request, step string) (authStep, error) {
+	var result struct {
 		Code    int          `json:"code"`
 		Message string       `json:"message"`
 		Data    authStepData `json:"data"`
 	}
-	err = json.Unmarshal(body, &ac)
-	if err != nil {
+	if err := s.readJSON(req, step, &result); err != nil {
 		return authStep{}, err
 	}
-
-	if ac.Code != 0 {
-		return authStep{}, fmt.Errorf("authCheck failed with code %d: %s", ac.Code, ac.Message)
+	if result.Code != 0 {
+		return authStep{}, gatewayCode(step, result.Code, result.Message, ErrSignInRejected)
 	}
+	return authStepFromData(result.Data), nil
+}
 
-	return authStepFromData(ac.Data), nil
+func (s *Session) authCheck() (authStep, error) {
+
+	u := s.baseURL + "/passport/v1/auth/authCheck"
+	req, _ := http.NewRequest("GET", u+"?"+WithSharedParams(nil).Encode(), nil)
+	s.setAuthHeaders(req)
+
+	return s.readNextStep(req, "authCheck")
 }
 
 func (s *Session) phoneNumber(authID string) ([]string, error) {
@@ -408,19 +370,7 @@ func (s *Session) phoneNumber(authID string) ([]string, error) {
 		params.Set("authId", authID)
 	}
 	req, _ := http.NewRequest("GET", u+"?"+params.Encode(), nil)
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("x-csrf-token", s.csrfToken)
-	req.Header.Set("x-sdp-traceid", s.randSdpId())
-
-	resp, err := s.request(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
+	s.setAuthHeaders(req)
 
 	var re struct {
 		Code    int    `json:"code"`
@@ -430,11 +380,11 @@ func (s *Session) phoneNumber(authID string) ([]string, error) {
 			MaskIdentifierValue string          `json:"maskIdentifierValue"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(body, &re); err != nil {
+	if err := s.readJSON(req, "phoneNumber", &re); err != nil {
 		return nil, err
 	}
 	if re.Code != 0 {
-		return nil, fmt.Errorf("phoneNumber failed with code %d: %s", re.Code, re.Message)
+		return nil, gatewayCode("phoneNumber", re.Code, re.Message, nil)
 	}
 
 	phoneNumbers, err := parsePhoneNumbers(re.Data.PhoneNumber)
@@ -480,7 +430,7 @@ func (s *Session) authSms(step authStep) error {
 	switch step.SMSMode {
 	case smsWithAuthID:
 		if step.AuthID == "" {
-			return fmt.Errorf("SMS authentication requires authId")
+			return &gatewayFailure{summary: "SMS authentication requires authId"}
 		}
 		params.Set("isPrevEffect", "0")
 		params.Set("taskId", "")
@@ -491,19 +441,7 @@ func (s *Session) authSms(step authStep) error {
 		return fmt.Errorf("%w: SMS mode", authchallenge.ErrUnsupported)
 	}
 	req, _ := http.NewRequest("GET", u+"?"+params.Encode(), nil)
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("x-csrf-token", s.csrfToken)
-	req.Header.Set("x-sdp-traceid", s.randSdpId())
-
-	resp, err := s.request(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return err
-	}
+	s.setAuthHeaders(req)
 
 	var re struct {
 		Code    int    `json:"code"`
@@ -512,14 +450,12 @@ func (s *Session) authSms(step authStep) error {
 			Tips string `json:"tips"`
 		}
 	}
-	err = json.Unmarshal(body, &re)
-	if err != nil {
+	if err := s.readJSON(req, "authSms", &re); err != nil {
 		return err
 	}
 
 	if re.Code != 0 && re.Code != 75500401 {
-
-		return fmt.Errorf("authSms failed with code %d: %s", re.Code, re.Message)
+		return gatewayCode("authSms", re.Code, re.Message, nil)
 	}
 
 	return nil
@@ -560,7 +496,7 @@ func (s *Session) secondarySMSCheckCodeImpl(step authStep, code string, skipSeco
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	case smsWithAuthID:
 		if step.AuthID == "" {
-			return authStep{}, fmt.Errorf("SMS authentication requires authId")
+			return authStep{}, &gatewayFailure{summary: "SMS authentication requires authId"}
 		}
 		payload := map[string]any{
 			"isPrevEffect":      false,
@@ -575,58 +511,16 @@ func (s *Session) secondarySMSCheckCodeImpl(step authStep, code string, skipSeco
 	default:
 		return authStep{}, fmt.Errorf("%w: SMS mode", authchallenge.ErrUnsupported)
 	}
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("x-csrf-token", s.csrfToken)
-	req.Header.Set("x-sdp-traceid", s.randSdpId())
+	s.setAuthHeaders(req)
 
-	resp, err := s.request(req)
-	if err != nil {
-		return authStep{}, err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return authStep{}, err
-	}
-
-	var re struct {
-		Code    int          `json:"code"`
-		Message string       `json:"message"`
-		Data    authStepData `json:"data"`
-	}
-	err = json.Unmarshal(body, &re)
-	if err != nil {
-		return authStep{}, err
-	}
-
-	if re.Code != 0 {
-
-		return authStep{}, fmt.Errorf("smsCheckCode failed with code %d: %s", re.Code, re.Message)
-	}
-
-	return authStepFromData(re.Data), nil
+	return s.readNextStep(req, "smsCheckCode")
 }
 
 func (s *Session) onlineInfo() (string, error) {
 
 	u := s.baseURL + "/passport/v1/user/onlineInfo"
 	req, _ := http.NewRequest("GET", u+"?"+WithSharedParams(nil).Encode(), nil)
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("x-csrf-token", s.csrfToken)
-	req.Header.Set("x-sdp-traceid", s.randSdpId())
-
-	resp, err := s.request(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("onlineInfo HTTP %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", err
-	}
+	s.setAuthHeaders(req)
 
 	var re struct {
 		Code int `json:"code"`
@@ -635,16 +529,15 @@ func (s *Session) onlineInfo() (string, error) {
 		}
 	}
 
-	err = json.Unmarshal(body, &re)
-	if err != nil {
+	if err := s.readJSON(req, "onlineInfo", &re); err != nil {
 		return "", err
 	}
 
 	if re.Code != 0 {
-		return "", fmt.Errorf("onlineInfo failed with code %d", re.Code)
+		return "", gatewayCode("onlineInfo", re.Code, "", nil)
 	}
 	if re.Data.Username == "" {
-		return "", fmt.Errorf("onlineInfo response is missing the account name")
+		return "", &gatewayFailure{summary: "onlineInfo response is missing the account name"}
 	}
 
 	return re.Data.Username, nil
@@ -652,7 +545,6 @@ func (s *Session) onlineInfo() (string, error) {
 
 func (s *Session) ClientResource() ([]byte, error) {
 
-	u := s.baseURL + "/controller/v1/user/clientResource"
 	payload := map[string]interface{}{
 		"resourceType": map[string]interface{}{
 			"sdpPolicy":       struct{}{},
@@ -664,22 +556,11 @@ func (s *Session) ClientResource() ([]byte, error) {
 			},
 		},
 	}
-	bdy, _ := json.Marshal(payload)
-	req, _ := http.NewRequest("POST", u+"?"+WithSharedParams(nil).Encode(), bytes.NewReader(bdy))
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("Content-Type", "application/json;charset=utf-8")
-	req.Header.Set("x-csrf-token", s.csrfToken)
-	req.Header.Set("x-sdp-traceid", s.randSdpId())
-
-	resp, err := s.request(req)
+	req, err := s.newJSONPost("/controller/v1/user/clientResource", nil, payload)
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("aTrust clientResource returned HTTP status %d", resp.StatusCode)
-	}
-	return io.ReadAll(resp.Body)
+	return s.readBody(req, "clientResource")
 }
 
 func (s *Session) checkCode() ([]byte, error) {
@@ -692,12 +573,7 @@ func (s *Session) checkCode() ([]byte, error) {
 	req.Header.Set("User-Agent", UserAgent)
 	req.Header.Set("Accept", "image/webp,image/apng,image/*,*/*;q=0.8")
 
-	resp, err := s.request(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	return io.ReadAll(resp.Body)
+	return s.readBody(req, "checkCode")
 }
 
 func parsePortalTicketFromRedirect(redirectLocation, baseHost string) (string, error) {
@@ -715,7 +591,7 @@ func parsePortalTicketFromRedirect(redirectLocation, baseHost string) (string, e
 	}
 
 	if tk.Ticket == "" {
-		return "", fmt.Errorf("invalid portal data: ticket not found")
+		return "", &gatewayFailure{summary: "invalid portal data: ticket not found"}
 	}
 	return tk.Ticket, nil
 }

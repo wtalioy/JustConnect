@@ -117,6 +117,15 @@ bool exportsOnlyPublicConfiguration()
     source.setValue("JustConnect/ServerPort",8443);
     source.setValue("JustConnect/AuthID","selected-method");
     source.setValue("JustConnect/SOCKS5Port",0);
+    source.setValue("JustConnect/PhoneNumber","1234567");
+    source.setValue("JustConnect/BindInterface","private-adapter");
+    source.setValue("JustConnect/TLSVerify",false);
+    source.setValue("JustConnect/AllowUnverifiedNodes",true);
+    source.setValue("JustConnect/TLSCAPEM","private-ca");
+    source.setValue(DefaultSettings::DomainDnsRules,"private.example.invalid");
+    source.setValue(DefaultSettings::AdditionalClashTargets,"192.0.2.42:22");
+    source.setValue("Common/ConnectAfterStart",true);
+    source.setValue("Common/CheckUpdateAfterStart",true);
     source.setValue("Unknown/Cookie","unknown-secret");
     source.sync();
     QFile file(source.fileName());
@@ -125,13 +134,28 @@ bool exportsOnlyPublicConfiguration()
     const auto target=folder.filePath("export.ini");
     if (!DefaultSettings::exportTo(source,target)) return false;
     QSettings exported(target,QSettings::IniFormat);
-    for (const auto &key:QStringList{"Credential/Password","Credential/TOTPSecret","Credential/OtherAccount/Ticket","JustConnect/LoginURL","Unknown/Cookie"})
+    for (const auto &key:QStringList{"Credential/Password","Credential/TOTPSecret","Credential/OtherAccount/Ticket","JustConnect/LoginURL","Unknown/Cookie","Common/CheckUpdateAfterStart"})
         if (exported.contains(key)) return false;
     if (exported.value("JustConnect/ServerAddress")!="vpn.example.invalid"
         || exported.value("JustConnect/ServerPort")!=8443 || exported.value("JustConnect/AuthID")!="selected-method"
         || exported.value("Credential/Username")!="alice" || exported.value("JustConnect/SOCKS5Port")!=0
         || SettingsMigrator::prepare(exported)==SettingsMigrationAction::Failed || !SettingsMigrator::finish(exported)) return false;
     if (DefaultSettings::exportTo(source,source.fileName())) return false;
+    QSettings personal(folder.filePath("personal-draft.ini"),QSettings::IniFormat);
+    if (!SettingsMigrator::publicDraft(source,personal) || personal.contains("Common/CheckUpdateAfterStart")
+        || !personal.value("Common/ConnectAfterStart").toBool()) return false;
+    const auto school=folder.filePath("school.ini");
+    if (!DefaultSettings::exportTo(source,school,DefaultSettings::ExportScope::SchoolTemplate)) return false;
+    QSettings share(school,QSettings::IniFormat),draft(folder.filePath("school-draft.ini"),QSettings::IniFormat);
+    int ignored=-1;
+    if (share.allKeys().size()!=4 || !share.contains("Common/ConfigVersion") || !share.contains("JustConnect/AuthType")
+        || !SettingsMigrator::publicDraft(share,draft,&ignored) || ignored!=0
+        || draft.value("JustConnect/ServerAddress")!="vpn.example.invalid" || draft.value("JustConnect/ServerPort").toInt()!=8443
+        || draft.value("JustConnect/AuthType")!="psw" || !draft.value("JustConnect/AuthID").toString().isEmpty()
+        || !draft.value("Credential/Username").toString().isEmpty() || !draft.value("JustConnect/PhoneNumber").toString().isEmpty()
+        || !draft.value("JustConnect/TLSVerify").toBool() || draft.value("JustConnect/AllowUnverifiedNodes").toBool()
+        || draft.value("Common/ConnectAfterStart").toBool() || !draft.value(DefaultSettings::DomainDnsRules).toString().isEmpty()
+        || !draft.value(DefaultSettings::AdditionalClashTargets).toString().isEmpty()) return false;
 #ifdef Q_OS_UNIX
     const auto alias=folder.filePath("source-link.ini");
     if (!QFile::link(source.fileName(),alias) || DefaultSettings::exportTo(source,alias)) return false;
@@ -144,6 +168,9 @@ bool preparesPublicDraftWithoutCopyingSecrets()
 {
     QTemporaryDir folder;
     if (!folder.isValid()) return false;
+    QSettings unrelated(folder.filePath("unrelated.ini"),QSettings::IniFormat),empty(folder.filePath("empty.ini"),QSettings::IniFormat);
+    unrelated.setValue("Other/Setting","unrelated");unrelated.sync();
+    if (SettingsMigrator::publicDraft(unrelated,empty) || !empty.allKeys().isEmpty()) return false;
     for (const int version:{4,8,42}) {
         QSettings source(folder.filePath(QString::number(version)+"-source.ini"),QSettings::IniFormat);
         source.setValue("Common/ConfigVersion",version);

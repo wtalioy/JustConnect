@@ -43,6 +43,11 @@ find_package(Qt6 ${justconnect_minimum_qt} COMPONENTS
     REQUIRED
 )
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # A system Qt upgrade can leave PIE copies of QCoreApplication::self uninitialized.
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-fPIC>")
+endif()
+
 include(cmake/CoreLibrary.cmake)
 include(cmake/Application.cmake)
 include(cmake/SignInBrowser.cmake)
@@ -68,11 +73,6 @@ install(FILES "${REPO}/ThirdPartyNotices.txt" "${REPO}/LICENSE" "${REPO}/resourc
 install(FILES "${CORE}/internal/ping/LICENSE"
     DESTINATION "${CORE_DATA_DESTINATION}/licenses" RENAME LICENSE.ping COMPONENT CoreRuntime)
 
-include(cmake/UiResources.cmake)
-set(justconnect_appearance_sources presentation/appearance/applicationappearance.cpp)
-if(APPLE)
-    list(APPEND justconnect_appearance_sources presentation/appearance/macos/windowappearance.mm)
-endif()
 set(justconnect_update_sources
     infrastructure/update/updatechecker.cpp
     infrastructure/update/updatepackage.cpp)
@@ -89,8 +89,10 @@ endif()
 add_library(justconnect_desktop OBJECT
     infrastructure/process/applicationinstancelock.cpp
     infrastructure/process/terminationrequests.cpp
-    ${justconnect_appearance_sources}
     presentation/main/mainwindow.cpp
+    presentation/main/mainwindowprofiles.cpp
+    presentation/main/mainwindowupdates.cpp
+    presentation/main/mainwindowclash.cpp
     presentation/main/mainwindow.ui
     presentation/main/mainwindowcoordinator.cpp
     presentation/coordinators/connectiondiagnostics.cpp
@@ -106,7 +108,7 @@ add_library(justconnect_desktop OBJECT
 )
 include(cmake/ConnectionUi.cmake)
 justconnect_add_connection_ui(justconnect_desktop)
-target_sources(justconnect_desktop INTERFACE "$<TARGET_OBJECTS:justconnect_ui_resources>")
+target_sources(justconnect_desktop INTERFACE "$<TARGET_OBJECTS:justconnect_appearance>")
 if(APPLE)
     target_sources(justconnect_desktop PRIVATE presentation/main/macos/mainwindow.mm)
     set_target_properties(justconnect_desktop PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
@@ -232,13 +234,8 @@ include(CTest)
 
 
 if(BUILD_TESTING)
-    add_executable(appearance_test tests/appearance_test.cpp ${justconnect_appearance_sources} presentation/presentationhelpers.cpp)
-    target_link_libraries(appearance_test PRIVATE Qt6::Widgets justconnect_ui_resources)
-    if(APPLE)
-        set_target_properties(appearance_test PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
-        target_link_libraries(appearance_test PRIVATE "-framework AppKit")
-    endif()
-    target_include_directories(appearance_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_executable(appearance_test tests/appearance_test.cpp)
+    target_link_libraries(appearance_test PRIVATE justconnect_appearance)
     add_test(NAME appearance_test COMMAND appearance_test)
     add_test(NAME appearance_scaled_test COMMAND appearance_test)
     set_tests_properties(appearance_scaled_test PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=${JC_BROWSER_QPA};QT_SCALE_FACTOR=2")
@@ -249,15 +246,14 @@ if(BUILD_TESTING)
     add_executable(applicationinstancelock_test tests/applicationinstancelock_test.cpp
         infrastructure/process/applicationinstancelock.cpp)
     target_include_directories(applicationinstancelock_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(applicationinstancelock_test PRIVATE Qt6::Core)
+    target_link_libraries(applicationinstancelock_test PRIVATE Qt6::Core Qt6::Network)
     add_test(NAME applicationinstancelock_test COMMAND applicationinstancelock_test)
     set_tests_properties(applicationinstancelock_test PROPERTIES TIMEOUT 40)
     add_executable(serversettingswidget_test tests/serversettingswidget_test.cpp
-        presentation/presentationhelpers.cpp
         presentation/widgets/serversettingswidget.cpp)
     # The settings widget consults linuxNetworkHelperAvailability() on Linux,
     # which lives in the platform archive.
-    target_link_libraries(serversettingswidget_test PRIVATE Qt6::Widgets justconnect_application justconnect_platform justconnect_ui_resources)
+    target_link_libraries(serversettingswidget_test PRIVATE justconnect_application justconnect_platform justconnect_appearance)
     add_test(NAME serversettingswidget_test COMMAND serversettingswidget_test)
     set_tests_properties(serversettingswidget_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
     justconnect_system_integration_tests(platformbackend_test justconnect_platform)
@@ -267,14 +263,14 @@ if(BUILD_TESTING)
     target_link_libraries(settingwindow_test PRIVATE justconnect_desktop)
     justconnect_core_runtime(settingwindow_test justconnect_core)
     add_test(NAME settingwindow_test COMMAND settingwindow_test)
-    set_tests_properties(settingwindow_test PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    set_tests_properties(settingwindow_test PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=${JC_BROWSER_QPA}")
     add_test(NAME core_self_test COMMAND ${PROJECT_NAME} --core-self-test)
     set_tests_properties(core_self_test PROPERTIES TIMEOUT 30 PASS_REGULAR_EXPRESSION "\"ok\":true")
     include(tests/CoreEngineTests.cmake)
     justconnect_core_ui_tests(coreengineui_test justconnect_engine justconnect_core justconnect_platform)
     get_filename_component(justconnect_catalog_name "${justconnect_desktop_catalog}" NAME_WE)
     add_test(NAME networkpolicywindow_language_test COMMAND networkpolicywindow_test --catalog "${CMAKE_CURRENT_BINARY_DIR}/${justconnect_catalog_name}.qm")
-    set_tests_properties(networkpolicywindow_language_test PROPERTIES TIMEOUT 15 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    set_tests_properties(networkpolicywindow_language_test PROPERTIES TIMEOUT 15 ENVIRONMENT "QT_QPA_PLATFORM=${JC_BROWSER_QPA}")
     add_executable(connectiondiagnostics_test tests/connectiondiagnostics_test.cpp presentation/coordinators/connectiondiagnostics.cpp)
     target_link_libraries(connectiondiagnostics_test PRIVATE justconnect_application)
     add_test(NAME connectiondiagnostics_test COMMAND connectiondiagnostics_test)
@@ -307,6 +303,14 @@ if(BUILD_TESTING)
     add_test(NAME mainwindow_close_exit_test COMMAND mainwindow_test --close-exits)
     add_test(NAME mainwindow_close_without_tray_test COMMAND mainwindow_test --close-without-tray)
     add_test(NAME mainwindow_preferences_failure_test COMMAND mainwindow_test --preferences-failure)
+    foreach(state IN ITEMS installed reconnect install-failed)
+        add_test(NAME mainwindow_update_${state}_test COMMAND mainwindow_test --update-${state})
+        set_tests_properties(mainwindow_update_${state}_test PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    endforeach()
+    foreach(reason IN ITEMS release-unavailable verification-failed authorization-cancelled authorization-failed)
+        add_test(NAME mainwindow_update_${reason}_test COMMAND mainwindow_test --update-install-failed ${reason})
+        set_tests_properties(mainwindow_update_${reason}_test PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    endforeach()
     add_test(NAME mainwindow_termination_test COMMAND mainwindow_test --termination)
     add_test(NAME mainwindow_system_session_test COMMAND mainwindow_test --system-session)
     if(UNIX)
@@ -316,8 +320,13 @@ if(BUILD_TESTING)
         set_tests_properties(mainwindow_interrupt_test mainwindow_hangup_test mainwindow_external_signal_test PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endif()
     set_tests_properties(mainwindow_test mainwindow_chinese_startup_test mainwindow_invalid_language_test mainwindow_active_preferences_test mainwindow_close_exit_test mainwindow_close_without_tray_test mainwindow_preferences_failure_test mainwindow_termination_test mainwindow_system_session_test PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    if(WIN32)
+        # The offscreen plugin needs real glyph metrics to measure the port editor.
+        file(TO_CMAKE_PATH "$ENV{SystemRoot}/Fonts" windows_fonts)
+        set_property(TEST mainwindow_test APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=${windows_fonts}")
+    endif()
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/ui-report")
-    set_property(TEST mainwindow_native_test mainwindow_profile_language_test mainwindow_auth_language_test
+    set_property(TEST settingwindow_test networkpolicywindow_language_test mainwindow_native_test mainwindow_profile_language_test mainwindow_auth_language_test
         APPEND PROPERTY ENVIRONMENT "JC_UI_REPORT_DIR=${CMAKE_CURRENT_BINARY_DIR}/ui-report")
     # The package verifier runs this probe against the installed runtime.
     qt_add_executable(signinbrowser_test tests/signinbrowser_test.cpp)
@@ -327,6 +336,9 @@ if(BUILD_TESTING)
         target_link_libraries(signinbrowser_frames_test PRIVATE justconnect_signin_browser)
         add_test(NAME signinbrowser_frames_test COMMAND signinbrowser_frames_test)
         set_tests_properties(signinbrowser_frames_test PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=xcb")
+        # Force the separate GTK window path even on the Xvfb runner.
+        add_test(NAME signinbrowser_window_test COMMAND signinbrowser_frames_test --separate-window)
+        set_tests_properties(signinbrowser_window_test PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;GDK_BACKEND=x11;G_DEBUG=fatal-criticals")
     endif()
 
     add_executable(applicationlogger_test
@@ -339,7 +351,7 @@ if(BUILD_TESTING)
         tests/applicationlogfile_test.cpp
         infrastructure/logging/applicationlogfile.cpp)
     target_include_directories(applicationlogfile_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(applicationlogfile_test Qt::Core)
+    target_link_libraries(applicationlogfile_test Qt::Core justconnect_application)
     add_test(NAME applicationlogfile_test COMMAND applicationlogfile_test)
 
     add_executable(credentialaccess_test tests/credentialaccess_test.cpp infrastructure/settings/credentialaccess.cpp)
@@ -411,11 +423,9 @@ if(BUILD_TESTING)
 
     add_executable(graphcaptchawindow_test
         tests/graphcaptchawindow_test.cpp
-        presentation/presentationhelpers.cpp
         presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp
         presentation/dialogs/graphcaptchawindow/captchacanvas.cpp)
-    target_include_directories(graphcaptchawindow_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(graphcaptchawindow_test Qt::Core Qt::Gui Qt::Widgets justconnect_ui_resources)
+    target_link_libraries(graphcaptchawindow_test PRIVATE justconnect_appearance)
     add_test(NAME graphcaptchawindow_test COMMAND graphcaptchawindow_test)
     set_tests_properties(graphcaptchawindow_test PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

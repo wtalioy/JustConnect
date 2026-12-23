@@ -65,19 +65,22 @@ ConnectionUiController::ConnectionUiController(
 
     connect(connectionSession, &ConnectionSession::diagnostic, this,
         [this,applicationLogger](const QString &code) {
-            applicationLogger->appendCoreOutput("[core] " + code);
+            applicationLogger->appendCoreOutput(code);
             if (code == "browser_proxy_changed_externally")
                 this->notificationHandler(tr("Browser proxy changed"),tr("New proxy settings were detected. JustConnect will preserve them."),QSystemTrayIcon::Information);
         });
     authenticationCache=new AuthenticationCacheCoordinator(connectionSession,credentials,this->credentialSourceProvider,this);
     controllerSelection=new ControllerSelectionCoordinator(parentWidget,this);
-    shutdown=new ApplicationShutdown(connectionSession,systemProxySession, [this] {
-        if (this->credentials->isBusy() || authenticationCache->isBinding() || controllerSelection->isReading()) return true;
-        if (this->networkPolicy && this->networkPolicy->isBusy()) return true;
-        for (auto *query:this->parentWidget->findChildren<AuthMethodsQuery *>()) if (query->isActive()) return true;
+    shutdown=new ApplicationShutdown(connectionSession,systemProxySession, [this]() -> QString {
+        if (this->credentials->isBusy()) return QStringLiteral("credentials");
+        if (authenticationCache->isBinding()) return QStringLiteral("authentication_cache");
+        if (controllerSelection->isReading()) return QStringLiteral("controller_selection");
+        if (this->networkPolicy && this->networkPolicy->isBusy()) return QStringLiteral("network_policy");
+        for (auto *query:this->parentWidget->findChildren<AuthMethodsQuery *>())
+            if (query->isActive()) return QStringLiteral("authentication_methods");
         for (auto *preferences : this->parentWidget->findChildren<ApplicationPreferencesWidget *>())
-            if (preferences->isSavingStartup()) return true;
-        return false;
+            if (preferences->isSavingStartup()) return QStringLiteral("startup_preferences");
+        return {};
     },this);
     connect(shutdown,&ApplicationShutdown::ready,this,&ConnectionUiController::readyToQuit);
     connect(shutdown,&ApplicationShutdown::failed,this,&ConnectionUiController::quitFailed);
@@ -114,19 +117,20 @@ ConnectionUiController::ConnectionUiController(
                 return;
             }
             promptCredentials={};cacheCredentialsRequired=false;
-            if (error != ConnectionError::NONE)
-            {
-                this->notificationHandler(
-                    "VPN",
-                    tr("VPN disconnected unexpectedly"),
-                    QSystemTrayIcon::MessageIcon::Warning
-                );
-            }
             refreshActions();
-            if (this->connectionSession->state() != ConnectionState::Interrupted)
-            {
-                showConnectionError(error);
+            if (error==ConnectionError::NONE) return;
+            const bool interrupted=this->connectionSession->state()==ConnectionState::Interrupted;
+            if (interrupted || !this->parentWidget->isVisible()) {
+                const auto notice=!this->connectionSession->dnsConflictSource().isEmpty()
+                    ? tr("Automatic routing stopped due to a DNS conflict. Network recovery is complete.")
+                    : interrupted ? tr("VPN disconnected unexpectedly") : tr("Connection failed");
+                if (interrupted) {
+                    this->notificationHandler("VPN",notice,QSystemTrayIcon::Warning);
+                    return;
+                }
+                emit backgroundFailure(notice);
             }
+            showConnectionError(error);
         }
     );
     connect(connectionSession,&ConnectionSession::stateChanged,this,[this] { refreshActions(); });
@@ -335,10 +339,14 @@ void ConnectionUiController::clearAuthenticationCache()
     if (ConnectionCredentialVault::authenticationCacheKey(source.scope,source.connectionOptions).isEmpty()) {
         PresentationHelpers::showMessage(parentWidget,tr("Authentication cache"),tr("This connection has no saved sign-in cache."));return;
     }
-    const auto account=source.connectionOptions.credentials.username.isEmpty() ? source.connectionOptions.endpoint.phone : source.connectionOptions.credentials.username;
-    if (!PresentationHelpers::actionPrompt(parentWidget,tr("Clear authentication cache"),
-        tr("Clear the saved sign-in for %1 on %2?\nYou may need to sign in again. Passwords, TOTP and other accounts are kept.")
-            .arg(account,source.connectionOptions.endpoint.server),tr("Clear"))) return;
+    const auto &options=source.connectionOptions;
+    const auto account=options.endpoint.authType=="smsCheckCode" && !options.endpoint.phone.isEmpty() ? options.endpoint.phone : options.credentials.username;
+    const auto message=options.usesWebSignIn()
+        ? tr("Clear the saved sign-in for %1 on %2?\nThe account stays linked. To use another account, add a connection.")
+            .arg(PresentationHelpers::maskedAccount(account),options.endpoint.server)
+        : tr("Clear the saved sign-in for %1 on %2?\nYou may need to sign in again. Passwords, TOTP and other accounts are kept.")
+            .arg(account,options.endpoint.server);
+    if (!PresentationHelpers::actionPrompt(parentWidget,tr("Clear authentication cache"),message,tr("Clear"))) return;
     if (credentialsPending) cancelPendingCredentials();
     authenticationCache->clear(source).then(this,[this](const CredentialResult &result) {
         if (!result.succeeded()) PresentationHelpers::showMessage(parentWidget,tr("Authentication cache cleanup incomplete"),PresentationHelpers::credentialOperationMessage(result.status),PromptDialog::Tone::Warning);
@@ -389,7 +397,7 @@ void ConnectionUiController::showConnectionError(ConnectionError error)
         message=tr("The next sign-in step is not supported. Ask your administrator to confirm the authentication policy.");
         break;
     case ConnectionError::AUTHENTICATION_CHANGED:
-        message = tr("In connection settings, choose “Load from server…” and select a sign-in method.");
+        message = tr("In connection settings, choose “Load” next to Sign-in method and select a method from the server.");
         break;
     case ConnectionError::TLS_TRUST:
         message=tr("The certificate is not trusted or does not match the server. Check the address, system time and campus CA.");
@@ -401,22 +409,46 @@ void ConnectionUiController::showConnectionError(ConnectionError error)
         message=tr("The network connection failed. Check DNS, connectivity and the server address.");
         break;
     case ConnectionError::LOCAL_PROXY_LISTEN:
-        message=tr("The local SOCKS5 port could not be opened. Close the app using it or change the port in connection settings.");
-        break;
+    case ConnectionError::LOCAL_HTTP_LISTEN: {
+        const auto proxy=connectionSession->proxyOptions();
+        const bool http=error==ConnectionError::LOCAL_HTTP_LISTEN;
+        const QString port=(http ? proxy.httpBind : proxy.socksBind).section(':',-1);
+        if (PresentationHelpers::actionPrompt(parentWidget,tr("Local proxy unavailable"),
+            tr("Could not open %1 port %2. Close the app using it or choose another port.").arg(http ? "HTTP" : "SOCKS5",port),
+            tr("Edit ports"),PromptDialog::Tone::Warning))
+            emit configurationRequested(error);
+        return;
+    }
     case ConnectionError::TIMED_OUT:
-        message=tr("The connection or sign-in timed out. Please retry.");
+        message=connectionSession->signInUnconfirmed()
+            ? tr("Sign-in timed out before the gateway confirmed it. Check Details for the last completed step and try again.")
+            : tr("The connection or sign-in timed out. Please retry.");
         break;
     case ConnectionError::CLIENT_FAILED:
-        message = tr("Connection failed. Check your network and server settings.");
+        if (connectionSession->signInRejected())
+            message = tr("The gateway did not accept this sign-in step. Check the selected method and try again. If the official client also fails, contact campus IT.");
+        else if (connectionSession->signInUnconfirmed())
+            message = tr("Sign-in could not be confirmed. Check Details for the last step. If the official client also fails, try again later or contact campus IT.");
+        else message = tr("Connection failed. Check your network and server settings.");
         break;
     case ConnectionError::CORE_UNAVAILABLE:
         message = tr("The core library is unavailable. Check that the package is complete and its ABI matches.");
         break;
     case ConnectionError::INVALID_CONFIGURATION:
-        message = tr("The connection settings are invalid or use unsupported legacy options.");
-        break;
+        if (PresentationHelpers::actionPrompt(parentWidget,tr("Invalid connection"),
+            tr("Some connection settings are invalid. Open the editor and choose Save to locate the problem."),
+            tr("Edit connection"),PromptDialog::Tone::Warning))
+            emit configurationRequested();
+        return;
     case ConnectionError::OTHER:
-        message = tr("Unexpected error. Share the diagnostic log with the developer for investigation.");
+        if (const auto source=connectionSession->dnsConflictSource(); !source.isEmpty()) {
+            if (PresentationHelpers::actionPrompt(parentWidget,tr("Automatic routing stopped"),
+                tr("Sign-in succeeded, but a Windows DNS search suffix overlaps campus DNS.\nSource: %1\nNetwork recovery is complete. Choose “Local proxy only” in connection settings to keep your current DNS.").arg(source),
+                tr("Edit connection"),PromptDialog::Tone::Warning))
+                emit configurationRequested();
+            return;
+        }
+        message = tr("Unexpected error. To report it, choose Details → Logs → Copy.");
         break;
     case ConnectionError::NONE:
         return;

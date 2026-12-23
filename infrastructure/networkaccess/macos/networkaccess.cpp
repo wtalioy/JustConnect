@@ -2,6 +2,7 @@
 #include "infrastructure/networkhelper/macos/networkownership.h"
 #include "infrastructure/routing/macos/tunroutes.h"
 #include "application/campuscapture.h"
+#include "infrastructure/dns/dnsdomains.h"
 #include "infrastructure/dns/dnsroutepublisher.h"
 #include <QDir>
 #include <QFileInfo>
@@ -13,6 +14,14 @@ using Result = PlatformOperationResult;
 using Status = Result::Status;
 using HelperState = MacNetworkHelperClient::State;
 using Operation = MacNetworkHelperClient::Operation;
+
+std::optional<bool> MacNetworkAccess::hasDnsRule(const QString &name) const
+{
+    if (stage != Stage::Ready || helper.state() != HelperState::Active) return {};
+    const auto owned = helper.ownedConfiguration();
+    if (!owned) return {};
+    return matchesTunDnsRule(owned->dnsDomains, name);
+}
 
 MacNetworkAccess::MacNetworkAccess(CoreEngine *core,NetworkPolicySession *policy,QObject *parent,
     MacNetworkHelperClient::AuthorizationProvider authorization)
@@ -185,8 +194,15 @@ void MacNetworkAccess::observeModel()
 {
     if (stage != Stage::Ready || generation != policy->currentGeneration() || automaticPolicy || policy->isBusy()) return;
     if (policy->status() != CoreEngine::RequestStatus::Success) {
-        stage = Stage::Prepared; observation.stop(); emit lost(attempt,{Status::Failed,QStringLiteral("Cannot completely read the original network (%1); restoring ownership.")
-            .arg(policy->failureDetail().isEmpty() ? QStringLiteral("reason unavailable") : policy->failureDetail()),true}); return;
+        stage = Stage::Prepared;
+        observation.stop();
+        const auto detail = QStringLiteral("Cannot completely read the original network (%1); restoring ownership.")
+            .arg(policy->failureDetail().isEmpty() ? QStringLiteral("reason unavailable") : policy->failureDetail());
+        if (policy->status() == CoreEngine::RequestStatus::NetworkFailure)
+            emit restartRequired(attempt,detail);
+        else
+            emit lost(attempt,{Status::Failed,detail,true});
+        return;
     }
     const auto model = policy->model();
     const auto exit = macOriginalExitSnapshot(model["network"].toObject(),model["resources"].toObject()["underlay_interface"].toString());
@@ -240,6 +256,12 @@ void MacNetworkAccess::finishPolicy(CoreEngine::RequestStatus status)
         stage = Stage::Prepared; observation.stop(); emit restartRequired(attempt,QStringLiteral("Cannot confirm updated network protection; restoring before reconnecting."));
     }
 }
+QString MacNetworkAccess::recoveryStep() const
+{
+    if (preparing) return QStringLiteral("network.prepare");
+    return "helper." + QVariant::fromValue(helper.state()).toString();
+}
+
 void MacNetworkAccess::stop(const QUuid &id)
 {
     if (id != attempt) { emit stopped(id,{Status::Failed,QStringLiteral("Recovery request does not belong to the current connection."),true}); return; }

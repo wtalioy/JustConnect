@@ -50,7 +50,7 @@ private:
     void receive(const QJsonObject &request, const QJsonObject &response, std::shared_ptr<int> descriptor, bool trusted, bool unavailable = false);
     void probeFailed();
     void authorize();
-    void disconnected(const QString &detail);
+    void disconnected(const char *reason);
     void closeDevice();
     std::shared_ptr<Native> native;
     State current = State::Idle;
@@ -61,7 +61,7 @@ private:
     QJsonArray receipts;
     QStringList pendingTargets;
     QTimer deadline;
-    QElapsedTimer inspectionTime;
+    QElapsedTimer operationTime;
     int device = -1;
     bool cancelled = false, registered = false, helperConfirmed = false;
     PlatformOperationResult outcome;

@@ -34,6 +34,8 @@ public:
     bool silentStartEnabled() const override;
 
     bool setSilentStartEnabled(bool enabled) const;
+    bool checkUpdatesAtStartup() const;
+    bool setCheckUpdatesAtStartup(bool enabled) const;
     QString language() const;
     static bool supportsLanguage(const QString &language);
     bool setApplicationPreferences(const QString &language, bool closeToTray) const;

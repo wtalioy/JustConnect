@@ -9,6 +9,7 @@
 #include <QScopeGuard>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QUuid>
 #include <cstdio>
 
@@ -46,9 +47,10 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     QStandardPaths::setTestModeEnabled(true);
-    if (argc == 2) {
+    if (argc == 2 || argc == 3) {
         QCoreApplication::setApplicationName(QString::fromUtf8(argv[1]));
         const ApplicationInstanceLock lock;
+        if (argc == 3) return lock.requestActivation() ? 0 : 1;
         if (lock.error() != QLockFile::NoError) return lock.error();
         std::puts("locked");
         std::fflush(stdout);
@@ -91,5 +93,23 @@ int main(int argc, char **argv)
 
     second.start(copy, {name});
     if (!acquired(second) || !release(second)) return fail("Could not recover the lock after forced termination");
+
+    ApplicationInstanceLock primary;
+    if (primary.error() != QLockFile::NoError) return fail("Could not acquire the application lock");
+    duplicate.start(copy, {name, "--activate"});
+    if (!exitedWith(duplicate, 1)) return fail("A lock-only update worker must not accept activation");
+    int requests = 0;
+    if (!primary.listenForActivation(&app, [&] { ++requests; app.quit(); }))
+        return fail("The owner could not listen for activation");
+    QTimer timeout;
+    QObject::connect(&timeout, &QTimer::timeout, &app, &QCoreApplication::quit);
+    for (const auto &path : {executable, copy}) {
+        const int before = requests;
+        duplicate.start(path, {name, "--activate"});
+        timeout.start(waitMs);
+        app.exec();
+        if (!exitedWith(duplicate, 0) || requests != before + 1)
+            return fail("Each later launch must activate the original process exactly once");
+    }
     return 0;
 }

@@ -22,8 +22,7 @@ func originalAuthenticationOrigin(ctx context.Context, method auth.LoginMethod, 
 		return dial.AuthenticationOrigin{}
 	}
 	host := strings.TrimSuffix(strings.ToLower(method.LoginDomain()), ".")
-	name := policy.NameRule{Kind: "exact", Value: host}
-	if !name.Matches(host) || !strings.Contains(host, ".") || strings.HasSuffix(host, ".localhost") {
+	if !policy.ValidDNSName(host) || !strings.Contains(host, ".") || strings.HasSuffix(host, ".localhost") {
 		return dial.AuthenticationOrigin{}
 	}
 	ctx, cancel := context.WithTimeout(ctx, authenticationExitTimeout)

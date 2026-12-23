@@ -11,11 +11,6 @@
 <context>
     <name>ApplicationPreferencesWidget</name>
     <message>
-        <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="57"/>
-        <source>Could not save background startup. Your previous setting is unchanged.</source>
-        <translation>无法保存后台启动偏好，已保留原设置。</translation>
-    </message>
-    <message>
         <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="66"/>
         <source>Startup registration changed, but its preference could not be saved. Check it before retrying.</source>
         <translation>系统项已修改，但偏好保存失败，请检查后重试。</translation>
@@ -24,11 +19,6 @@
         <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="78"/>
         <source>Could not save preferences. Your previous settings are unchanged.</source>
         <translation>无法保存偏好设置，原设置保持不变。</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="82"/>
-        <source>Behavior</source>
-        <translation>外观与行为</translation>
     </message>
     <message>
         <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="82"/>
@@ -46,13 +36,8 @@
         <translation>语言</translation>
     </message>
     <message>
-        <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="83"/>
-        <source>When closing the window</source>
-        <translation>关闭窗口时</translation>
-    </message>
-    <message>
         <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="85"/>
-        <source>Keep running in the system tray</source>
+        <source>Keep in system tray</source>
         <translation>在托盘保持运行</translation>
     </message>
     <message>
@@ -71,9 +56,12 @@
         <translation>后台启动</translation>
     </message>
     <message>
-        <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="87"/>
-        <source>Changes save automatically.</source>
-        <translation>更改自动保存。</translation>
+        <source>Automatic discovery</source>
+        <translation>自动发现</translation>
+    </message>
+    <message>
+        <source>Saved address</source>
+        <translation>已保存的地址</translation>
     </message>
     <message>
         <location filename="../../presentation/widgets/applicationpreferenceswidget.cpp" line="89"/>
@@ -90,18 +78,40 @@
         <source>Choose instance…</source>
         <translation>选择实例…</translation>
     </message>
+    <message>
+        <source>Check for updates at startup</source>
+        <translation>启动后检查更新</translation>
+    </message>
+    <message>
+        <source>Behavior</source>
+        <translation>外观与行为</translation>
+    </message>
+    <message>
+        <source>When closing the window</source>
+        <translation>关闭窗口时</translation>
+    </message>
+    <message>
+        <source>Keep running in the system tray</source>
+        <translation>在托盘保持运行</translation>
+    </message>
+    <message>
+        <source>Changes save automatically.</source>
+        <translation>更改自动保存。</translation>
+    </message>
 </context>
 <context>
     <name>AuthDialogCoordinator</name>
     <message>
-        <location filename="../../presentation/coordinators/authdialogcoordinator.cpp" line="122"/>
-        <source>Warning</source>
-        <translation>警告</translation>
+        <source>Continue</source>
+        <translation>继续</translation>
     </message>
     <message>
-        <location filename="../../presentation/coordinators/authdialogcoordinator.cpp" line="123"/>
-        <source>Country code and phone number are required.</source>
-        <translation>国家码或手机号码不能为空。</translation>
+        <source>Verify</source>
+        <translation>验证</translation>
+    </message>
+    <message>
+        <source>Country code</source>
+        <translation>国家码</translation>
     </message>
     <message>
         <location filename="../../presentation/coordinators/authdialogcoordinator.cpp" line="99"/>
@@ -163,6 +173,18 @@
         <source>Trust device</source>
         <translation>信任设备</translation>
     </message>
+    <message>
+        <source>Verification code is too long</source>
+        <translation>验证码过长</translation>
+    </message>
+    <message>
+        <source>Enter the code to continue</source>
+        <translation>请输入验证码以继续</translation>
+    </message>
+    <message>
+        <source>Optional</source>
+        <translation>可选</translation>
+    </message>
 </context>
 <context>
     <name>AuthenticationCacheCoordinator</name>
@@ -179,9 +201,8 @@ This connection remains usable. You may need to sign in again later.</source>
 本次连接仍可使用，后续可能需要重新认证。</translation>
     </message>
     <message>
-        <location filename="../../presentation/coordinators/authenticationcachecoordinator.cpp" line="44"/>
-        <source>The signed-in account differs from the account set for this connection. Confirm the account before reconnecting.</source>
-        <translation>本次登录账户与此连接设置的账户不同，请确认账户后重新连接。</translation>
+        <source>This connection is linked to another account. The new sign-in was not saved. Add a connection to keep both accounts.</source>
+        <translation>此连接已绑定其他账号，本次登录未保存。如需保留两个账号，请添加连接。</translation>
     </message>
 </context>
 <context>
@@ -232,8 +253,8 @@ This connection remains usable. You may need to sign in again later.</source>
     </message>
     <message>
         <location filename="../../presentation/coordinators/connectiondiagnostics.cpp" line="93"/>
-        <source>HTTP %1 · SOCKS %2</source>
-        <translation>HTTP %1 · SOCKS %2</translation>
+        <source>SOCKS5 %1 · HTTP %2</source>
+        <translation>SOCKS5 %1 · HTTP %2</translation>
     </message>
     <message>
         <location filename="../../presentation/coordinators/connectiondiagnostics.cpp" line="106"/>
@@ -264,11 +285,6 @@ This connection remains usable. You may need to sign in again later.</source>
         <location filename="../../presentation/coordinators/connectiondiagnostics.cpp" line="127"/>
         <source>Recovery</source>
         <translation>恢复状态</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/coordinators/connectiondiagnostics.cpp" line="129"/>
-        <source>Diagnostic code</source>
-        <translation>诊断码</translation>
     </message>
     <message>
         <location filename="../../presentation/coordinators/connectiondiagnostics.cpp" line="101"/>
@@ -332,13 +348,619 @@ This connection remains usable. You may need to sign in again later.</source>
         <source>SOCKS5 %1</source>
         <translation>SOCKS5 %1</translation>
     </message>
+    <message>
+        <source>DNS conflict</source>
+        <translation>DNS 冲突</translation>
+    </message>
+    <message>
+        <source>Network recovery complete</source>
+        <translation>原网络已恢复</translation>
+    </message>
+    <message>
+        <source>Sign-in started</source>
+        <translation>开始登录</translation>
+    </message>
+    <message>
+        <source>Tunnel established</source>
+        <translation>隧道已建立</translation>
+    </message>
+    <message>
+        <source>Using cached gateway information</source>
+        <translation>正在使用缓存的网关信息</translation>
+    </message>
+    <message>
+        <source>Clash controller detected</source>
+        <translation>检测到 Clash 控制器</translation>
+    </message>
+    <message>
+        <source>Multiple local controllers found</source>
+        <translation>检测到多个本地控制器</translation>
+    </message>
+    <message>
+        <source>Local controller unavailable</source>
+        <translation>本地控制器不可用</translation>
+    </message>
+    <message>
+        <source>Could not refresh the ordinary exit</source>
+        <translation>未能刷新普通网络出口</translation>
+    </message>
+    <message>
+        <source>Another app changed the system proxy</source>
+        <translation>其他应用已修改系统代理</translation>
+    </message>
+    <message>
+        <source>System proxy state unavailable</source>
+        <translation>无法确认系统代理状态</translation>
+    </message>
+    <message>
+        <source>Unsupported system proxy settings</source>
+        <translation>系统代理设置不受支持</translation>
+    </message>
+    <message>
+        <source>System proxy listener unconfirmed</source>
+        <translation>未能确认系统代理监听程序</translation>
+    </message>
+    <message>
+        <source>System proxy does not match the listener</source>
+        <translation>系统代理与监听地址不符</translation>
+    </message>
+    <message>
+        <source>System proxy is off</source>
+        <translation>系统代理未开启</translation>
+    </message>
+    <message>
+        <source>Tunnel certificate checks disabled</source>
+        <translation>未启用隧道证书校验</translation>
+    </message>
+    <message>
+        <source>Retrying keepalive</source>
+        <translation>正在重试保活</translation>
+    </message>
+    <message>
+        <source>Could not save sign-in data</source>
+        <translation>未能保存登录信息</translation>
+    </message>
+    <message>
+        <source>No further sign-in details from the gateway</source>
+        <translation>网关未提供更多登录信息</translation>
+    </message>
+    <message>
+        <source>Server sent only the leaf certificate</source>
+        <translation>服务器仅提供了终端证书</translation>
+    </message>
+    <message>
+        <source>Server sent a self-signed certificate</source>
+        <translation>服务器提供了自签名证书</translation>
+    </message>
+    <message>
+        <source>SOCKS5 name lookup failed</source>
+        <translation>SOCKS5 域名解析失败</translation>
+    </message>
+    <message>
+        <source>SOCKS5 destination denied</source>
+        <translation>SOCKS5 目标访问被拒绝</translation>
+    </message>
+    <message>
+        <source>SOCKS5 tunnel node unreachable</source>
+        <translation>SOCKS5 隧道节点不可达</translation>
+    </message>
+    <message>
+        <source>SOCKS5 campus connection failed</source>
+        <translation>SOCKS5 校园连接失败</translation>
+    </message>
+    <message>
+        <source>HTTP proxy name lookup failed</source>
+        <translation>HTTP 代理域名解析失败</translation>
+    </message>
+    <message>
+        <source>HTTP proxy destination denied</source>
+        <translation>HTTP 代理目标访问被拒绝</translation>
+    </message>
+    <message>
+        <source>HTTP proxy tunnel node unreachable</source>
+        <translation>HTTP 代理隧道节点不可达</translation>
+    </message>
+    <message>
+        <source>HTTP proxy connection failed</source>
+        <translation>HTTP 代理连接失败</translation>
+    </message>
+    <message>
+        <source>Tunnel node denied a domain request</source>
+        <translation>隧道节点拒绝了域名请求</translation>
+    </message>
+    <message>
+        <source>Tunnel node denied an IP request</source>
+        <translation>隧道节点拒绝了 IP 请求</translation>
+    </message>
+    <message>
+        <source>Default tunnel node denied a domain request</source>
+        <translation>默认隧道节点拒绝了域名请求</translation>
+    </message>
+    <message>
+        <source>Default tunnel node denied an IP request</source>
+        <translation>默认隧道节点拒绝了 IP 请求</translation>
+    </message>
+    <message>
+        <source>Campus DNS unreachable</source>
+        <translation>校园 DNS 不可达</translation>
+    </message>
+    <message>
+        <source>Could not read the original network after retries</source>
+        <translation>重试后仍无法读取原网络状态</translation>
+    </message>
+    <message>
+        <source>Campus DNS not configured</source>
+        <translation>未配置校园 DNS</translation>
+    </message>
+    <message>
+        <source>No gateway grant for the DNS destination</source>
+        <translation>网关未授权 DNS 目标</translation>
+    </message>
+    <message>
+        <source>Gateway information unavailable</source>
+        <translation>未能获取网关信息</translation>
+    </message>
+    <message>
+        <source>Could not restore sign-in</source>
+        <translation>未能恢复登录</translation>
+    </message>
+    <message>
+        <source>Sign-in did not complete</source>
+        <translation>登录未完成</translation>
+    </message>
+    <message>
+        <source>Could not load campus resources</source>
+        <translation>未能加载校园资源</translation>
+    </message>
+    <message>
+        <source>Could not select a tunnel node</source>
+        <translation>未能选择隧道节点</translation>
+    </message>
+    <message>
+        <source>Could not establish the IP tunnel</source>
+        <translation>未能建立 IP 隧道</translation>
+    </message>
+    <message>
+        <source>Gateway identity check failed</source>
+        <translation>网关身份校验失败</translation>
+    </message>
+    <message>
+        <source>Sign-in certificate check failed</source>
+        <translation>登录证书校验失败</translation>
+    </message>
+    <message>
+        <source>Resource certificate check failed</source>
+        <translation>获取资源时证书校验失败</translation>
+    </message>
+    <message>
+        <source>Node certificate check failed</source>
+        <translation>节点证书校验失败</translation>
+    </message>
+    <message>
+        <source>Tunnel certificate check failed</source>
+        <translation>隧道证书校验失败</translation>
+    </message>
+    <message>
+        <source>Unknown certificate authority</source>
+        <translation>未知的证书颁发机构</translation>
+    </message>
+    <message>
+        <source>Certificate name mismatch</source>
+        <translation>证书与服务器名称不匹配</translation>
+    </message>
+    <message>
+        <source>Certificate outside its validity period</source>
+        <translation>证书不在有效期内</translation>
+    </message>
+    <message>
+        <source>Invalid certificate</source>
+        <translation>证书无效</translation>
+    </message>
+    <message>
+        <source>First failure</source>
+        <translation>首次失败</translation>
+    </message>
+    <message>
+        <source>Latest failure</source>
+        <translation>最近失败</translation>
+    </message>
+    <message>
+        <source>Latest notice</source>
+        <translation>最近提示</translation>
+    </message>
+    <message>
+        <source>Last step</source>
+        <translation>最近进度</translation>
+    </message>
+    <message>
+        <source>Configured</source>
+        <translation>已配置</translation>
+    </message>
+    <message>
+        <source>Automatic routing</source>
+        <translation>自动分流</translation>
+    </message>
+    <message>
+        <source>Sign-in page requested</source>
+        <translation>已请求登录页</translation>
+    </message>
+    <message>
+        <source>Sign-in page loaded</source>
+        <translation>登录页已加载</translation>
+    </message>
+    <message>
+        <source>Web result submitted for verification</source>
+        <translation>已提交网页登录结果，等待验证</translation>
+    </message>
+    <message>
+        <source>Saved sign-in restored</source>
+        <translation>已恢复上次登录</translation>
+    </message>
+    <message>
+        <source>Gateway confirmed sign-in</source>
+        <translation>网关已确认登录</translation>
+    </message>
+    <message>
+        <source>Additional verification requested</source>
+        <translation>网关要求进一步验证</translation>
+    </message>
+    <message>
+        <source>Verification response submitted</source>
+        <translation>已提交验证信息</translation>
+    </message>
+    <message>
+        <source>Sign-in cancelled</source>
+        <translation>登录已取消</translation>
+    </message>
+    <message>
+        <source>Could not load the sign-in page</source>
+        <translation>登录页加载失败</translation>
+    </message>
+    <message>
+        <source>Sign-in address or callback blocked</source>
+        <translation>登录地址或回调未通过检查</translation>
+    </message>
+    <message>
+        <source>Sign-in page certificate rejected</source>
+        <translation>登录页证书未通过检查</translation>
+    </message>
+    <message>
+        <source>Sign-in browser could not start</source>
+        <translation>登录浏览器无法启动</translation>
+    </message>
+    <message>
+        <source>Timed out</source>
+        <translation>请求超时</translation>
+    </message>
+    <message>
+        <source>Network connection failed</source>
+        <translation>网络连接失败</translation>
+    </message>
+    <message>
+        <source>Connection failed</source>
+        <translation>连接失败</translation>
+    </message>
+    <message>
+        <source>Certificate not trusted</source>
+        <translation>证书不受信任</translation>
+    </message>
+    <message>
+        <source>TLS negotiation failed</source>
+        <translation>TLS 协商失败</translation>
+    </message>
+    <message>
+        <source>Sign-in method changed</source>
+        <translation>登录方式已变化</translation>
+    </message>
+    <message>
+        <source>Unsupported sign-in step</source>
+        <translation>不支持此登录步骤</translation>
+    </message>
+    <message>
+        <source>Session expired</source>
+        <translation>会话已失效</translation>
+    </message>
+    <message>
+        <source>Sign-in required</source>
+        <translation>需要登录</translation>
+    </message>
+    <message>
+        <source>Network permission denied</source>
+        <translation>网络授权被拒绝</translation>
+    </message>
+    <message>
+        <source>Background helper unavailable</source>
+        <translation>后台助手不可用</translation>
+    </message>
+    <message>
+        <source>SOCKS5 listener unavailable</source>
+        <translation>SOCKS5 监听失败</translation>
+    </message>
+    <message>
+        <source>HTTP listener unavailable</source>
+        <translation>HTTP 监听失败</translation>
+    </message>
+    <message>
+        <source>Core unavailable</source>
+        <translation>核心不可用</translation>
+    </message>
+    <message>
+        <source>Invalid connection settings</source>
+        <translation>连接设置无效</translation>
+    </message>
+    <message>
+        <source>Result</source>
+        <translation>结果</translation>
+    </message>
+    <message>
+        <source>Connection stopped</source>
+        <translation>连接已停止</translation>
+    </message>
+    <message>
+        <source>Gateway did not accept sign-in</source>
+        <translation>网关未接受本次登录</translation>
+    </message>
+    <message>
+        <source>A DNS answer is still needed</source>
+        <translation>尚需取得 DNS 解析结果</translation>
+    </message>
+    <message>
+        <source>Active system DNS answer</source>
+        <translation>本次系统分流中仍有效的解析结果</translation>
+    </message>
+    <message>
+        <source>Address evidence</source>
+        <translation>地址依据</translation>
+    </message>
+    <message>
+        <source>Application</source>
+        <translation>应用设置</translation>
+    </message>
+    <message>
+        <source>Broad IP grant only. Capture depends on other rules.</source>
+        <translation>仅匹配宽泛的 IP 授权，是否接管仍取决于其他规则</translation>
+    </message>
+    <message>
+        <source>Cached campus DNS answer</source>
+        <translation>已缓存的校园 DNS 解析结果</translation>
+    </message>
+    <message>
+        <source>Campus DNS</source>
+        <translation>校园 DNS</translation>
+    </message>
+    <message>
+        <source>Campus DNS disabled or unavailable</source>
+        <translation>校园 DNS 已停用或不可用</translation>
+    </message>
+    <message>
+        <source>Campus if captured by JustConnect</source>
+        <translation>由 JustConnect 接管时走校园网</translation>
+    </message>
+    <message>
+        <source>Campus selected. Gateway permission is still required.</source>
+        <translation>已选择校园网，仍需网关授权</translation>
+    </message>
+    <message>
+        <source>Campus via the local proxy if the app uses it</source>
+        <translation>应用使用本地代理时走校园网</translation>
+    </message>
+    <message>
+        <source>Connect to check the rules for a destination.</source>
+        <translation>连接后可查看指定目标的访问规则。</translation>
+    </message>
+    <message>
+        <source>Current rules are unavailable. Try again after the connection settles.</source>
+        <translation>暂时无法读取规则，请在连接稳定后重试。</translation>
+    </message>
+    <message>
+        <source>DNS source</source>
+        <translation>解析来源</translation>
+    </message>
+    <message>
+        <source>Domain listed for another protocol or port</source>
+        <translation>域名已有授权，但协议或端口不匹配</translation>
+    </message>
+    <message>
+        <source>Domain matches this protocol and port</source>
+        <translation>域名授权覆盖该协议和端口</translation>
+    </message>
+    <message>
+        <source>Domain rule using campus DNS</source>
+        <translation>按域名规则使用校园 DNS</translation>
+    </message>
+    <message>
+        <source>Domain rule with a custom DNS server</source>
+        <translation>按域名规则使用指定的 DNS 服务器</translation>
+    </message>
+    <message>
+        <source>Enter a hostname or IP address to see which rules match.</source>
+        <translation>输入主机名或 IP 地址，查看匹配的访问规则。</translation>
+    </message>
+    <message>
+        <source>Enter just the hostname or IP address. Set the port separately.</source>
+        <translation>请只输入主机名或 IP 地址，端口单独填写。</translation>
+    </message>
+    <message>
+        <source>Expected path</source>
+        <translation>预计路径</translation>
+    </message>
+    <message>
+        <source>Gateway address records</source>
+        <translation>网关下发的地址记录</translation>
+    </message>
+    <message>
+        <source>Gateway grant</source>
+        <translation>网关授权</translation>
+    </message>
+    <message>
+        <source>IP address supplied</source>
+        <translation>已指定 IP 地址，无需解析</translation>
+    </message>
+    <message>
+        <source>IP matches this protocol and port</source>
+        <translation>IP 授权覆盖该协议和端口</translation>
+    </message>
+    <message>
+        <source>Insufficient evidence for a campus route</source>
+        <translation>现有信息不足以确认是否走校园网</translation>
+    </message>
+    <message>
+        <source>Let the proxy resolve the hostname. In Firefox, enable “Proxy DNS when using SOCKS v5”.</source>
+        <translation>让代理解析主机名。使用 Firefox 时，请启用“使用 SOCKS v5 时代理 DNS 查询”。</translation>
+    </message>
+    <message>
+        <source>Multiple addresses. IP rules can vary.</source>
+        <translation>有多个地址，各地址的 IP 规则可能不同</translation>
+    </message>
+    <message>
+        <source>No campus route for this address</source>
+        <translation>此地址和端口没有可用的校园路径</translation>
+    </message>
+    <message>
+        <source>No current campus answer</source>
+        <translation>暂无有效的校园解析记录</translation>
+    </message>
+    <message>
+        <source>No dedicated campus DNS rule</source>
+        <translation>没有专用的校园 DNS 规则</translation>
+    </message>
+    <message>
+        <source>No matching grant for this protocol and port</source>
+        <translation>没有匹配该协议和端口的授权</translation>
+    </message>
+    <message>
+        <source>One address published by the gateway</source>
+        <translation>网关下发了一个地址</translation>
+    </message>
+    <message>
+        <source>Original network protected</source>
+        <translation>保留原网络保护</translation>
+    </message>
+    <message>
+        <source>Protected by the original network</source>
+        <translation>受原网络保护</translation>
+    </message>
+    <message>
+        <source>Reading current rules…</source>
+        <translation>正在读取当前规则…</translation>
+    </message>
+    <message>
+        <source>Sign-in address on the original network</source>
+        <translation>登录地址保留在原网络</translation>
+    </message>
+    <message>
+        <source>The campus tunnel only carries IPv4</source>
+        <translation>校园隧道仅支持 IPv4</translation>
+    </message>
+    <message>
+        <source>Unconfirmed</source>
+        <translation>尚未确认</translation>
+    </message>
+    <message>
+        <source>Use the local proxy in your app.</source>
+        <translation>请在应用中使用本地代理。</translation>
+    </message>
+    <message>
+        <source>An active DNS record matches a domain grant</source>
+        <translation>有效的 DNS 记录匹配了域名授权</translation>
+    </message>
+    <message>
+        <source>Network protection</source>
+        <translation>网络保护</translation>
+    </message>
+    <message>
+        <source>Campus selected for this destination</source>
+        <translation>已为此目标选择校园网</translation>
+    </message>
+    <message>
+        <source>The domain rule applies when JustConnect receives the hostname</source>
+        <translation>应用将主机名交给 JustConnect 时才会使用该域名规则</translation>
+    </message>
+    <message>
+        <source>Unchanged in local proxy mode</source>
+        <translation>本地代理模式未改动系统 DNS</translation>
+    </message>
+    <message>
+        <source>A JustConnect rule covers this name</source>
+        <translation>JustConnect 已为此域名应用系统规则</translation>
+    </message>
+    <message>
+        <source>No dedicated JustConnect rule for this name</source>
+        <translation>JustConnect 未为此域名设置专用系统规则</translation>
+    </message>
+    <message>
+        <source>System DNS</source>
+        <translation>系统 DNS</translation>
+    </message>
+    <message>
+        <source>Current status</source>
+        <translation>当前状态</translation>
+    </message>
+    <message>
+        <source>Disconnecting</source>
+        <translation>正在断开</translation>
+    </message>
+    <message>
+        <source>Disconnected</source>
+        <translation>已断开</translation>
+    </message>
+    <message>
+        <source>Last session step</source>
+        <translation>上次进度</translation>
+    </message>
+    <message>
+        <source>Succeeded</source>
+        <translation>成功</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>失败</translation>
+    </message>
+    <message>
+        <source>Sign in again</source>
+        <translation>需要重新认证</translation>
+    </message>
+    <message>
+        <source>Disabled</source>
+        <translation>已禁用</translation>
+    </message>
+    <message>
+        <source>Unavailable</source>
+        <translation>不可用</translation>
+    </message>
+    <message>
+        <source>Session renewal</source>
+        <translation>会话续期</translation>
+    </message>
+    <message>
+        <source>Traffic keepalive (HTTP GET)</source>
+        <translation>流量保活（HTTP GET）</translation>
+    </message>
+    <message>
+        <source>Traffic keepalive</source>
+        <translation>流量保活</translation>
+    </message>
+    <message>
+        <source>Traffic keepalive (campus DNS)</source>
+        <translation>流量保活（校园 DNS）</translation>
+    </message>
+    <message>
+        <source>Node maintenance</source>
+        <translation>节点维护</translation>
+    </message>
+    <message>
+        <source>Tunnel maintenance</source>
+        <translation>隧道维护</translation>
+    </message>
+    <message>
+        <source>
+No authorized probe resource or campus DNS is available. Check the target and gateway authorization.</source>
+        <translation>
+缺少获授权的探测资源或校园解析能力，请检查目标与服务器授权。</translation>
+    </message>
 </context>
 <context>
     <name>ConnectionUiController</name>
-    <message>
-        <source>Automatic routing unavailable</source>
-        <translation>自动分流暂不可用</translation>
-    </message>
     <message>
         <location filename="../../presentation/coordinators/connectionuicontroller.cpp" line="144"/>
         <source>Connect</source>
@@ -492,11 +1114,6 @@ You may need to sign in again. Passwords, TOTP and other accounts are kept.</sou
         <translation>服务器要求的后续认证步骤暂不支持，请联系管理员确认认证策略。</translation>
     </message>
     <message>
-        <location filename="../../presentation/coordinators/connectionuicontroller.cpp" line="370"/>
-        <source>In connection settings, choose “Load from server…” and select a sign-in method.</source>
-        <translation>在连接设置中选择「从服务器获取…」，然后选择登录方式。</translation>
-    </message>
-    <message>
         <location filename="../../presentation/coordinators/connectionuicontroller.cpp" line="373"/>
         <source>The certificate is not trusted or does not match the server. Check the address, system time and campus CA.</source>
         <translation>服务器证书不受信任或与地址不匹配。请检查服务器地址、系统时间和服务器 CA。</translation>
@@ -528,12 +1145,6 @@ You may need to sign in again. Passwords, TOTP and other accounts are kept.</sou
 请检查安装包是否完整及核心 ABI 是否匹配。</translation>
     </message>
     <message>
-        <location filename="../../presentation/coordinators/connectionuicontroller.cpp" line="394"/>
-        <source>Unexpected error. Share the diagnostic log with the developer for investigation.</source>
-        <translation>其它错误！
-未知原因，可将日志反馈给开发者以便调查。</translation>
-    </message>
-    <message>
         <location filename="../../presentation/coordinators/connectionuicontroller.cpp" line="141"/>
         <source>Disconnecting…</source>
         <translation>正在断开…</translation>
@@ -547,10 +1158,6 @@ You may need to sign in again. Passwords, TOTP and other accounts are kept.</sou
         <translation>正在保存连接</translation>
     </message>
     <message>
-        <source>The connection settings are invalid or use unsupported legacy options.</source>
-        <translation>连接配置无效，或使用了已停止支持的旧版选项。</translation>
-    </message>
-    <message>
         <source>The current connection settings could not be read. Check the file permissions and contents, then reopen the connection.</source>
         <translation>无法读取当前连接配置。请检查文件权限和内容，再重新打开连接。</translation>
     </message>
@@ -559,143 +1166,191 @@ You may need to sign in again. Passwords, TOTP and other accounts are kept.</sou
         <translation>此连接没有已保存的登录缓存。</translation>
     </message>
     <message>
-        <source>The local SOCKS5 port could not be opened. Close the app using it or change the port in connection settings.</source>
-        <translation>无法打开本地 SOCKS5 端口。请关闭占用端口的应用，或在连接设置中更换端口。</translation>
-    </message>
-    <message>
         <source>Clear</source>
         <translation>清除</translation>
     </message>
+    <message>
+        <source>Local proxy unavailable</source>
+        <translation>本地代理不可用</translation>
+    </message>
+    <message>
+        <source>Could not open %1 port %2. Close the app using it or choose another port.</source>
+        <translation>无法打开 %1 端口 %2。请关闭占用该端口的应用，或换一个端口。</translation>
+    </message>
+    <message>
+        <source>Edit ports</source>
+        <translation>修改端口</translation>
+    </message>
+    <message>
+        <source>Automatic routing stopped</source>
+        <translation>自动分流已停止</translation>
+    </message>
+    <message>
+        <source>Automatic routing stopped due to a DNS conflict. Network recovery is complete.</source>
+        <translation>DNS 冲突导致自动分流停止，原网络已恢复。</translation>
+    </message>
+    <message>
+        <source>Sign-in succeeded, but a Windows DNS search suffix overlaps campus DNS.
+Source: %1
+Network recovery is complete. Choose “Local proxy only” in connection settings to keep your current DNS.</source>
+        <translation>已登录，但 Windows DNS 搜索后缀与校园 DNS 范围重叠。
+来源：%1
+原网络已恢复。可在连接设置中选择“仅本地代理”，保留现有 DNS。</translation>
+    </message>
+    <message>
+        <source>Edit connection</source>
+        <translation>编辑连接</translation>
+    </message>
+    <message>
+        <source>Unexpected error. To report it, choose Details → Logs → Copy.</source>
+        <translation>出现意外错误。如需反馈，请选择“详情 → 日志 → 复制”。</translation>
+    </message>
+    <message>
+        <source>Connection failed</source>
+        <translation>连接失败</translation>
+    </message>
+    <message>
+        <source>Sign-in timed out before the gateway confirmed it. Check Details for the last completed step and try again.</source>
+        <translation>登录超时，尚未收到网关确认。请在“详情”查看最后完成的步骤，然后重试。</translation>
+    </message>
+    <message>
+        <source>Sign-in could not be confirmed. Check Details for the last step. If the official client also fails, try again later or contact campus IT.</source>
+        <translation>未能确认登录结果。请在“详情”查看登录进度。如果官方客户端也无法登录，请稍后重试或联系学校信息部门。</translation>
+    </message>
+    <message>
+        <source>The gateway did not accept this sign-in step. Check the selected method and try again. If the official client also fails, contact campus IT.</source>
+        <translation>网关未接受本次验证。请核对登录方式后重试。如果官方客户端也无法登录，请联系学校信息部门。</translation>
+    </message>
+    <message>
+        <source>Invalid connection</source>
+        <translation>连接配置无效</translation>
+    </message>
+    <message>
+        <source>Some connection settings are invalid. Open the editor and choose Save to locate the problem.</source>
+        <translation>部分连接配置无效。打开编辑窗口并选择“保存”，即可定位问题。</translation>
+    </message>
+    <message>
+        <source>In connection settings, choose “Load” next to Sign-in method and select a method from the server.</source>
+        <translation>在连接配置中点击“登录方式”旁的“获取”，选择服务器提供的登录方式。</translation>
+    </message>
+    <message>
+        <source>Clear the saved sign-in for %1 on %2?
+The account stays linked. To use another account, add a connection.</source>
+        <translation>清除 %1 在 %2 上的登录缓存？
+清除后仍会绑定此账号。如需使用其他账号，请添加连接。</translation>
+    </message>
 </context>
 <context>
-    <name>ControllerSelectionCoordinator</name>
+    <name>ControllerSelectionDialog</name>
     <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="59"/>
+        <source>Select a controller</source>
+        <translation>请选择控制接口</translation>
+    </message>
+    <message>
         <source>Clash coexistence</source>
         <translation>Clash 共存</translation>
+    </message>
+    <message>
+        <source>Automatic discovery is unavailable. Retry or enter a local controller address.</source>
+        <translation>自动发现不可用，请重试或输入本地控制地址。</translation>
+    </message>
+    <message>
+        <source>Automatically discover</source>
+        <translation>自动发现</translation>
+    </message>
+    <message>
+        <source>Enter local address…</source>
+        <translation>输入本地地址…</translation>
+    </message>
+    <message>
+        <source>Controller</source>
+        <translation>控制接口</translation>
+    </message>
+    <message>
+        <source>A loopback HTTP(S), unix:// or pipe:// address</source>
+        <translation>回环 HTTP(S)、unix:// 或 pipe:// 地址</translation>
+    </message>
+    <message>
+        <source>Local address</source>
+        <translation>本地地址</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>保存</translation>
+    </message>
+    <message>
+        <source>Use controller</source>
+        <translation>使用此接口</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>刷新</translation>
+    </message>
+    <message>
+        <source>Select an instance or enter its local address.</source>
+        <translation>请选择实例或输入本地地址。</translation>
+    </message>
+    <message>
+        <source>Enter a local address without credentials, a query or a fragment.</source>
+        <translation>请输入本地地址，不要包含凭据、查询参数或片段。</translation>
+    </message>
+    <message>
+        <source>The preference could not be saved. Your previous choice is unchanged.</source>
+        <translation>无法保存偏好，原选择保持不变。</translation>
+    </message>
+    <message>
+        <source>Refresh controllers</source>
+        <translation>刷新控制器列表</translation>
+    </message>
+    <message>
+        <source>Looking for local controllers…</source>
+        <translation>正在查找本地控制接口…</translation>
     </message>
     <message>
         <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="64"/>
         <source>Choose the local controller to use. Changes apply to the next connection.</source>
         <translation>选择本地控制接口，下次连接时生效。</translation>
     </message>
-    <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="65"/>
-        <source>Automatic discovery is unavailable. Retry or enter a local controller address.</source>
-        <translation>自动发现不可用，请重试或输入本地控制地址。</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="69"/>
-        <source>Automatically discover</source>
-        <translation>自动发现</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="72"/>
-        <source>%1 · PID %2 · %3</source>
-        <translation>%1 · PID %2 · %3</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="74"/>
-        <source>Enter local address…</source>
-        <translation>输入本地地址…</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="75"/>
-        <source>Controller</source>
-        <translation>控制接口</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="77"/>
-        <source>A loopback HTTP(S), unix:// or pipe:// address</source>
-        <translation>回环 HTTP(S)、unix:// 或 pipe:// 地址</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="78"/>
-        <source>Local address</source>
-        <translation>本地地址</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="92"/>
-        <source>Save</source>
-        <translation>保存</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="92"/>
-        <source>Use controller</source>
-        <translation>使用此接口</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="93"/>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="95"/>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="95"/>
-        <source>Refresh</source>
-        <translation>刷新</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="104"/>
-        <source>Select an instance or enter its local address.</source>
-        <translation>请选择实例或输入本地地址。</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="109"/>
-        <source>Enter a local endpoint without credentials, a query or a fragment.</source>
-        <translation>请输入本地地址，不含凭据、查询或 fragment。</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/coordinators/controllerselectioncoordinator.cpp" line="112"/>
-        <source>The preference could not be saved. Your previous choice is unchanged.</source>
-        <translation>无法保存偏好，原选择保持不变。</translation>
-    </message>
 </context>
 <context>
     <name>GraphCaptchaWindow</name>
     <message>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.ui" line="14"/>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp" line="76"/>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp" line="85"/>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp" line="94"/>
+        <source>Verify</source>
+        <translation>验证</translation>
+    </message>
+    <message>
         <source>Image verification</source>
         <translation>图形验证码</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp" line="76"/>
         <source>The verification image could not be loaded. Retry the connection.</source>
         <translation>验证码图片加载失败，请重试连接。</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp" line="85"/>
-        <source>Enter the characters shown in the image.</source>
-        <translation>请输入图片中的字符验证码。</translation>
+        <source>Verification code is too long</source>
+        <translation>验证码过长</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp" line="94"/>
-        <source>Select the points requested in the image.</source>
-        <translation>请按图片提示点选验证码。</translation>
+        <source>Clear</source>
+        <translation>清空</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp" line="121"/>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp" line="121"/>
         <source>Clear points</source>
         <translation>清空选点</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.ui" line="20"/>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp" line="123"/>
         <source>Enter the characters in the image.</source>
         <translation>请输入图片中的字符验证码：</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.ui" line="30"/>
         <source>Verification image</source>
         <translation>验证图片</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.ui" line="33"/>
         <source>Arrow keys move; Shift moves faster. Space selects a point; Backspace removes the last point.</source>
         <translation>方向键移动，Shift 加速；空格选点，退格撤销上一点。</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/graphcaptchawindow/graphcaptchawindow.cpp" line="123"/>
         <source>Select the requested points. Arrow keys move; Space selects.</source>
         <translation>按图片提示选点，也可用方向键移动、空格选点。</translation>
     </message>
@@ -753,12 +1408,28 @@ You may need to sign in again. Passwords, TOTP and other accounts are kept.</sou
         <translation>日志文件创建失败。</translation>
     </message>
     <message>
+        <source>Copy</source>
+        <translation>复制</translation>
+    </message>
+    <message>
         <source>Copy log</source>
         <translation>复制日志</translation>
     </message>
     <message>
-        <source>Clear displayed log</source>
-        <translation>清空显示的日志</translation>
+        <source>Copy system and connection details with the full text of the displayed entries.</source>
+        <translation>复制系统信息、连接状态和当前列表中所有日志的完整内容。</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>清空</translation>
+    </message>
+    <message>
+        <source>Clear log view</source>
+        <translation>清空日志视图</translation>
+    </message>
+    <message>
+        <source>Clear this view without deleting log files.</source>
+        <translation>仅清空当前显示，保留日志文件。</translation>
     </message>
     <message>
         <source>Overview</source>
@@ -777,16 +1448,16 @@ You may need to sign in again. Passwords, TOTP and other accounts are kept.</sou
         <translation>网络保护</translation>
     </message>
     <message>
-        <source>Copy diagnostics</source>
-        <translation>复制诊断</translation>
-    </message>
-    <message>
         <source>Logs</source>
         <translation>日志</translation>
     </message>
     <message>
         <source>Activity log</source>
         <translation>运行日志</translation>
+    </message>
+    <message>
+        <source>Open file</source>
+        <translation>打开文件</translation>
     </message>
     <message>
         <source>Open log file</source>
@@ -801,16 +1472,76 @@ You may need to sign in again. Passwords, TOTP and other accounts are kept.</sou
         <translation>连接详情</translation>
     </message>
     <message>
-        <source>Welcome to %1
-System: %2
-Connection: %3
-Configuration: %4
-</source>
-        <translation>欢迎使用 %1
-系统：%2
-连接：%3
-配置文件：%4
-</translation>
+        <source>Send campus hostnames to the proxy. In Firefox, enable “Proxy DNS when using SOCKS v5”. For curl, prefix the SOCKS5 address with socks5h://.</source>
+        <translation>请将校园域名交给代理解析。Firefox 请勾选“使用 SOCKS v5 时代理 DNS 查询”。使用 curl 时，请在 SOCKS5 地址前加上 socks5h://。</translation>
+    </message>
+    <message>
+        <source>Clash export</source>
+        <translation>Clash 导出</translation>
+    </message>
+    <message>
+        <source>Included</source>
+        <translation>已加入</translation>
+    </message>
+    <message>
+        <source>Already covered</source>
+        <translation>已有规则覆盖</translation>
+    </message>
+    <message>
+        <source>No DNS answer</source>
+        <translation>DNS 暂无结果</translation>
+    </message>
+    <message>
+        <source>No gateway grant</source>
+        <translation>网关未授权</translation>
+    </message>
+    <message>
+        <source>Sign-in address</source>
+        <translation>登录地址</translation>
+    </message>
+    <message>
+        <source>Protected</source>
+        <translation>受保护</translation>
+    </message>
+    <message>
+        <source>Excluded</source>
+        <translation>已排除</translation>
+    </message>
+    <message>
+        <source>%1 added · %2 already covered · %3 skipped</source>
+        <translation>新增 %1 项 · 已覆盖 %2 项 · 跳过 %3 项</translation>
+    </message>
+    <message>
+        <source>Access path</source>
+        <translation>访问路径</translation>
+    </message>
+    <message>
+        <source>Check</source>
+        <translation>检查</translation>
+    </message>
+    <message>
+        <source>Check rules</source>
+        <translation>检查规则</translation>
+    </message>
+    <message>
+        <source>Hostname or IP address</source>
+        <translation>主机名或 IP 地址</translation>
+    </message>
+    <message>
+        <source>Matching rules</source>
+        <translation>匹配的规则</translation>
+    </message>
+    <message>
+        <source>Port</source>
+        <translation>端口</translation>
+    </message>
+    <message>
+        <source>Protocol</source>
+        <translation>协议</translation>
+    </message>
+    <message>
+        <source>Uses current rules and cached answers. No DNS query or connection is made.</source>
+        <translation>只读取当前规则和已有的解析记录，不发起 DNS 查询或网络连接。</translation>
     </message>
 </context>
 <context>
@@ -824,302 +1555,198 @@ Configuration: %4
         <translation>应用菜单</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="91"/>
         <source>Update available</source>
         <translation>UI 版本更新</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="380"/>
         <source>Wait for the save to finish.</source>
         <translation>请等待保存完成。</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="195"/>
-        <location filename="../../presentation/main/mainwindow.cpp" line="764"/>
-        <location filename="../../presentation/main/mainwindow.cpp" line="808"/>
         <source>Secure storage is busy</source>
         <translation>安全存储操作进行中</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="195"/>
         <source>Wait for the current operation before clearing legacy data.</source>
         <translation>请等待操作完成后再清理旧版缓存。</translation>
     </message>
     <message>
         <location filename="../../presentation/main/mainwindow.ui" line="769"/>
-        <location filename="../../presentation/main/mainwindow.cpp" line="198"/>
         <source>Clear legacy data</source>
         <translation>清理旧版缓存</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="204"/>
         <source>Legacy data cleanup incomplete</source>
         <translation>旧版缓存清理未完成</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="287"/>
         <source>Exit incomplete</source>
         <translation>退出未完成</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="288"/>
         <source>Cleanup failed or timed out. New connections and reconnection are stopped. Check network recovery and retry Exit. The application remains available while the core or storage work is still running.</source>
         <translation>清理失败或超时。已停止重连及新连接；请检查代理残留，完成清理后重试退出或重启系统。程序将保留事件循环，不强制销毁仍在运行的核心或存储线程。</translation>
     </message>
     <message>
         <location filename="../../presentation/main/mainwindow.ui" line="172"/>
-        <location filename="../../presentation/main/mainwindow.cpp" line="563"/>
         <source>Connect</source>
         <translation>连接</translation>
     </message>
     <message>
         <location filename="../../presentation/main/mainwindow.ui" line="129"/>
-        <location filename="../../presentation/main/mainwindow.cpp" line="422"/>
         <source>Not connected</source>
         <translation>尚未连接</translation>
     </message>
     <message>
         <location filename="../../presentation/main/mainwindow.ui" line="573"/>
-        <location filename="../../presentation/main/mainwindow.cpp" line="423"/>
         <source>Connect to access campus resources.</source>
         <translation>连接后即可访问网络资源。</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="428"/>
         <source>Initializing</source>
         <translation>正在初始化核心库</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="429"/>
         <source>Starting session</source>
         <translation>正在启动会话</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="430"/>
         <source>Restoring authentication</source>
         <translation>正在恢复认证</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="431"/>
         <source>Waiting for sign-in</source>
         <translation>等待认证</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="432"/>
         <source>Establishing tunnel</source>
         <translation>认证成功，正在建立通道</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="433"/>
-        <location filename="../../presentation/main/mainwindow.cpp" line="475"/>
-        <location filename="../../presentation/main/mainwindow.cpp" line="485"/>
         <source>Sign in again</source>
         <translation>需要重新认证</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="434"/>
-        <location filename="../../presentation/main/mainwindow.cpp" line="445"/>
+        <source>Select Connect to start a new session.</source>
+        <translation>点击“连接”开始新会话。</translation>
+    </message>
+    <message>
+        <source>Sign-in failed</source>
+        <translation>登录失败</translation>
+    </message>
+    <message>
+        <source>Check the sign-in method and try again.</source>
+        <translation>请核对登录方式后重试。</translation>
+    </message>
+    <message>
         <source>Tunnel ready</source>
         <translation>通道就绪</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="435"/>
         <source>Checking network recovery</source>
         <translation>正在检查并恢复原网络</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="436"/>
         <source>Preparing campus access</source>
         <translation>正在授权并接管校园访问</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="437"/>
-        <location filename="../../presentation/main/mainwindow.cpp" line="445"/>
         <source>Restoring network</source>
         <translation>正在恢复原网络</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="438"/>
         <source>Campus access ready</source>
         <translation>校园访问就绪</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="440"/>
         <source>Campus access is not ready yet.</source>
         <translation>校园访问接管尚未就绪。</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="444"/>
         <source>Connected</source>
         <translation>已连接</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="446"/>
         <source>Campus IPv4 access is ready.</source>
         <translation>校园 IPv4 接管已就绪。</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="447"/>
         <source>Campus access is paused until network recovery is confirmed.</source>
         <translation>校园访问已暂停，等待原网络恢复确认。</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="449"/>
         <source>System proxy state is unconfirmed. Check remaining settings.</source>
         <translation>系统代理状态未确认，请检查残留设置。</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="451"/>
         <source>Tunnel and system proxy are available; campus access is not ready yet.</source>
         <translation>通道与系统代理已启用；校园访问接管尚未就绪。</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="452"/>
         <source>Tunnel and local proxy are available; campus access is not ready yet.</source>
         <translation>通道与本地代理可用；校园访问接管尚未就绪。</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="456"/>
         <source>Recovery incomplete</source>
         <translation>网络恢复未完成</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="456"/>
         <source>Disconnecting</source>
         <translation>正在断开</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="457"/>
         <source>Select Retry recovery to finish restoring your network.</source>
         <translation>恢复未完成，请点击“重试恢复”。</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="457"/>
         <source>Safely closing this connection.</source>
         <translation>正在安全关闭当前连接。</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="461"/>
         <source>Reconnecting</source>
         <translation>正在重连</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="462"/>
         <source>Reconnect %1/%2 is waiting for its next attempt.</source>
         <translation>重连 %1/%2，等待下一次尝试。</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="466"/>
         <source>Connection interrupted</source>
         <translation>连接已断开</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="467"/>
         <source>The core stopped unexpectedly. See Details for the log.</source>
-        <translation>VPN 核心意外退出，请查看右侧日志。</translation>
+        <translation>VPN 核心意外退出，请在“详情”中查看日志。</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="472"/>
         <source>Disconnected</source>
         <translation>已断开</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="473"/>
         <source>Network recovery is confirmed. See Details for the earlier error.</source>
-        <translation>接管恢复已确认；此前的错误请查看右侧日志。</translation>
+        <translation>网络已恢复，可在“详情”中查看此前的错误。</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="475"/>
         <source>Connection failed</source>
         <translation>连接失败</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="476"/>
         <source>Check your network and account settings. See Details for the log.</source>
-        <translation>请查看右侧日志，确认网络与账户配置。</translation>
+        <translation>请检查网络和账号设置，在“详情”中查看日志。</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="485"/>
-        <source>In progress</source>
-        <translation>进行中</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="485"/>
-        <source>Succeeded</source>
-        <translation>成功</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="485"/>
-        <source>Failed</source>
-        <translation>失败</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="485"/>
-        <location filename="../../presentation/main/mainwindow.cpp" line="883"/>
         <source>Disabled</source>
         <translation>已禁用</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="485"/>
-        <location filename="../../presentation/main/mainwindow.cpp" line="888"/>
-        <source>Unavailable</source>
-        <translation>不可用</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="488"/>
-        <source>Session renewal</source>
-        <translation>会话续期</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="489"/>
-        <source>Traffic keepalive (HTTP GET)</source>
-        <translation>流量保活（HTTP GET）</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="489"/>
-        <source>Traffic keepalive</source>
-        <translation>流量保活</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="489"/>
-        <source>Traffic keepalive (campus DNS)</source>
-        <translation>流量保活（校园 DNS）</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="490"/>
-        <source>Node maintenance</source>
-        <translation>节点维护</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="490"/>
-        <source>Tunnel maintenance</source>
-        <translation>隧道维护</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="493"/>
-        <source>Unknown</source>
-        <translation>未知</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="496"/>
-        <source>
-No authorized probe resource or campus DNS is available. Check the target and gateway authorization.</source>
-        <translation>
-缺少获授权的探测资源或校园解析能力，请检查目标与服务器授权。</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="533"/>
         <source>No server configured</source>
         <translation>尚未配置服务器</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="330"/>
-        <location filename="../../presentation/main/mainwindow.cpp" line="565"/>
         <source>Show window</source>
         <translation>显示主界面</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="93"/>
         <source>Version %1 is available. You’re using %2.</source>
         <translation>新版本 %1 已发布。当前版本为 %2。</translation>
     </message>
@@ -1148,47 +1775,38 @@ No authorized probe resource or campus DNS is available. Check the target and ga
         <translation>JustConnect 无法获取最新版本信息，请稍后再试。</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="95"/>
         <source>Open release page</source>
         <translation>打开发布页面</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="764"/>
         <source>Wait for the current operation before renaming.</source>
         <translation>请等待操作完成后再重命名。</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="797"/>
         <source>Rename incomplete</source>
         <translation>重命名未完成</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="820"/>
         <source>Delete</source>
         <translation>删除</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="822"/>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="842"/>
         <source>Delete incomplete</source>
         <translation>删除未完成</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="866"/>
         <source>Startup preference migration failed</source>
         <translation>自启动设置迁移失败</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="866"/>
         <source>The previous startup preference could not be saved. The old configuration is preserved for retry.</source>
         <translation>未能保存原有自启动偏好，已保留旧配置以便重试。</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="872"/>
         <source>The upgraded connection settings could not be saved. The previous settings were kept for retry.</source>
         <translation>未能保存升级后的连接设置，已保留原设置以便重试。</translation>
     </message>
@@ -1201,7 +1819,6 @@ No authorized probe resource or campus DNS is available. Check the target and ga
         <location filename="../../presentation/main/mainwindow.ui" line="65"/>
         <location filename="../../presentation/main/mainwindow.ui" line="68"/>
         <location filename="../../presentation/main/mainwindow.ui" line="717"/>
-        <location filename="../../presentation/main/mainwindow.cpp" line="372"/>
         <source>App settings</source>
         <translation>应用设置</translation>
     </message>
@@ -1273,30 +1890,24 @@ No authorized probe resource or campus DNS is available. Check the target and ga
         <translation>详情</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="331"/>
-        <location filename="../../presentation/main/mainwindow.cpp" line="566"/>
         <source>Exit %1</source>
         <translation>退出 %1</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="493"/>
         <source>
 Last %1: %2</source>
         <translation>
 最近%1：%2</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="882"/>
         <source>Checking…</source>
         <translation>正在检查…</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="884"/>
         <source>Check failed</source>
         <translation>检查失败</translation>
     </message>
     <message>
-        <location filename="../../presentation/main/mainwindow.cpp" line="887"/>
         <source>Update status: %1</source>
         <translation>更新状态：%1</translation>
     </message>
@@ -1319,12 +1930,20 @@ Complete the legacy credential migration first, or add a new connection.</source
         <translation>连接名称</translation>
     </message>
     <message>
-        <source>Use letters, numbers, underscores or hyphens.</source>
-        <translation>可使用字母、数字、下划线或连字符。</translation>
+        <source>Automatic name</source>
+        <translation>留空自动命名</translation>
     </message>
     <message>
-        <source>Connection renamed to: </source>
-        <translation>连接已重命名为：</translation>
+        <source>Enter a letter A–Z, a digit or a hyphen.</source>
+        <translation>请至少输入一个英文字母、数字或连字符。</translation>
+    </message>
+    <message>
+        <source>A number will be added to keep both names.</source>
+        <translation>名称已存在，将在末尾添加编号。</translation>
+    </message>
+    <message>
+        <source>This name is already in use.</source>
+        <translation>此名称已被使用。</translation>
     </message>
     <message>
         <source>Connection settings migration incomplete</source>
@@ -1375,10 +1994,6 @@ Complete the legacy credential migration first, or add a new connection.</source
         <translation>删除此连接的旧版登录数据？当前登录状态和已保存的凭据会保留。</translation>
     </message>
     <message>
-        <source>Deleted connection: </source>
-        <translation>已删除连接：</translation>
-    </message>
-    <message>
         <source>This removes its settings and old cache. Clear saved credentials and sign-ins first if you want them removed too.</source>
         <translation>设置和旧缓存会被删除。如需一并移除已保存的凭据和登录数据，请先清除它们。</translation>
     </message>
@@ -1423,12 +2038,8 @@ Complete the legacy credential migration first, or add a new connection.</source
         <translation>正在保存连接</translation>
     </message>
     <message>
-        <source>Switched connection to %1</source>
-        <translation>已切换至连接 %1</translation>
-    </message>
-    <message>
-        <source>The connection name cannot be empty.</source>
-        <translation>连接名称不能为空。</translation>
+        <source>Will be saved as “%1”.</source>
+        <translation>将保存为“%1”。</translation>
     </message>
     <message>
         <source>The connection settings file could not be deleted.</source>
@@ -1467,32 +2078,8 @@ Complete the legacy credential migration first, or add a new connection.</source
         <translation>请等待保存完成，再切换连接。</translation>
     </message>
     <message>
-        <source>Copy Clash Extend Script</source>
-        <translation>复制 Clash 扩展脚本</translation>
-    </message>
-    <message>
-        <source>Import into Clash Verge Rev</source>
-        <translation>导入到 Clash Verge Rev</translation>
-    </message>
-    <message>
         <source>Script imported. Reactivate profiles in Clash Verge Rev to apply it.</source>
         <translation>脚本已导入。请在 Clash Verge Rev 中重新激活订阅以应用。</translation>
-    </message>
-    <message>
-        <source>Could not import the Clash script</source>
-        <translation>无法导入 Clash 脚本</translation>
-    </message>
-    <message>
-        <source>The global script changed or its format could not be read. Reopen it in Clash Verge Rev before trying again.</source>
-        <translation>全局脚本已改动，或无法读取其格式。请在 Clash Verge Rev 中检查后重试。</translation>
-    </message>
-    <message>
-        <source>Could not save the global script or its backup. You can copy the script and add it in Clash Verge Rev.</source>
-        <translation>无法保存全局脚本或备份。你可以复制脚本并在 Clash Verge Rev 中添加。</translation>
-    </message>
-    <message>
-        <source>Local proxy is ready. Clash routes the selected campus traffic.</source>
-        <translation>本地代理已就绪。Clash 负责分流选定的校园流量。</translation>
     </message>
     <message>
         <source>Clear</source>
@@ -1501,10 +2088,6 @@ Complete the legacy credential migration first, or add a new connection.</source
     <message>
         <source>Retry</source>
         <translation>重试</translation>
-    </message>
-    <message>
-        <source>JustConnect will restart to finish installing the update.</source>
-        <translation>JustConnect 将重新启动以完成更新。</translation>
     </message>
     <message>
         <source>Install update</source>
@@ -1523,16 +2106,252 @@ Complete the legacy credential migration first, or add a new connection.</source
         <translation>更新未完成</translation>
     </message>
     <message>
-        <source>The update could not be installed. Check for updates to try again.</source>
-        <translation>无法安装更新。请重新检查更新后重试。</translation>
-    </message>
-    <message>
         <source>Update download failed</source>
         <translation>更新下载失败</translation>
     </message>
     <message>
         <source>The download could not be completed or verified. Check for updates to try again.</source>
         <translation>无法完成下载或验证更新。请检查更新后重试。</translation>
+    </message>
+    <message>
+        <source>Local proxy ready</source>
+        <translation>本地代理已就绪</translation>
+    </message>
+    <message>
+        <source>Only apps configured to use the proxy send traffic through it. System routing and DNS are unchanged.</source>
+        <translation>只有设置了代理的应用才会使用此连接。系统路由和 DNS 保持不变。</translation>
+    </message>
+    <message>
+        <source>Connection details</source>
+        <translation>连接详情</translation>
+    </message>
+    <message>
+        <source>Automatic routing stopped</source>
+        <translation>自动分流已停止</translation>
+    </message>
+    <message>
+        <source>Signed in, then stopped due to a DNS conflict. Network recovery is complete.</source>
+        <translation>已登录，因 DNS 冲突停止分流。原网络已恢复。</translation>
+    </message>
+    <message>
+        <source>Switched connection</source>
+        <translation>已切换连接</translation>
+    </message>
+    <message>
+        <source>Connection renamed</source>
+        <translation>已重命名连接</translation>
+    </message>
+    <message>
+        <source>Connection deleted</source>
+        <translation>已删除连接</translation>
+    </message>
+    <message>
+        <source>Sign-in incomplete</source>
+        <translation>登录未完成</translation>
+    </message>
+    <message>
+        <source>See Details for the last sign-in step.</source>
+        <translation>可在“详情”查看最后的登录进度。</translation>
+    </message>
+    <message>
+        <source>Clash script</source>
+        <translation>Clash 脚本</translation>
+    </message>
+    <message>
+        <source>Copy Clash script</source>
+        <translation>复制 Clash 脚本</translation>
+    </message>
+    <message>
+        <source>Set up Clash Verge Rev…</source>
+        <translation>设置 Clash Verge Rev…</translation>
+    </message>
+    <message>
+        <source>Set up Clash Verge Rev</source>
+        <translation>设置 Clash Verge Rev</translation>
+    </message>
+    <message>
+        <source>No global script was found. Open Clash Verge Rev and set up a profile, or choose Copy Clash script for manual setup.</source>
+        <translation>未找到全局脚本。请先打开 Clash Verge Rev 并添加配置，或使用“复制 Clash 脚本”手动配置。</translation>
+    </message>
+    <message>
+        <source>Reading campus rules…</source>
+        <translation>正在读取校园规则…</translation>
+    </message>
+    <message>
+        <source>Saving the Clash Verge Rev global script…</source>
+        <translation>正在保存 Clash Verge Rev 全局脚本…</translation>
+    </message>
+    <message>
+        <source>Clash script copied.</source>
+        <translation>已复制 Clash 脚本。</translation>
+    </message>
+    <message>
+        <source>Could not read campus rules. Try again from the connection menu.</source>
+        <translation>无法读取校园规则，请在连接菜单中重试。</translation>
+    </message>
+    <message>
+        <source>No eligible campus rules to export.</source>
+        <translation>没有可导出的校园规则。</translation>
+    </message>
+    <message>
+        <source>Could not copy the script. Check clipboard access and try again.</source>
+        <translation>无法复制脚本，请检查剪贴板权限后重试。</translation>
+    </message>
+    <message>
+        <source>No eligible rules. See Details for skipped destinations.</source>
+        <translation>没有可导出的规则。请在详情中查看跳过的目标。</translation>
+    </message>
+    <message>
+        <source>Clash script copied. See Details for skipped destinations.</source>
+        <translation>已复制 Clash 脚本。请在详情中查看跳过的目标。</translation>
+    </message>
+    <message>
+        <source>Script imported. Reactivate profiles in Clash Verge Rev. See Details for skipped destinations.</source>
+        <translation>已导入脚本，请在 Clash Verge Rev 中重新激活配置。跳过的目标可在详情中查看。</translation>
+    </message>
+    <message>
+        <source>Import into Clash Verge Rev…</source>
+        <translation>导入到 Clash Verge Rev…</translation>
+    </message>
+    <message>
+        <source>Remove JustConnect rules…</source>
+        <translation>移除 JustConnect 规则…</translation>
+    </message>
+    <message>
+        <source>Update all Clash Verge Rev profiles?</source>
+        <translation>更新所有 Clash Verge Rev 配置？</translation>
+    </message>
+    <message>
+        <source>The global script will use campus rules from %1 (%2 total). They replace previous JustConnect rules and take priority over existing rules. Your own script is kept and runs first.</source>
+        <translation>全局脚本将使用「%1」的 %2 条校园规则，替换原有的 JustConnect 规则，并优先于其他规则匹配。你的脚本会保留并先执行。</translation>
+    </message>
+    <message>
+        <source>
+
+%1 skipped. See Details for the reasons.</source>
+        <translation>
+
+已跳过 %1 个目标，可在详情中查看原因。</translation>
+    </message>
+    <message>
+        <source>Import</source>
+        <translation>导入</translation>
+    </message>
+    <message>
+        <source>Remove JustConnect rules?</source>
+        <translation>移除 JustConnect 规则？</translation>
+    </message>
+    <message>
+        <source>This removes the JustConnect proxy and rules from the global script for all Clash Verge Rev profiles. Your own script and backups are kept.</source>
+        <translation>将从所有 Clash Verge Rev 配置共用的全局脚本中移除 JustConnect 代理和规则。你的脚本和备份会保留。</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>移除</translation>
+    </message>
+    <message>
+        <source>JustConnect rules removed</source>
+        <translation>已移除 JustConnect 规则</translation>
+    </message>
+    <message>
+        <source>Reactivate profiles in Clash Verge Rev to apply the change.</source>
+        <translation>请在 Clash Verge Rev 中重新激活配置以应用更改。</translation>
+    </message>
+    <message>
+        <source>Could not update the Clash script</source>
+        <translation>无法更新 Clash 脚本</translation>
+    </message>
+    <message>
+        <source>The script changed or the JustConnect section could not be verified. Your file was left untouched. Review it in Clash Verge Rev.</source>
+        <translation>脚本已更改，或无法确认 JustConnect 生成的部分是否完整。原文件未改动，请在 Clash Verge Rev 中检查。</translation>
+    </message>
+    <message>
+        <source>Could not save the global script or its backup. Check that the file exists and is writable.</source>
+        <translation>无法保存全局脚本或备份。请检查文件是否存在且可写。</translation>
+    </message>
+    <message>
+        <source>Preview and development builds require a manual download.</source>
+        <translation>预览版和开发版需手动下载正式版。</translation>
+    </message>
+    <message>
+        <source>In-app updates require a Windows installation registered for this user.</source>
+        <translation>应用内更新需要当前用户通过 Windows 安装程序安装的版本。</translation>
+    </message>
+    <message>
+        <source>In-app updates require an installed app in a writable folder.</source>
+        <translation>应用内更新需要将应用安装到可写入的文件夹。</translation>
+    </message>
+    <message>
+        <source>In-app updates require the installed Debian package, dpkg and pkexec.</source>
+        <translation>应用内更新需要通过 Debian 软件包安装，并且系统中有 dpkg 和 pkexec。</translation>
+    </message>
+    <message>
+        <source>No matching installer with a verified download link and checksum was found.</source>
+        <translation>未找到下载地址和校验信息均符合要求的安装包。</translation>
+    </message>
+    <message>
+        <source>Installing will disconnect campus access. Finish any transfers or remote sessions first.</source>
+        <translation>安装会断开校园连接，请先完成文件传输或远程会话。</translation>
+    </message>
+    <message>
+        <source>JustConnect will reopen and try to reconnect because Connect at startup is on.</source>
+        <translation>已启用“启动时连接”，JustConnect 重开后将尝试重新连接。</translation>
+    </message>
+    <message>
+        <source>JustConnect will reopen disconnected. Your startup settings will stay the same.</source>
+        <translation>JustConnect 重新打开后会保持断开。原有的启动设置不会改变。</translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation>稍后</translation>
+    </message>
+    <message>
+        <source>Use current server and sign-in method</source>
+        <translation>沿用当前服务器和登录方式</translation>
+    </message>
+    <message>
+        <source>Accounts, certificate settings and routing stay separate. Review them before connecting.</source>
+        <translation>账号、证书设置和分流规则单独配置，请在连接前确认。</translation>
+    </message>
+    <message>
+        <source>Sign-in kept until you quit</source>
+        <translation>登录信息仅保留到退出应用</translation>
+    </message>
+    <message>
+        <source>JustConnect could not use a system keyring. Set up a Secret Service keyring to keep future sign-ins after restarting.</source>
+        <translation>JustConnect 暂时无法使用系统密钥环。启用支持 Secret Service 的密钥环后，再次登录即可在重启后继续使用。</translation>
+    </message>
+    <message>
+        <source>System authorization was cancelled. The update was not installed.</source>
+        <translation>已取消系统授权，更新未安装。</translation>
+    </message>
+    <message>
+        <source>The installer could not get system authorization. Check your permissions before trying again.</source>
+        <translation>安装程序未能获得系统授权。请检查权限后重试。</translation>
+    </message>
+    <message>
+        <source>JustConnect could not confirm the release on GitHub after closing. Check your internet connection and try again later.</source>
+        <translation>JustConnect 退出后未能在 GitHub 上复核发布信息。请检查网络连接，稍后再试。</translation>
+    </message>
+    <message>
+        <source>JustConnect could not verify the downloaded installer. Check for updates to download a new copy.</source>
+        <translation>无法验证下载的安装包。请检查更新，重新下载安装包。</translation>
+    </message>
+    <message>
+        <source>The update could not be installed. Check available disk space and installation permissions.</source>
+        <translation>无法安装更新。请检查可用磁盘空间和安装权限。</translation>
+    </message>
+    <message>
+        <source>Running version %1</source>
+        <translation>当前版本 %1</translation>
+    </message>
+    <message>
+        <source>Update cancelled</source>
+        <translation>已取消更新</translation>
+    </message>
+    <message>
+        <source>Use letters, numbers, underscores or hyphens.</source>
+        <translation>可使用字母、数字、下划线或连字符。</translation>
     </message>
 </context>
 <context>
@@ -1728,8 +2547,8 @@ Complete the legacy credential migration first, or add a new connection.</source
     </message>
     <message>
         <location filename="../../presentation/dialogs/networkpolicywindow.cpp" line="234"/>
-        <source>Name or expression</source>
-        <translation>名称／表达式</translation>
+        <source>Name or pattern</source>
+        <translation>名称或模式</translation>
     </message>
     <message>
         <location filename="../../presentation/dialogs/networkpolicywindow.cpp" line="234"/>
@@ -1775,19 +2594,14 @@ Complete the legacy credential migration first, or add a new connection.</source
         <translation>检查只读取网络信息。选择仍需服务器授权，切换网络可能中断已有连接。每个目标同时只能使用一侧网络。</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/networkpolicywindow.cpp" line="280"/>
-        <source>No confirmed campus name exceptions.</source>
-        <translation>当前没有已确认的校园名称例外。</translation>
-    </message>
-    <message>
         <location filename="../../presentation/dialogs/networkpolicywindow.cpp" line="281"/>
         <source>Campus name exceptions: %1</source>
         <translation>已确认的校园名称例外：%1</translation>
     </message>
     <message>
         <location filename="../../presentation/dialogs/networkpolicywindow.cpp" line="284"/>
-        <source>Confirmed: %1 campus IPv4 and %2 name exceptions.</source>
-        <translation>已确认 %1 个校园 IPv4 例外、%2 个名称例外。选择仍需服务器授权；切换地址侧可能中断该地址的已有连接，相同目标不能同时选择两侧。</translation>
+        <source>Confirmed exceptions · IPv4 %1 · Names %2</source>
+        <translation>已确认的例外 · IPv4 地址 %1 个 · 名称 %2 个</translation>
     </message>
     <message>
         <location filename="../../presentation/dialogs/networkpolicywindow.cpp" line="286"/>
@@ -1912,7 +2726,15 @@ Wildcards and whole scopes are not accepted. Server authorization still applies.
     <message>
         <location filename="../../presentation/dialogs/networkpolicywindow.cpp" line="429"/>
         <source>%1 original scopes · %2 campus overlaps · %3 DNS sources</source>
-        <translation>检测到 %1 个原网络范围、%2 项校园地址重叠、%3 项 DNS 名称来源。</translation>
+        <translation>%1 个原网络范围 · %2 项校园地址重叠 · %3 项 DNS 来源</translation>
+    </message>
+    <message>
+        <source>Resolver domain</source>
+        <translation>解析器域名</translation>
+    </message>
+    <message>
+        <source>System resolver search list</source>
+        <translation>系统解析器搜索列表</translation>
     </message>
 </context>
 <context>
@@ -1924,6 +2746,14 @@ Wildcards and whole scopes are not accepted. Server authorization still applies.
     <message>
         <source>Version %1</source>
         <translation>版本 %1</translation>
+    </message>
+    <message>
+        <source>Powered by %1</source>
+        <translation>由 %1 开发</translation>
+    </message>
+    <message>
+        <source>MMM d, yyyy</source>
+        <translation>yyyy年M月d日</translation>
     </message>
     <message>
         <source>Released %1</source>
@@ -2045,6 +2875,10 @@ Some system settings may have changed. Check them before retrying.</source>
         <source>Preparing…</source>
         <translation>正在准备…</translation>
     </message>
+    <message>
+        <source>Close this window or press Esc to cancel the download.</source>
+        <translation>关闭窗口或按 Esc 可取消下载。</translation>
+    </message>
 </context>
 <context>
     <name>PresentationHelpers::PromptDialog</name>
@@ -2111,10 +2945,6 @@ Some system settings may have changed. Check them before retrying.</source>
         <translation>在自动分流模式下，网关未发布的域名请通过本地代理访问。</translation>
     </message>
     <message>
-        <source>Automatic routing is not yet available on Linux. Choose “Local proxy only”, then connect to use the local SOCKS5/HTTP proxy.</source>
-        <translation>Linux 暂不支持自动分流。请选择「仅本地代理」，连接后使用本地 SOCKS5/HTTP 代理。</translation>
-    </message>
-    <message>
         <source>Connecting with automatic routing asks for administrator authorization (polkit password) once per application start.</source>
         <translation>使用自动分流连接时，会在每次启动应用后首次连接时请求管理员授权（polkit 密码）。</translation>
     </message>
@@ -2154,6 +2984,38 @@ Some system settings may have changed. Check them before retrying.</source>
         <source>Optional. One IPv4 address and TCP port per line, e.g. 192.0.2.10:22</source>
         <translation>可选。每行一个 IPv4 地址和 TCP 端口，例如 192.0.2.10:22</translation>
     </message>
+    <message>
+        <source>Local HTTP port</source>
+        <translation>本地 HTTP 端口</translation>
+    </message>
+    <message>
+        <source>Required</source>
+        <translation>必填</translation>
+    </message>
+    <message>
+        <source>Configure your browser or SSH client to use this proxy. System routing and DNS stay unchanged.</source>
+        <translation>需要在浏览器或 SSH 客户端中设置代理。系统路由和 DNS 保持不变。</translation>
+    </message>
+    <message>
+        <source>Routes campus traffic for your apps, including browsers and SSH. Changing system routes and DNS requires authorization.</source>
+        <translation>自动为浏览器、SSH 等应用分流校园流量。修改系统路由和 DNS 需要授权。</translation>
+    </message>
+    <message>
+        <source>You can choose “Local proxy only” to leave system DNS unchanged.</source>
+        <translation>也可以选择“仅本地代理”，保留系统 DNS 设置。</translation>
+    </message>
+    <message>
+        <source>Presets</source>
+        <translation>预设</translation>
+    </message>
+    <message>
+        <source>Preset domains</source>
+        <translation>预设域名</translation>
+    </message>
+    <message>
+        <source>Select a domain to add it to the draft. Checked domains already have a rule.</source>
+        <translation>选择域名即可加入草稿。已勾选的域名已有规则。</translation>
+    </message>
 </context>
 <context>
     <name>SettingWindow</name>
@@ -2161,11 +3023,6 @@ Some system settings may have changed. Check them before retrying.</source>
         <location filename="../../presentation/dialogs/settingwindow/settingwindow.ui" line="276"/>
         <source>Startup and connection</source>
         <translation>启动与连接</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/dialogs/settingwindow/settingwindow.ui" line="282"/>
-        <source>Check for updates at startup</source>
-        <translation>启动后检查更新</translation>
     </message>
     <message>
         <location filename="../../presentation/dialogs/settingwindow/settingwindow.ui" line="289"/>
@@ -2221,12 +3078,7 @@ Some system settings may have changed. Check them before retrying.</source>
     <message>
         <location filename="../../presentation/dialogs/settingwindow/settingwindow.ui" line="190"/>
         <source>Username</source>
-        <translation>账号</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/dialogs/settingwindow/settingwindow.ui" line="226"/>
-        <source>Authenticator key (optional)</source>
-        <translation>TOTP 密钥</translation>
+        <translation>用户名</translation>
     </message>
     <message>
         <location filename="../../presentation/dialogs/settingwindow/settingwindow.ui" line="405"/>
@@ -2274,11 +3126,6 @@ Some system settings may have changed. Check them before retrying.</source>
         <location filename="../../presentation/dialogs/settingwindow/settingwindow.cpp" line="169"/>
         <source>Remember authentication</source>
         <translation>记住认证</translation>
-    </message>
-    <message>
-        <location filename="../../presentation/dialogs/settingwindow/settingwindow.cpp" line="170"/>
-        <source>Use the system credential store to resume after disconnecting or restarting, for as long as the server allows. Turning this off stops saving and resuming. Use Clear current account authentication cache to delete existing data.</source>
-        <translation>通过系统凭据库在断开和重启后恢复认证，有效期由服务器决定。关闭后停止保存与恢复，删除已有材料请使用“清除当前账户认证缓存”。</translation>
     </message>
     <message>
         <source>If macOS cannot read the saved sign-in from Keychain, JustConnect will ask you to sign in to campus again.</source>
@@ -2367,11 +3214,6 @@ Some system settings may have changed. Check them before retrying.</source>
         <translation>取消</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/settingwindow/settingwindow.cpp" line="266"/>
-        <source>Load from server…</source>
-        <translation>从服务器获取…</translation>
-    </message>
-    <message>
         <source>Enter the server address first.</source>
         <translation>请先输入服务器地址。</translation>
     </message>
@@ -2444,17 +3286,8 @@ Some system settings may have changed. Check them before retrying.</source>
         <translation>核心不可用</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/settingwindow/settingwindow.cpp" line="358"/>
-        <source>Check the server, sign-in method, ports, DNS and probe target. Nothing was saved.</source>
-        <translation>请检查服务器、认证方式、本地端口、DNS 地址及保活目标。配置未保存。</translation>
-    </message>
-    <message>
         <source>Import</source>
         <translation>导入</translation>
-    </message>
-    <message>
-        <source>Export</source>
-        <translation>导出</translation>
     </message>
     <message>
         <source>Reset</source>
@@ -2493,10 +3326,6 @@ Some system settings may have changed. Check them before retrying.</source>
         <translation>无法保存连接</translation>
     </message>
     <message>
-        <source>Export connection settings</source>
-        <translation>导出连接配置</translation>
-    </message>
-    <message>
         <source>INI files (*.ini)</source>
         <translation>INI 文件 (*.ini)</translation>
     </message>
@@ -2509,14 +3338,6 @@ Some system settings may have changed. Check them before retrying.</source>
         <translation>连接配置无效</translation>
     </message>
     <message>
-        <source>Server</source>
-        <translation>服务器</translation>
-    </message>
-    <message>
-        <source>Sign-in</source>
-        <translation>登录</translation>
-    </message>
-    <message>
         <source>the current connection</source>
         <translation>当前连接</translation>
     </message>
@@ -2527,6 +3348,190 @@ Some system settings may have changed. Check them before retrying.</source>
     <message>
         <source>Clear</source>
         <translation>清除</translation>
+    </message>
+    <message>
+        <source>Enter a server name or IP address without a URL scheme, path or port.</source>
+        <translation>请输入服务器域名或 IP 地址，无需填写协议、路径或端口。</translation>
+    </message>
+    <message>
+        <source>Invalid saved setting</source>
+        <translation>配置项无效</translation>
+    </message>
+    <message>
+        <source>Reset in draft</source>
+        <translation>仅在草稿中重置</translation>
+    </message>
+    <message>
+        <source>The traffic probe setting is invalid. Reset the probe to automatic and clear its target? Changes apply only after saving.</source>
+        <translation>流量探测配置无效。要恢复为自动探测并清除原目标吗？保存后才会生效。</translation>
+    </message>
+    <message>
+        <source>The backup DNS address is invalid. Clear only this address? Changes apply only after saving.</source>
+        <translation>备用 DNS 地址无效。要仅清除此地址吗？保存后才会生效。</translation>
+    </message>
+    <message>
+        <source>The local DNS address is invalid. Clear only this address? Changes apply only after saving.</source>
+        <translation>本地 DNS 地址无效。要仅清除此地址吗？保存后才会生效。</translation>
+    </message>
+    <message>
+        <source>The DNS cache lifetime is invalid. Reset only the lifetime? Changes apply only after saving.</source>
+        <translation>DNS 缓存有效期无效。要仅重置此项吗？保存后才会生效。</translation>
+    </message>
+    <message>
+        <source>Enter the server CA in PEM format or leave it empty to use system trust.</source>
+        <translation>请填写 PEM 格式的服务器 CA 证书，或留空以使用系统信任的证书。</translation>
+    </message>
+    <message>
+        <source>Check line %1 in Per-domain DNS. Use a unique host name and an optional campus IPv4 DNS address.</source>
+        <translation>请检查“域名专用 DNS”第 %1 行。每个域名仅填写一次，可在其后指定校园 DNS 的 IPv4 地址。</translation>
+    </message>
+    <message>
+        <source>Choose different ports for SOCKS5 and HTTP, or turn off HTTP.</source>
+        <translation>SOCKS5 和 HTTP 不能使用同一端口。请修改端口或关闭 HTTP。</translation>
+    </message>
+    <message>
+        <source>Check line %1 in Additional Clash destinations. Enter one IPv4 address and TCP port per line.</source>
+        <translation>请检查“补充 Clash 目标”第 %1 行。每行填写一个 IPv4 地址和 TCP 端口。</translation>
+    </message>
+    <message>
+        <source>Check the sign-in method and the length of your connection settings. Nothing was saved.</source>
+        <translation>请检查登录方式和所填内容的长度。未保存任何更改。</translation>
+    </message>
+    <message>
+        <source>Load</source>
+        <translation>获取</translation>
+    </message>
+    <message>
+        <source>Load sign-in methods from this server</source>
+        <translation>从当前服务器获取登录方式</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>停止</translation>
+    </message>
+    <message>
+        <source>Loaded the server’s sign-in method.</source>
+        <translation>已获取服务器提供的登录方式。</translation>
+    </message>
+    <message>
+        <source>%1 · %2 (%3)</source>
+        <translation>%1 · %2（%3）</translation>
+    </message>
+    <message>
+        <source>Server and sign-in</source>
+        <translation>服务器与登录</translation>
+    </message>
+    <message>
+        <source>Routing and security</source>
+        <translation>分流与安全</translation>
+    </message>
+    <message>
+        <source>Export saved</source>
+        <translation>导出已保存配置</translation>
+    </message>
+    <message>
+        <source>Export saved school template</source>
+        <translation>导出已保存的学校模板</translation>
+    </message>
+    <message>
+        <source>Export saved personal settings</source>
+        <translation>导出已保存的个人配置</translation>
+    </message>
+    <message>
+        <source>Save a valid server and sign-in method before sharing a template.</source>
+        <translation>请先保存有效的服务器和登录方式，再分享模板。</translation>
+    </message>
+    <message>
+        <source>School template · server and sign-in type</source>
+        <translation>学校模板 · 仅服务器和登录类型</translation>
+    </message>
+    <message>
+        <source>Personal settings · includes account details</source>
+        <translation>个人配置 · 包含账号信息</translation>
+    </message>
+    <message>
+        <source>server</source>
+        <translation>服务器</translation>
+    </message>
+    <message>
+        <source>sign-in method</source>
+        <translation>登录方式</translation>
+    </message>
+    <message>
+        <source>account</source>
+        <translation>账号</translation>
+    </message>
+    <message>
+        <source>certificate trust</source>
+        <translation>证书信任</translation>
+    </message>
+    <message>
+        <source>startup and reconnect</source>
+        <translation>启动和重连</translation>
+    </message>
+    <message>
+        <source>routing and DNS</source>
+        <translation>分流和 DNS</translation>
+    </message>
+    <message>
+        <source>Replace the current draft? Unsaved edits will be lost. Review the imported settings before saving.</source>
+        <translation>要替换当前草稿吗？未保存的修改会丢失。请先核对导入的配置，再保存。</translation>
+    </message>
+    <message>
+        <source>Changes · %1</source>
+        <translation>变更项 · %1</translation>
+    </message>
+    <message>
+        <source>Private or unsupported entries ignored · %1</source>
+        <translation>已忽略的私密或不支持的条目 · %1</translation>
+    </message>
+    <message>
+        <source>This file turns off server certificate verification.</source>
+        <translation>此文件会关闭服务器证书验证。</translation>
+    </message>
+    <message>
+        <source>This file skips tunnel verification.</source>
+        <translation>此文件会跳过隧道证书校验。</translation>
+    </message>
+    <message>
+        <source>Review import</source>
+        <translation>核对导入内容</translation>
+    </message>
+    <message>
+        <source>Import into draft</source>
+        <translation>导入到草稿</translation>
+    </message>
+    <message>
+        <source>Authenticator key</source>
+        <translation>TOTP 密钥</translation>
+    </message>
+    <message>
+        <source>Optional. Leave blank to keep saved key.</source>
+        <translation>可选。留空保留已保存的密钥。</translation>
+    </message>
+    <message>
+        <source>The first saved web sign-in links this connection to that account.</source>
+        <translation>首次保存网页登录信息时，此连接将绑定对应账号。</translation>
+    </message>
+    <message>
+        <source>Linked account · %1. Add a connection to use another account.</source>
+        <translation>已绑定账号 %1。如需使用其他账号，请添加连接。</translation>
+    </message>
+    <message>
+        <source>Reopen the saved connection before clearing its credentials.</source>
+        <translation>请重新打开已保存的连接，再清除对应凭据。</translation>
+    </message>
+    <message>
+        <source>Resume sign-in while the server allows it. Turning this off stops saving and reusing sign-ins. Choose Clear current account cache to delete the saved sign-in.</source>
+        <translation>在服务器允许的期限内复用登录信息。关闭此项会停止保存和复用。如需删除已保存的登录信息，请选择“清除当前账户认证缓存”。</translation>
+    </message>
+    <message>
+        <source>Without a Secret Service keyring, sign-ins are kept only until you quit.</source>
+        <translation>未启用支持 Secret Service 的密钥环时，登录信息仅保留到退出应用。</translation>
+    </message>
+    <message>
+        <source>These login details are kept only until you quit.</source>
+        <translation>这些登录凭据仅保留到退出应用。</translation>
     </message>
 </context>
 <context>
@@ -2565,11 +3570,6 @@ Some system settings may have changed. Check them before retrying.</source>
         <translation>登录页证书验证失败，请检查服务器、系统时间和服务器 CA。</translation>
     </message>
     <message>
-        <location filename="../../presentation/dialogs/ssologinwebview/ssologinwebview.cpp" line="138"/>
-        <source>The system sign-in browser could not start. On Windows, install or update Microsoft Edge WebView2 Runtime.</source>
-        <translation>无法启动系统登录浏览器。Windows 请安装或更新 Microsoft Edge WebView2 Runtime。</translation>
-    </message>
-    <message>
         <location filename="../../presentation/dialogs/ssologinwebview/ssologinwebview.cpp" line="139"/>
         <source>This sign-in address or callback is not allowed. Check your server and sign-in method.</source>
         <translation>不允许使用该登录地址或回调，请检查服务器和认证方式。</translation>
@@ -2579,39 +3579,78 @@ Some system settings may have changed. Check them before retrying.</source>
         <source>Page address</source>
         <translation>页面地址</translation>
     </message>
+    <message>
+        <source>The sign-in browser could not start. Install or update Microsoft Edge WebView2 Runtime and reopen JustConnect.</source>
+        <translation>登录浏览器无法启动。请安装或更新 Microsoft Edge WebView2 Runtime 后重新打开 JustConnect。</translation>
+    </message>
+    <message>
+        <source>The macOS sign-in browser (WKWebView) could not start. Reopen JustConnect and check for macOS updates.</source>
+        <translation>无法启动 macOS 登录浏览器（WKWebView）。请重新打开 JustConnect 并检查 macOS 更新。</translation>
+    </message>
+    <message>
+        <source>The sign-in browser could not start. Check that WebKitGTK 4.1 is installed and reopen JustConnect in a desktop session.</source>
+        <translation>登录浏览器无法启动。请确认已安装 WebKitGTK 4.1，在图形桌面中重新打开 JustConnect。</translation>
+    </message>
+    <message>
+        <source>The sign-in page could not load. Check your connection and reload the page.</source>
+        <translation>登录页加载失败。请检查网络连接后重新加载。</translation>
+    </message>
 </context>
 <context>
     <name>SignInBrowser</name>
     <message>
-        <source>The sign-in page cannot be embedded in this desktop session and opened in a separate window instead. Complete the sign-in there.</source>
-        <translation>登录页面无法内嵌于当前桌面会话，已在独立窗口中打开；请在该窗口中完成登录。</translation>
+        <source>Use the separate window to sign in. Closing it cancels sign-in.</source>
+        <translation>请在独立窗口中完成登录。关闭该窗口将取消登录。</translation>
+    </message>
+    <message>
+        <source>Show sign-in window</source>
+        <translation>显示登录窗口</translation>
     </message>
 </context>
 <context>
     <name>LinuxNetworkAvailability</name>
     <message>
-        <source>Cannot read /etc/resolv.conf; automatic routing has no supported DNS mechanism.</source>
-        <translation>无法读取 /etc/resolv.conf；自动分流没有受支持的 DNS 机制。</translation>
+        <source>The network helper must be installed in a protected system directory. Reinstall JustConnect with a system prefix such as /usr/local.</source>
+        <translation>网络助手需要安装在受保护的系统目录中。请使用 /usr/local 等系统路径重新安装 JustConnect。</translation>
     </message>
     <message>
-        <source>Automatic routing requires the systemd-resolved DNS stub.</source>
-        <translation>自动分流需要使用 systemd-resolved 的本地 DNS 监听地址。</translation>
+        <source>The network helper is not installed as a root-owned executable at %1. Reinstall the system package or run setup-network-helper.sh from the portable package.</source>
+        <translation>%1 处缺少由 root 拥有的可执行网络助手。请重新安装系统软件包，或运行便携包内的 setup-network-helper.sh。</translation>
     </message>
     <message>
-        <source>The JustConnect network helper is not installed as a root-owned executable at %1.</source>
-        <translation>JustConnect 网络 helper 未以 root 属主的可执行文件形式安装在 %1。</translation>
+        <source>Install polkit with your package manager. Automatic routing needs pkexec to request administrator access.</source>
+        <translation>请用软件包管理器安装 polkit。自动分流需要通过 pkexec 请求管理员授权。</translation>
     </message>
     <message>
-        <source>Run: sudo chown root:root &apos;%1&apos; &amp;&amp; sudo chmod 0755 &apos;%1&apos; — or install it to %2 as a root-owned executable, then reconnect.</source>
-        <translation>请运行：sudo chown root:root &apos;%1&apos; &amp;&amp; sudo chmod 0755 &apos;%1&apos;；或将它以 root 属主可执行文件的形式安装到 %2，然后重新连接。</translation>
+        <source>Could not read /etc/resolv.conf. Check its permissions and your system DNS configuration.</source>
+        <translation>无法读取 /etc/resolv.conf。请检查文件权限和系统 DNS 配置。</translation>
     </message>
     <message>
-        <source>polkit (pkexec) is not available; automatic routing needs it to request administrator privileges.</source>
-        <translation>polkit（pkexec）不可用；自动分流需要它来请求管理员权限。</translation>
+        <source>Automatic routing requires the systemd-resolved stub at 127.0.0.53. Check which service manages DNS before changing any settings.</source>
+        <translation>自动分流需要使用 systemd-resolved 的本地 DNS 地址 127.0.0.53。请先确认由哪个服务管理 DNS，再决定是否调整设置。</translation>
     </message>
     <message>
-        <source>Install polkit with your package manager (for example: sudo apt install policykit-1), then reconnect.</source>
-        <translation>请用软件包管理器安装 polkit（例如：sudo apt install policykit-1），然后重新连接。</translation>
+        <source>The DNS stub is configured, but resolvectl is missing. Check your systemd-resolved installation.</source>
+        <translation>已配置本地 DNS 地址，但未找到 resolvectl。请检查 systemd-resolved 是否安装完整。</translation>
+    </message>
+    <message>
+        <source>Could not confirm that systemd-resolved is running. Check resolvectl status before retrying.</source>
+        <translation>无法确认 systemd-resolved 正在运行。请用 resolvectl status 检查服务状态后重试。</translation>
+    </message>
+</context>
+<context>
+    <name>ConnectionSession</name>
+    <message>
+        <source>Windows global DNS search list</source>
+        <translation>Windows 全局 DNS 搜索列表</translation>
+    </message>
+    <message>
+        <source>DNS search suffix on an active adapter</source>
+        <translation>已连接网卡的 DNS 搜索后缀</translation>
+    </message>
+    <message>
+        <source>DNS search suffix on an adapter with unknown status</source>
+        <translation>状态未知网卡的 DNS 搜索后缀</translation>
     </message>
 </context>
 </TS>

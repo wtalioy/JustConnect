@@ -52,4 +52,5 @@ const (
 	SessionInvalid      Status = -16
 	PermissionDenied    Status = -17
 	LocalProxyListen    Status = -18
+	LocalHTTPListen     Status = -19
 )

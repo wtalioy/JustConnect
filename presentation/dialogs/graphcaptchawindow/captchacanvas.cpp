@@ -17,7 +17,7 @@ CaptchaCanvas::CaptchaCanvas(QWidget *parent) : QWidget(parent)
 void CaptchaCanvas::setImage(const QPixmap &pm)
 {
     m_img = pm;
-    m_pointsPx.clear();
+    clearAll();
     m_keyboardPoint=pm.rect().center();m_keyboardCursor=false;
     updateGeometry();
     update();
@@ -29,6 +29,7 @@ void CaptchaCanvas::clearAll()
         return;
     m_pointsPx.clear();
     update();
+    emit pointsChanged();
 }
 
 void CaptchaCanvas::paintEvent(QPaintEvent *)
@@ -44,7 +45,7 @@ void CaptchaCanvas::paintEvent(QPaintEvent *)
     if (hasFocus() && m_keyboardCursor && isEnabled() && !m_img.isNull()) {
         const QPointF point(target.left()+m_keyboardPoint.x()*target.width()/m_img.width(),
             target.top()+m_keyboardPoint.y()*target.height()/m_img.height());
-        for (const auto &pen: {QPen(Qt::white,4),QPen(palette().highlight().color(),2)}) {
+        for (const auto &pen: {QPen(Qt::white,4),QPen(palette().text().color(),2)}) {
             p.setPen(pen);p.drawLine(point-QPointF(7,0),point+QPointF(7,0));
             p.drawLine(point-QPointF(0,7),point+QPointF(0,7));
         }
@@ -90,6 +91,7 @@ void CaptchaCanvas::addPoint(const QPointF &point)
 {
     if (m_pointsPx.size()>=JC_MAX_AUTH_POINTS) return;
     m_keyboardPoint=point.toPoint();m_pointsPx.push_back(point);update();
+    emit pointsChanged();
 }
 void CaptchaCanvas::keyPressEvent(QKeyEvent *event)
 {
@@ -104,7 +106,7 @@ void CaptchaCanvas::keyPressEvent(QKeyEvent *event)
     case Qt::Key_Down: next.ry()+=step;break;
     case Qt::Key_Space: addPoint(m_keyboardPoint);event->accept();return;
     case Qt::Key_Backspace:
-        if (!m_pointsPx.isEmpty()) {m_pointsPx.removeLast();update();}
+        if (!m_pointsPx.isEmpty()) {m_pointsPx.removeLast();update();emit pointsChanged();}
         event->accept();return;
     default: QWidget::keyPressEvent(event);return;
     }

@@ -19,7 +19,9 @@ std::optional<ResolvConf> parseResolvConf(const QString &path)
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) return std::nullopt;
     ResolvConf parsed;
-    for (auto line : QString::fromUtf8(file.readAll()).split('\n')) {
+    const auto data = file.read(LinuxDnsSnapshotBytes + 1);
+    if (file.error() != QFile::NoError || data.size() > LinuxDnsSnapshotBytes) return std::nullopt;
+    for (auto line : QString::fromUtf8(data).split('\n')) {
         int cut = line.indexOf('#');
         const int semicolon = line.indexOf(';');
         if (semicolon >= 0 && (cut < 0 || semicolon < cut)) cut = semicolon;
@@ -33,8 +35,7 @@ std::optional<ResolvConf> parseResolvConf(const QString &path)
             return true;
         };
         if (tokens.first() == QStringLiteral("nameserver")) {
-            for (int i = 1; i < tokens.size(); ++i)
-                if (!append(parsed.nameservers, tokens[i])) return std::nullopt;
+            if (tokens.size() != 2 || !append(parsed.nameservers, tokens[1])) return std::nullopt;
         } else if (tokens.first() == QStringLiteral("search")) {
             for (int i = 1; i < tokens.size(); ++i)
                 if (!append(parsed.search, tokens[i])) return std::nullopt;
@@ -54,6 +55,8 @@ const QRegularExpression LinkHeader{QStringLiteral("^Link (\\d+) \\(([^)]+)\\)\\
 // section's longest one is flush left ("Current DNS Server:").
 const QRegularExpression LabelLine{QStringLiteral("^\\s*([A-Za-z][A-Za-z ]*):\\s*(.*)$")};
 
+}
+
 // Per-link DNS state from an active systemd-resolved: the global resolv.conf
 // files cannot describe per-link servers or routing domains, and the
 // original-network view must describe both. Parsed from `resolvectl status`
@@ -64,7 +67,6 @@ std::optional<QJsonObject> readResolvedPerLink(const QString &program)
     const auto command = runPlatformCommand(program, {QStringLiteral("status")}, 2000, QProcessEnvironment{});
     if (!command.result.succeeded()) return std::nullopt;
     return parseResolvedPerLinkStatus(command.output);
-}
 }
 
 // Parses the per-link sections of `resolvectl status` output. Exported for the
@@ -77,7 +79,7 @@ std::optional<QJsonObject> parseResolvedPerLinkStatus(const QString &status)
     QString interface;
     QJsonArray servers, domains;
     QString continuation;
-    bool overflow = false, defaultRoute = false, plainDns = false, valid = true;
+    bool overflow = false, defaultRoute = false, plainDns = false, valid = true, seenSection = false;
     const auto appendToken = [](QJsonArray &list, const QString &token, bool *overflow) {
         if (list.contains(token)) return;
         if (list.size() >= MaxSearchDomains || token.size() > MaxTokenBytes || token.contains(QChar(0))) {
@@ -123,12 +125,14 @@ std::optional<QJsonObject> parseResolvedPerLinkStatus(const QString &status)
     for (auto line : status.split('\n')) {
         if (line == QStringLiteral("Global")) {
             flush();
+            seenSection = true;
             index = 0;
             continue;
         }
         const auto header = LinkHeader.match(line);
         if (header.hasMatch()) {
             flush();
+            seenSection = true;
             index = header.captured(1).toInt();
             interface = header.captured(2);
             continue;
@@ -150,13 +154,13 @@ std::optional<QJsonObject> parseResolvedPerLinkStatus(const QString &status)
         continuation.clear();
     }
     flush();
-    if (!valid) return std::nullopt;
+    if (!valid || !seenSection) return std::nullopt;
     return QJsonObject{{"links", links}};
 }
 
-std::optional<bool> linuxDnsUsesResolvedStub()
+std::optional<bool> linuxDnsUsesResolvedStub(const QString &path)
 {
-    const auto configuration = parseResolvConf(QStringLiteral("/etc/resolv.conf"));
+    const auto configuration = parseResolvConf(path);
     if (!configuration) return std::nullopt;
     return configuration->nameservers == QStringList{QLatin1String(ResolvedStub)};
 }

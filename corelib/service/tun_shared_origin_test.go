@@ -3,15 +3,18 @@ package service
 import (
 	"bufio"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"net/netip"
 	"sync"
 	"sync/atomic"
@@ -41,10 +44,9 @@ func TestTUNCampusSharesAuthenticationAddress(t *testing.T) {
 }
 
 func testSharedAuthenticationAddress(t *testing.T, pretend bool) {
-	server := httptest.NewTLSServer(nil)
-	server.Close()
+	server, roots := sharedOriginServer(t)
 	shared := netip.MustParseAddr("192.0.2.7")
-	campus := newDomainTunnel(t, server, pretend)
+	campus := newDomainTunnel(t, server, roots, pretend)
 	resources := client.DomainResources{
 		"example.com": {{Protocol: "tcp", PortMin: 443, PortMax: 443, AppID: "course", AddrPretend: pretend}},
 		"login.test":  {{Protocol: "tcp", PortMin: 443, PortMax: 443, AppID: "authentication"}},
@@ -94,11 +96,9 @@ func testSharedAuthenticationAddress(t *testing.T, pretend bool) {
 	if got := query("example.com").Answer[0].(*dns.A).A.String(); got != ownedPeer.String() {
 		t.Fatal("shared campus name did not use the private peer", got)
 	}
-	if got := r.CampusDNSRecords()["example.com"]; len(got) != 1 || got[0] != shared.String() {
+	if got := r.DNSRecords().Campus["example.com"]; len(got) != 1 || got[0] != shared.String() {
 		t.Fatal("alias replaced the actual authorization binding", got)
 	}
-	roots := x509.NewCertPool()
-	roots.AddCert(server.Certificate())
 	for _, mode := range []string{"transparent", "named"} {
 		t.Run(mode, func(t *testing.T) {
 			started := time.Now()
@@ -116,7 +116,7 @@ func testSharedAuthenticationAddress(t *testing.T, pretend bool) {
 			}
 			defer conn.Close()
 			connected := time.Since(started)
-			secure := tls.Client(conn, &tls.Config{RootCAs: roots, ServerName: "example.com", MinVersion: tls.VersionTLS12})
+			secure := tls.Client(conn, sharedOriginTLS(roots, "example.com"))
 			if err := secure.HandshakeContext(ctx); err != nil {
 				t.Fatalf("TLS after %s (connected at %s): %v", time.Since(started), connected, err)
 			}
@@ -185,17 +185,43 @@ type tunnelUnderlay struct{ net.Dialer }
 
 func (*tunnelUnderlay) ExcludeIP(net.IP) {}
 
-func newDomainTunnel(t *testing.T, backend *httptest.Server, pretend bool) *domainTunnel {
+// Both nested handshakes use a small leaf to avoid extra TUN segments on race builds.
+func sharedOriginServer(t *testing.T) (*tls.Config, *x509.CertPool) {
 	t.Helper()
-	node, err := tls.Listen("tcp", "127.0.0.1:0", backend.TLS)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := &x509.Certificate{
+		SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		DNSNames: []string{"example.com"}, IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, cert, cert, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(der)
 	if err != nil {
 		t.Fatal(err)
 	}
 	roots := x509.NewCertPool()
-	roots.AddCert(backend.Certificate())
+	roots.AddCert(leaf)
+	return &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}}}, roots
+}
+
+func sharedOriginTLS(roots *x509.CertPool, name string) *tls.Config {
+	return &tls.Config{RootCAs: roots, ServerName: name, MinVersion: tls.VersionTLS12, CurvePreferences: []tls.CurveID{tls.X25519}}
+}
+
+func newDomainTunnel(t *testing.T, backend *tls.Config, roots *x509.CertPool, pretend bool) *domainTunnel {
+	t.Helper()
+	node, err := tls.Listen("tcp", "127.0.0.1:0", backend)
+	if err != nil {
+		t.Fatal(err)
+	}
 	c := atrust.NewClient(atrust.ClientOptions{
 		Session:        atrust.SessionOptions{SID: "owned-session", SignKey: "00112233"},
-		UnderlayDialer: &tunnelUnderlay{}, TLSConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12},
+		UnderlayDialer: &tunnelUnderlay{}, TLSConfig: sharedOriginTLS(roots, ""),
 	})
 	c.MajorNodeGroup, c.BestNodes = "owned-node", map[string]string{"owned-node": node.Addr().String()}
 	campus := &domainTunnel{Client: c, called: make(chan string, 2)}
@@ -277,7 +303,7 @@ func newDomainTunnel(t *testing.T, backend *httptest.Server, pretend bool) *doma
 					return
 				}
 				// Handle the campus TLS stream inside the node instead of relaying it over another loopback socket.
-				target := tls.Server(conn, backend.TLS)
+				target := tls.Server(conn, backend)
 				defer target.Close()
 				httpRequest, err := http.ReadRequest(bufio.NewReader(target))
 				if err != nil {

@@ -8,6 +8,7 @@
 #include <QIcon>
 #include <QShortcut>
 #include <QLineEdit>
+#include <QPushButton>
 #include <QToolButton>
 #include "presentation/browser/signinbrowser.h"
 #include <QUrl>
@@ -27,13 +28,14 @@ SsoLoginWebView::SsoLoginWebView(QWidget *parent,const QUrl &callback,const TlsO
     , tls(policy)
 {
     ui->setupUi(this);
+    ui->dialogButtonBox->button(QDialogButtonBox::Cancel)->setAutoDefault(false);
     ui->backButton->setIcon(QIcon(":/resource/arrow-left.svg"));
     ui->forwardButton->setIcon(QIcon(":/resource/arrow-right.svg"));
     ui->reloadButton->setIcon(QIcon(":/resource/refresh.svg"));
-    for (auto *button:{ui->backButton,ui->forwardButton,ui->reloadButton}) button->setIconSize(QSize(18,18));
+    for (auto *button:{ui->backButton,ui->forwardButton,ui->reloadButton}) button->setIconSize(QSize(16,16));
     browser=new SignInBrowser(ui->browserHost,callbackUrl,tls,[this](const QUrl &url,bool mainFrame) {
         if (!mainFrame && (url==QUrl("about:blank") || url==QUrl("about:srcdoc"))) return true;
-        if (!isAllowedUrl(url)) {showNavigationError();return false;}
+        if (!isAllowedUrl(url)) {if (mainFrame) showNavigationError();return false;}
         if (!BrowserOrigin::sameEndpoint(url,callbackUrl)) return true;
         if (mainFrame && isCallbackUrl(url)) {
             if (!loginCompletedEmitted) {
@@ -57,10 +59,21 @@ SsoLoginWebView::SsoLoginWebView(QWidget *parent,const QUrl &callback,const TlsO
     ui->tlsWarningLabel->setVisible(!tls.verify);
     setupConnections();
     connect(browser,&SignInBrowser::certificateRejected,this,[this] {
-        failure=NavigationFailure::Certificate;updateWarning();
+        showNavigationError(NavigationFailure::Certificate);
     });
     connect(browser,&SignInBrowser::initializationFailed,this,[this] {
-        failure=NavigationFailure::Runtime;updateWarning();
+        showNavigationError(NavigationFailure::Runtime);
+    });
+    connect(browser,&SignInBrowser::loadStarted,this,[this] {
+        if (failure==NavigationFailure::Load) { failure=NavigationFailure::None;updateWarning(); }
+    });
+    connect(browser,&SignInBrowser::loadFinished,this,[this](bool success) {
+        if (loginCompletedEmitted || !isVisible()) return;
+        if (success) {
+            failure=NavigationFailure::None;
+            updateWarning();
+            emit diagnostic("sign_in_page_loaded");
+        } else if (failure==NavigationFailure::None) showNavigationError(NavigationFailure::Load);
     });
     connect(browser,&SignInBrowser::addressFocusRequested,this,[this] {
         ui->addressLineEdit->setFocus();ui->addressLineEdit->selectAll();
@@ -90,9 +103,17 @@ void SsoLoginWebView::setupConnections()
 
 }
 
-void SsoLoginWebView::showNavigationError()
+void SsoLoginWebView::showNavigationError(NavigationFailure reason)
 {
-    failure=NavigationFailure::Address;updateWarning();
+    failure=reason;
+    updateWarning();
+    switch (reason) {
+    case NavigationFailure::Address: emit diagnostic("sign_in_address_rejected"); break;
+    case NavigationFailure::Certificate: emit diagnostic("sign_in_certificate_rejected"); break;
+    case NavigationFailure::Load: emit diagnostic("sign_in_page_failed"); break;
+    case NavigationFailure::Runtime: emit diagnostic("sign_in_browser_unavailable"); break;
+    case NavigationFailure::None: break;
+    }
 }
 
 void SsoLoginWebView::setInitialUrl(const QUrl &url)
@@ -132,11 +153,30 @@ bool SsoLoginWebView::isCallbackUrl(const QUrl &url) const
 
 void SsoLoginWebView::updateWarning()
 {
-    ui->navigationWarningLabel->setVisible(failure!=NavigationFailure::None);
-    ui->navigationWarningLabel->setText(failure==NavigationFailure::Certificate
-        ? tr("The sign-in page certificate is not trusted. Check the server, system time and campus CA.")
-        : failure==NavigationFailure::Runtime?tr("The system sign-in browser could not start. On Windows, install or update Microsoft Edge WebView2 Runtime.")
-        : failure==NavigationFailure::Address?tr("This sign-in address or callback is not allowed. Check your server and sign-in method."):QString());
+    QString message;
+    switch (failure) {
+    case NavigationFailure::None: break;
+    case NavigationFailure::Address:
+        message=tr("This sign-in address or callback is not allowed. Check your server and sign-in method.");
+        break;
+    case NavigationFailure::Certificate:
+        message=tr("The sign-in page certificate is not trusted. Check the server, system time and campus CA.");
+        break;
+    case NavigationFailure::Runtime:
+#ifdef Q_OS_WIN
+        message=tr("The sign-in browser could not start. Install or update Microsoft Edge WebView2 Runtime and reopen JustConnect.");
+#elif defined(Q_OS_MACOS)
+        message=tr("The macOS sign-in browser (WKWebView) could not start. Reopen JustConnect and check for macOS updates.");
+#else
+        message=tr("The sign-in browser could not start. Check that WebKitGTK 4.1 is installed and reopen JustConnect in a desktop session.");
+#endif
+        break;
+    case NavigationFailure::Load:
+        message=tr("The sign-in page could not load. Check your connection and reload the page.");
+        break;
+    }
+    ui->navigationWarningLabel->setText(message);
+    ui->navigationWarningLabel->setVisible(!message.isEmpty());
 }
 void SsoLoginWebView::changeEvent(QEvent *event)
 {

@@ -14,6 +14,8 @@ public:
     void prepare(const QUuid &attempt) override;
     void activate(const QUuid &attempt,const ConnectionOptions &connectionOptions) override;
     void stop(const QUuid &attempt) override;
+    QString recoveryStep() const override;
+    std::optional<bool> hasDnsRule(const QString &name) const override;
 private:
     enum class Stage {Idle,Preparing,Prepared,Activating,Ready,Updating,Stopping};
     void prepareConfiguration();

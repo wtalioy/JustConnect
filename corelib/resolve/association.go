@@ -21,44 +21,83 @@ type dnsBinding struct {
 	original bool
 }
 
-// CampusDNSRecords reads the same live bindings used to authorize transparent traffic.
-func (r *Resolver) CampusDNSRecords() map[string][]string {
-	return r.dnsRecords(false)
+// DNSRecords is a read-only snapshot. Original direction stays protected for
+// the session, while campus grants expire at the earliest applicable TTL.
+type DNSRecords struct {
+	Campus, Original map[string][]string
+	expires          time.Time
 }
 
-// Original direction remains observable while the session still owns its binding.
-func (r *Resolver) OriginalDNSRecords() map[string][]string {
-	return r.dnsRecords(true)
+func (b dnsBinding) campusActive(now time.Time) bool {
+	return !b.original && b.expires.After(now)
 }
 
-func (r *Resolver) dnsRecords(original bool) map[string][]string {
+func (r *Resolver) boundAddress(host string) (netip.Addr, string) {
 	if r.resolutionClosed.Load() {
-		return nil
+		return netip.Addr{}, ""
 	}
 	r.cacheMu.RLock()
-	var result map[string][]string
+	defer r.cacheMu.RUnlock()
 	now := time.Now()
+	var result netip.Addr
+	for address, bindings := range r.dnsBindings {
+		for _, binding := range bindings {
+			if binding.host != host || !binding.campusActive(now) {
+				continue
+			}
+			if result.IsValid() && result != address {
+				return netip.Addr{}, "multiple"
+			}
+			result = address
+		}
+	}
+	if result.IsValid() {
+		return result, "binding"
+	}
+	return result, ""
+}
+
+func (r *Resolver) DNSRecords() DNSRecords {
+	if r.resolutionClosed.Load() {
+		return DNSRecords{}
+	}
+	if view := r.bindingView.Load(); view != nil && (view.expires.IsZero() || time.Now().Before(view.expires)) {
+		return *view
+	}
+	r.cacheMu.RLock()
+	defer r.cacheMu.RUnlock()
+	if len(r.dnsBindings) == 0 {
+		return DNSRecords{}
+	}
+	now := time.Now()
+	view := DNSRecords{Campus: make(map[string][]string), Original: make(map[string][]string)}
 	for address, bindings := range r.dnsBindings {
 		var text string
 		for _, binding := range bindings {
-			if binding.original != original || (!original && !binding.expires.After(now)) {
-				continue
-			}
-			if result == nil {
-				result = make(map[string][]string)
+			records := view.Original
+			if !binding.original {
+				if !binding.campusActive(now) {
+					continue
+				}
+				records = view.Campus
+				if view.expires.IsZero() || binding.expires.Before(view.expires) {
+					view.expires = binding.expires
+				}
 			}
 			if text == "" {
 				text = address.String()
 			}
-			result[binding.host] = append(result[binding.host], text)
+			records[binding.host] = append(records[binding.host], text)
 		}
 	}
-	r.cacheMu.RUnlock()
-	for host := range result {
-		slices.Sort(result[host])
-		result[host] = slices.Compact(result[host])
+	for _, records := range []map[string][]string{view.Campus, view.Original} {
+		for host := range records {
+			slices.Sort(records[host])
+			records[host] = slices.Compact(records[host])
+		}
 	}
-	return result
+	r.bindingView.Store(&view)
+	return view
 }
 
 func (r *Resolver) bindCampusAnswer(request, reply *dns.Msg, publish func([]netip.Addr) error) ([]netip.Addr, error) {
@@ -192,16 +231,25 @@ func (r *Resolver) storeDNSBindings(host string, addresses map[netip.Addr]uint32
 	if r.dnsBindings == nil {
 		r.dnsBindings = make(map[netip.Addr][]dnsBinding)
 	}
+	changed := false
 	for address, ttl := range addresses {
 		// A zero-TTL answer needs a bounded window for the host's first connection.
 		binding := dnsBinding{host: host, expires: now.Add(time.Duration(max(ttl, 1)) * time.Second), original: original}
 		rows := r.dnsBindings[address]
 		if index := slices.IndexFunc(rows, matches); index >= 0 {
+			// An extension can reuse the view until its earlier expiry.
+			if !original && (!rows[index].expires.After(now) || binding.expires.Before(rows[index].expires)) {
+				changed = true
+			}
 			rows[index] = binding
 			continue
 		}
 		r.dnsBindings[address] = append(rows, binding)
 		r.dnsBindingCount++
+		changed = true
+	}
+	if changed {
+		r.bindingView.Store(nil)
 	}
 	return nil
 }
@@ -217,14 +265,19 @@ func (r *Resolver) CampusResourcesExcludingName(ctx context.Context, address net
 	return resources
 }
 
-func (r *Resolver) campusResources(ctx context.Context, address netip.Addr, name, excluded string) (client.DomainResources, uint32) {
-	if r.resolutionClosed.Load() {
-		return nil, 0
-	}
+func (r *Resolver) currentProtection(ctx context.Context) *policy.ProtectionPolicy {
 	snapshot, captured := ctx.Value(ContextKeyProtectionPolicy).(*policy.ProtectionPolicy)
 	if !captured && r.ProtectionPolicy != nil {
 		snapshot = r.ProtectionPolicy()
 	}
+	return snapshot
+}
+
+func (r *Resolver) campusResources(ctx context.Context, address netip.Addr, name, excluded string) (client.DomainResources, uint32) {
+	if r.resolutionClosed.Load() {
+		return nil, 0
+	}
+	snapshot := r.currentProtection(ctx)
 	r.cacheMu.RLock()
 	defer r.cacheMu.RUnlock()
 	var result client.DomainResources
@@ -234,10 +287,7 @@ func (r *Resolver) campusResources(ctx context.Context, address netip.Addr, name
 		if (name != "" && binding.host != name) || (excluded != "" && binding.host == excluded) {
 			continue
 		}
-		if !binding.expires.After(now) {
-			continue
-		}
-		if binding.original {
+		if !binding.campusActive(now) {
 			continue
 		}
 		if snapshot != nil {

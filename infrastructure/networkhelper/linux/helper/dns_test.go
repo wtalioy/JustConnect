@@ -10,6 +10,30 @@ import (
 	"testing"
 )
 
+func TestDomainFailureRollsBackOnceWithoutExposingArguments(t *testing.T) {
+	f := newApplyFixture(t)
+	f.dnsHook = applyDNS
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	t.Setenv("CALLS", filepath.Join(dir, "calls"))
+	const recorder = `#!/bin/sh
+echo "$1" >> "$CALLS"
+if [ "$1" = domain ]; then echo "private: $*" >&2; exit 42; fi
+`
+	if err := os.WriteFile(filepath.Join(dir, "resolvectl"), []byte(recorder), 0700); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := f.apply(t, []string{"10.50.0.0/16"})
+	if err == nil || !strings.Contains(err.Error(), "domain") || !strings.Contains(err.Error(), "exit status 42") ||
+		strings.Contains(err.Error(), "campus.example.edu") || strings.Contains(err.Error(), "private") {
+		t.Errorf("unsafe or incomplete command diagnostic: %v", err)
+	}
+	calls, err := os.ReadFile(os.Getenv("CALLS"))
+	if err != nil || string(calls) != "default-route\ndns\ndomain\nrevert\n" || f.record(t) != nil {
+		t.Fatalf("DNS apply/rollback sequence: %q (%v)", calls, err)
+	}
+}
+
 // Automatic routing has exactly one supported DNS mechanism: an active
 // systemd-resolved. Anything else must fail detectability before a connection
 // starts, so the application can explain the requirement.

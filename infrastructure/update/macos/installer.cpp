@@ -42,43 +42,43 @@ QString assetSuffix()
 #endif
 }
 
-bool installPackage(const UpdatePackage &package,const QString &path)
+QString installPackage(const UpdatePackage &package,const QString &path)
 {
     const auto bundle=installedBundle();
-    if (!bundle.exists()) return false;
+    if (!bundle.exists()) return InstallFailed;
     QFile image(path);
     QCryptographicHash hash(QCryptographicHash::Sha256);
     if (!image.open(QIODevice::ReadOnly) || image.size()!=package.size
-        || !hash.addData(&image) || !package.matches(image.pos(),hash.result())) return false;
+        || !hash.addData(&image) || !package.matches(image.pos(),hash.result())) return VerificationFailed;
     image.close();
 
     QTemporaryDir mount;
     if (!mount.isValid() || QProcess::execute("/usr/bin/hdiutil",
-            {"attach","-readonly","-nobrowse","-mountpoint",mount.path(),path})!=0) return false;
+            {"attach","-readonly","-nobrowse","-mountpoint",mount.path(),path})!=0) return InstallFailed;
     const auto detach=qScopeGuard([&] { QProcess::execute("/usr/bin/hdiutil",{"detach",mount.path()}); });
     const auto source=mount.filePath("JustConnect.app");
-    if (!QFileInfo(source).isDir() || QFileInfo(source).isSymLink()) return false;
+    if (!QFileInfo(source).isDir() || QFileInfo(source).isSymLink()) return VerificationFailed;
     QSettings metadata(source+"/Contents/Info.plist",QSettings::NativeFormat);
     const auto identity=bundleIdentity(bundle.absoluteFilePath());
     if (identity.isEmpty() || metadata.value("CFBundleIdentifier").toString()!=identity
-        || metadata.value("CFBundleShortVersionString").toString()!=package.version) return false;
+        || metadata.value("CFBundleShortVersionString").toString()!=package.version) return VerificationFailed;
 
     QTemporaryDir replacement(bundle.dir().filePath(".justconnect-update-XXXXXX"));
-    if (!replacement.isValid()) return false;
+    if (!replacement.isValid()) return InstallFailed;
     const auto staged=replacement.filePath("JustConnect.app");
-    if (QProcess::execute("/usr/bin/ditto",{source,staged})!=0 || QProcess::execute("/usr/bin/codesign",
-            {"--verify","--deep","--strict","--all-architectures",staged})!=0) return false;
+    if (QProcess::execute("/usr/bin/ditto",{source,staged})!=0) return InstallFailed;
+    if (QProcess::execute("/usr/bin/codesign",{"--verify","--deep","--strict","--all-architectures",staged})!=0)
+        return VerificationFailed;
     // Staging beside the installed bundle keeps the exchange on the same volume.
-    return renamex_np(QFile::encodeName(staged).constData(),QFile::encodeName(bundle.absoluteFilePath()).constData(),
-        RENAME_SWAP)==0;
+    if (renamex_np(QFile::encodeName(staged).constData(),QFile::encodeName(bundle.absoluteFilePath()).constData(),
+        RENAME_SWAP)!=0) return InstallFailed;
+    return {};
 }
 
-bool reopen(bool updateSucceeded)
+bool reopen(const QStringList &arguments)
 {
     const auto bundle=installedBundle();
     if (!bundle.exists()) return false;
-    QStringList arguments{"-n",bundle.absoluteFilePath()};
-    if (!updateSucceeded) arguments.append({"--args",FailedOption});
-    return QProcess::startDetached("/usr/bin/open",arguments);
+    return QProcess::execute("/usr/bin/open",QStringList{"-n",bundle.absoluteFilePath(),"--args"}+arguments)==0;
 }
 }

@@ -10,6 +10,9 @@
 
 namespace
 {
+// The old CheckUpdateAfterStart key also stored the previous default on first launch.
+constexpr auto updateCheckKey="Global/CheckUpdatesAtStartup";
+
 bool writeState(const QString &path,const QVariantMap &values)
 {
     if (QFileInfo::exists(path) && !SettingsMigrator::readableFile(path)) return false;
@@ -151,9 +154,9 @@ bool SavedConnectionStore::removeConnection(const QString &connectionId) const
 
 QString SavedConnectionStore::normalizeConnectionId(const QString &name) const
 {
+    static const QRegularExpression separators(QStringLiteral("[^a-zA-Z0-9-]+"));
     QString normalized = name.trimmed();
-    normalized.replace(QRegularExpression("[^a-zA-Z0-9_-]"), "_");
-    normalized.replace(QRegularExpression("_+"), "_");
+    normalized.replace(separators, QStringLiteral("_"));
     if (normalized.startsWith('_'))
     {
         normalized.remove(0, 1);
@@ -185,6 +188,17 @@ bool SavedConnectionStore::silentStartEnabled() const
 bool SavedConnectionStore::setSilentStartEnabled(bool enabled) const
 {
     return writeState(statePath,"Global/SilentStart",enabled);
+}
+
+bool SavedConnectionStore::checkUpdatesAtStartup() const
+{
+    const QSettings state(statePath,QSettings::IniFormat);
+    return state.value(updateCheckKey,true).toBool() && state.status()==QSettings::NoError;
+}
+
+bool SavedConnectionStore::setCheckUpdatesAtStartup(bool enabled) const
+{
+    return writeState(statePath,updateCheckKey,enabled);
 }
 
 QString SavedConnectionStore::controllerAddress() const

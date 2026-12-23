@@ -50,50 +50,54 @@ func (p *Listeners) Addresses() ListenerAddresses {
 	return p.addresses
 }
 
-func (p *Listeners) CampusDNSRecords() map[string][]string {
-	if p.resolver != nil {
-		return p.resolver.CampusDNSRecords()
-	}
-	return nil
-}
-
-func (p *Listeners) OriginalDNSRecords() map[string][]string {
-	if p.closed.Load() {
-		return nil
-	}
-	// Read reservations before committed bindings to cover the acknowledgement handoff.
-	var pending map[string][]string
+// Read reservations before committed bindings to cover the acknowledgement handoff.
+func (p *Listeners) pendingOriginalDNS(yield func(dnsPublication) bool) {
 	p.mu.Lock()
 	ingress := p.tun
 	p.mu.Unlock()
-	if ingress != nil {
-		ingress.mu.Lock()
-		for publication := range ingress.publishingDNS {
-			if publication.originalName != "" {
-				if pending == nil {
-					pending = make(map[string][]string)
-				}
-				pending[publication.originalName] = append(pending[publication.originalName], publication.address.String())
-			}
-		}
-		ingress.mu.Unlock()
+	if ingress == nil {
+		return
 	}
-	var result map[string][]string
+	ingress.mu.Lock()
+	defer ingress.mu.Unlock()
+	for hold := range ingress.publishingDNS {
+		if hold.originalName != "" && !yield(hold) {
+			return
+		}
+	}
+}
+
+func (p *Listeners) DNSRecords() resolve.DNSRecords {
+	var records resolve.DNSRecords
+	if p.closed.Load() {
+		return records
+	}
+	var pending map[string][]string
+	for hold := range p.pendingOriginalDNS {
+		if pending == nil {
+			pending = make(map[string][]string)
+		}
+		pending[hold.originalName] = append(pending[hold.originalName], hold.address.String())
+	}
 	if p.resolver != nil {
-		result = p.resolver.OriginalDNSRecords()
+		records = p.resolver.DNSRecords()
 	}
-	if result == nil {
-		if len(pending) == 0 {
-			return nil
-		}
-		result = make(map[string][]string, len(pending))
+	if pending == nil {
+		return records
 	}
+	// Merge into the owned reservations, never into the resolver's shared view.
 	for name, addresses := range pending {
-		merged := append(result[name], addresses...)
+		merged := append(addresses, records.Original[name]...)
 		slices.Sort(merged)
-		result[name] = slices.Compact(merged)
+		pending[name] = slices.Compact(merged)
 	}
-	return result
+	for name, addresses := range records.Original {
+		if _, exists := pending[name]; !exists {
+			pending[name] = addresses
+		}
+	}
+	records.Original = pending
+	return records
 }
 
 type ownedConn struct {
@@ -271,13 +275,14 @@ func (p *Listeners) fail(err error)       { p.failOnce.Do(func() { p.errors <- e
 func (p *Listeners) Errors() <-chan error { return p.errors }
 func (p *Listeners) own(conn net.Conn) (net.Conn, error) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	if p.closed.Load() {
+		p.mu.Unlock()
 		_ = conn.Close()
 		return nil, net.ErrClosed
 	}
 	owned := &ownedConn{Conn: conn, owner: p}
 	p.connections[owned] = struct{}{}
+	p.mu.Unlock()
 	return owned, nil
 }
 func (p *Listeners) dial(ctx context.Context, network, address string) (net.Conn, error) {

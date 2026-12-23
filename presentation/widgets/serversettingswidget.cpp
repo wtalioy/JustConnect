@@ -6,10 +6,14 @@
 #include <QLabel>
 #include <QFormLayout>
 #include <QLineEdit>
+#include <QMenu>
+#include <QPushButton>
+#include <QSet>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStyle>
+#include <QTextBlock>
 #include <QVBoxLayout>
 #include "application/defaultsettings.h"
 #include "core/connectionoptions.h"
@@ -17,18 +21,24 @@
 #include "infrastructure/networkhelper/linux/networkhelperavailability.h"
 #endif
 
-ServerSettingsWidget::ServerSettingsWidget(QWidget *parent) : QWidget(parent) {
+ServerSettingsWidget::ServerSettingsWidget(QFormLayout *endpointForm, QWidget *parent)
+    : QWidget(parent) {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0,0,0,0);
     layout->setSpacing(12);
-    const auto addTextSection=[&](QLabel *label,QPlainTextEdit *editor,QLabel *help=nullptr) {
+    const auto addTextSection=[&](QLabel *label,QPlainTextEdit *editor,QLabel *help=nullptr,QPushButton *action=nullptr) {
         auto *section=new QVBoxLayout;
         section->setContentsMargins(0,0,0,0);
         section->setSpacing(8);
         label->setMinimumHeight(28);
         label->setBuddy(editor);
         editor->setMaximumHeight(112);
-        section->addWidget(label);
+        if (action) {
+            auto *header=new QHBoxLayout;
+            header->addWidget(label,1);
+            header->addWidget(action);
+            section->addLayout(header);
+        } else section->addWidget(label);
         section->addWidget(editor);
         if (help) {
             help->setWordWrap(true);
@@ -41,15 +51,26 @@ ServerSettingsWidget::ServerSettingsWidget(QWidget *parent) : QWidget(parent) {
     form->setRowWrapPolicy(QFormLayout::WrapLongRows);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     form->setContentsMargins(0,0,0,0);
-    form->setHorizontalSpacing(12);
     form->setVerticalSpacing(8);
     form->setLabelAlignment(Qt::AlignLeft|Qt::AlignVCenter);
-    address = new QLineEdit(this);
+    const auto labelFor=[](QWidget *field) {
+        auto *label=new QLabel(field->parentWidget());label->setBuddy(field);
+        label->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Expanding);
+        field->ensurePolished();
+        label->setMinimumHeight(qBound(field->minimumHeight(), field->sizeHint().height(), field->maximumHeight()));
+        return label;
+    };
+    address = new QLineEdit(endpointForm->parentWidget());
     address->setObjectName("serverAddressLineEdit");
     address->setPlaceholderText("vpn.example.edu.cn");
-    port = new QSpinBox(this);
+    port = new QSpinBox(endpointForm->parentWidget());
     port->setObjectName("serverPortSpinBox");
     port->setRange(1,65535); port->setValue(443);
+    addressLabel=labelFor(address);
+    portLabel=labelFor(port);
+    endpointForm->insertRow(0,addressLabel,address);
+    endpointForm->insertRow(1,portLabel,port);
+
     routingMode=new QComboBox(this);
     routingMode->setObjectName("routingModeComboBox");
     routingMode->addItem(QString{},QString::fromLatin1(DefaultSettings::AutomaticMode));
@@ -63,13 +84,14 @@ ServerSettingsWidget::ServerSettingsWidget(QWidget *parent) : QWidget(parent) {
     httpPort->setRange(0,65535);
     httpPort->setValue(DefaultSettings::DefaultHTTPPort);
     clashHelp=new QLabel(this);
+    routingHelp=new QLabel(this);
+    routingHelp->setObjectName("routingModeHelp");
+    routingHelp->setWordWrap(true);
+    routingHelp->setProperty("secondary",true);
     connect(routingMode,&QComboBox::currentIndexChanged,this,&ServerSettingsWidget::updateRoutingFields);
-    for(auto *field:QList<QWidget *>{address,port,routingMode,socksPort,httpPort}) {
-        auto *label=new QLabel(this);label->setBuddy(field);
-        label->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Expanding);
-        field->ensurePolished();
-        label->setMinimumHeight(qBound(field->minimumHeight(), field->sizeHint().height(), field->maximumHeight()));
-        form->addRow(label,field);
+    for(auto *field:QList<QWidget *>{routingMode,socksPort,httpPort}) {
+        form->addRow(labelFor(field),field);
+        if (field==routingMode) form->addRow(routingHelp);
     }
     layout->addLayout(form);
     routingWarning=new QLabel(this);
@@ -109,7 +131,44 @@ ServerSettingsWidget::ServerSettingsWidget(QWidget *parent) : QWidget(parent) {
     rulesHelp=new QLabel(this);
     rulesHelp->setObjectName("domainDnsHelp");
     domainDnsLabel=new QLabel(this);
-    addTextSection(domainDnsLabel,domainDnsRules,rulesHelp);
+    presetDomains=new QPushButton(this);
+    presetDomains->setObjectName("presetDomainsButton");
+    presetDomains->setAutoDefault(false);
+    auto *menu=new QMenu(presetDomains);
+    presetDomains->setMenu(menu);
+    const auto updatePreset=[this] {
+        presetDomains->setVisible(DefaultSettings::matchesBuiltInServer(serverAddress())
+            && serverPort()==DefaultSettings::builtInConnection().value("JustConnect/ServerPort").toInt());
+    };
+    connect(address,&QLineEdit::textChanged,this,updatePreset);
+    connect(port,&QSpinBox::valueChanged,this,updatePreset);
+    updatePreset();
+    connect(menu,&QMenu::aboutToShow,this,[this,menu] {
+        menu->clear();
+        const auto domain=[](const QString &line) {
+            auto host=line.simplified().section(' ',0,0).toLower();
+            if (host.endsWith('.')) host.chop(1);
+            return host;
+        };
+        QSet<QString> existing;
+        for (auto block=domainDnsRules->document()->begin();block.isValid();block=block.next())
+            existing.insert(domain(block.text()));
+        const auto rules=DefaultSettings::builtInConnection().value(DefaultSettings::DomainDnsRules).toString();
+        for (const auto &rule:rules.split('\n',Qt::SkipEmptyParts)) {
+            const bool present=existing.contains(domain(rule));
+            auto *item=menu->addAction(rule,this,[this,rule] {
+                auto cursor=domainDnsRules->textCursor();
+                cursor.movePosition(QTextCursor::End);
+                cursor.insertText(cursor.atBlockStart() ? rule : "\n"+rule);
+                domainDnsRules->setTextCursor(cursor);
+                domainDnsRules->setFocus();
+            });
+            item->setCheckable(true);
+            item->setChecked(present);
+            item->setEnabled(!present);
+        }
+    });
+    addTextSection(domainDnsLabel,domainDnsRules,rulesHelp,presetDomains);
     layout->addStretch();
     connect(verify,&QCheckBox::toggled,warning,[this](bool checked){warning->setVisible(!checked);});
     connect(allowUnverifiedNodes,&QCheckBox::toggled,nodeWarning,&QLabel::setVisible);
@@ -119,14 +178,16 @@ ServerSettingsWidget::ServerSettingsWidget(QWidget *parent) : QWidget(parent) {
 }
 void ServerSettingsWidget::updateRoutingFields() {
     const bool local=routingMode->currentData().toString()==DefaultSettings::LocalProxyMode;
+    routingHelp->setText(local
+        ? tr("Configure your browser or SSH client to use this proxy. System routing and DNS stay unchanged.")
+        : tr("Routes campus traffic for your apps, including browsers and SSH. Changing system routes and DNS requires authorization."));
+    routingMode->setAccessibleDescription(routingHelp->text());
     form->setRowVisible(socksPort,local);
     form->setRowVisible(httpPort,local);
     clashHelp->setVisible(local);
     clashTargetsLabel->setVisible(local);
     clashTargets->setVisible(local);
 #if defined(Q_OS_LINUX)
-    // Automatic routing asks polkit for administrator authorization; surface
-    // whatever this host is missing before the user reaches connect.
     routingWarning->setVisible(!local);
 #endif
     QString help=tr("Choose how JustConnect looks up specific domains. Use one domain per line, optionally followed by a DNS server's IPv4 address. With no server specified, JustConnect uses gateway DNS.");
@@ -140,23 +201,21 @@ void ServerSettingsWidget::changeEvent(QEvent *event) {
     if(event->type()==QEvent::LanguageChange) retranslate();
 }
 void ServerSettingsWidget::retranslate() {
-    qobject_cast<QLabel *>(form->labelForField(address))->setText(tr("Address"));
-    qobject_cast<QLabel *>(form->labelForField(port))->setText(tr("Port"));
+    addressLabel->setText(tr("Address"));
+    portLabel->setText(tr("Port"));
     qobject_cast<QLabel *>(form->labelForField(routingMode))->setText(tr("Routing mode"));
     routingMode->setItemText(0,tr("Automatic routing"));
     routingMode->setItemText(1,tr("Local proxy only"));
 #if defined(Q_OS_LINUX)
-    const auto availability = linuxNetworkHelperAvailability();
-    if (availability.available)
+    const auto availability=linuxNetworkHelperAvailability(LinuxDnsCheck::Configuration);
+    if (availability==LinuxHelperAvailability::Ready)
         routingWarning->setText(tr("Connecting with automatic routing asks for administrator authorization (polkit password) once per application start."));
-    else {
-        const auto detail = availability.helperDetail.isEmpty() ? availability.routingDetail : availability.helperDetail;
-        routingWarning->setText((availability.remedy.isEmpty() ? detail : detail + QChar('\n') + availability.remedy)
-            + QChar('\n') + tr("Choose “Local proxy only”, then connect to use the local SOCKS5/HTTP proxy."));
-    }
+    else
+        routingWarning->setText(linuxRoutingGuidance(availability)
+            + QChar('\n') + tr("You can choose “Local proxy only” to leave system DNS unchanged."));
 #endif
     qobject_cast<QLabel *>(form->labelForField(socksPort))->setText(tr("Local SOCKS5 port"));
-    socksPort->setSpecialValueText(tr("Off"));
+    socksPort->setSpecialValueText(tr("Required"));
     qobject_cast<QLabel *>(form->labelForField(httpPort))->setText(tr("Local HTTP port"));
     httpPort->setSpecialValueText(tr("Off"));
     clashHelp->setText(tr("Import or copy the script from the connection menu. After importing, reactivate profiles in Clash Verge Rev."));
@@ -170,6 +229,10 @@ void ServerSettingsWidget::retranslate() {
     caPem->setAccessibleName(tr("Server CA"));
     caPem->setPlaceholderText(tr("Optional server CA in PEM format. Leave empty to use system trust."));
     domainDnsLabel->setText(tr("Per-domain DNS"));
+    presetDomains->setText(tr("Presets"));
+    presetDomains->setAccessibleName(tr("Preset domains"));
+    presetDomains->setToolTip(tr("Select a domain to add it to the draft. Checked domains already have a rule."));
+    presetDomains->setAccessibleDescription(presetDomains->toolTip());
     updateRoutingFields();
 }
 void ServerSettingsWidget::load(const QSettings &settings) {
@@ -199,13 +262,50 @@ QString ServerSettingsWidget::serverAddress() const { return address->text().tri
 int ServerSettingsWidget::serverPort() const { return port->value(); }
 bool ServerSettingsWidget::isBuiltIn() const { return builtIn; }
 
-QVariantMap ServerSettingsWidget::settingsValues() const {
+void ServerSettingsWidget::setEndpointTabOrder(QWidget *before,QWidget *after) {
+    setTabOrder({before,address,port,after});
+}
+
+void ServerSettingsWidget::setQueryActive(bool active) {
+    address->setEnabled(!active);
+    port->setEnabled(!active);
+    setEnabled(!active);
+}
+
+int ServerSettingsWidget::focusError(Field field, int line)
+{
+    switch (field) {
+    case Field::Address: address->setFocus(); address->selectAll(); return 0;
+    case Field::SocksPort: socksPort->setFocus(); socksPort->selectAll(); return 0;
+    case Field::HttpPort: httpPort->setFocus(); httpPort->selectAll(); return 0;
+    case Field::ServerCA: caPem->setFocus(); return 0;
+    case Field::DomainDNS:
+    case Field::ClashTargets: break;
+    }
+    auto *editor=field==Field::DomainDNS ? domainDnsRules : clashTargets;
+    editor->setFocus();
+    // settingsValues trims leading blank lines before validation.
+    auto first=editor->document()->begin();
+    while (first.isValid() && first.text().trimmed().isEmpty()) first=first.next();
+    line+=first.blockNumber();
+    QTextCursor cursor(editor->document()->findBlockByNumber(line-1));
+    cursor.movePosition(QTextCursor::EndOfBlock,QTextCursor::KeepAnchor);
+    editor->setTextCursor(cursor);
+    editor->ensureCursorVisible();
+    return line;
+}
+
+QVariantMap ServerSettingsWidget::endpointValues() const {
+    return {{"JustConnect/ServerAddress",serverAddress()},{"JustConnect/ServerPort",serverPort()},
+        {"Common/NeedsConfiguration",false}};
+}
+
+QVariantMap ServerSettingsWidget::networkValues() const {
     return {{"JustConnect/TLSVerify",verify->isChecked()},{"JustConnect/TLSCAPEM",caPem->toPlainText()},
         {"JustConnect/AllowUnverifiedNodes",allowUnverifiedNodes->isChecked()},
-        {"JustConnect/ConnectionKind", builtIn ? DefaultSettings::builtInConnection().value("JustConnect/ConnectionKind") : QVariant("Custom")},{"JustConnect/ServerAddress",serverAddress()},
-        {"JustConnect/ServerPort",serverPort()},{DefaultSettings::DomainDnsRules,domainDnsRules->toPlainText().trimmed()},
+        {"JustConnect/ConnectionKind", builtIn ? DefaultSettings::builtInConnection().value("JustConnect/ConnectionKind") : QVariant("Custom")},
+        {DefaultSettings::DomainDnsRules,domainDnsRules->toPlainText().trimmed()},
         {DefaultSettings::AdditionalClashTargets,clashTargets->toPlainText().trimmed()},
         {DefaultSettings::RoutingModeKey,routingMode->currentData()},{DefaultSettings::SocksPortKey,socksPort->value()},
-        {DefaultSettings::HTTPPortKey,httpPort->value()},
-        {"Common/NeedsConfiguration",false}};
+        {DefaultSettings::HTTPPortKey,httpPort->value()}};
 }

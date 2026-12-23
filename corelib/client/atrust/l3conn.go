@@ -14,17 +14,17 @@ type L3Conn struct {
 	closeOnce   sync.Once
 }
 
-// try best to read, if return err!=nil, please panic
+// Read consumes one packet, including when the destination is too small.
 func (c *L3Conn) Read(p []byte) (n int, err error) {
 	c.recvLock.Lock()
 	defer c.recvLock.Unlock()
 	select {
-	case data := <-c.l3Tunnel.dataChan:
-		if len(p) < len(data) {
+	case packet := <-c.l3Tunnel.dataChan:
+		defer packet.release()
+		if len(p) < len(packet.payload) {
 			return 0, io.ErrShortBuffer
 		}
-		n = copy(p, data)
-		return n, nil
+		return copy(p, packet.payload), nil
 	case <-c.closeCh:
 		return 0, net.ErrClosed
 	case <-c.l3Tunnel.closeCh:
@@ -32,7 +32,6 @@ func (c *L3Conn) Read(p []byte) (n int, err error) {
 	}
 }
 
-// try best to write, if return err!=nil, please panic
 func (c *L3Conn) Write(p []byte) (n int, err error) {
 	select {
 	case <-c.closeCh:

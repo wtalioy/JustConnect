@@ -57,7 +57,7 @@ static void retainsCoreAndEventLoopUntilNetworkRestoration() {
     ConnectionSession connection(engine, nullptr, network);
     SystemProxySession proxy(std::make_unique<Proxy>());
     int ready = 0, failed = 0;
-    ApplicationShutdown shutdown(&connection, &proxy, [] { return false; }, nullptr, 30);
+    ApplicationShutdown shutdown(&connection, &proxy, {}, nullptr, 30);
     QObject::connect(&shutdown, &ApplicationShutdown::ready, [&] { ++ready; });
     QObject::connect(&shutdown, &ApplicationShutdown::failed, [&] { ++failed; });
     connection.start({}, {true, 1});
@@ -84,7 +84,7 @@ static void restoresBeforeStoppingAndWaitsForWrites() {
     connection.start({},{});proxy.handoff({1081,1080,{}, {"127.0.0.1:7890"}});
     check(native->entered.tryAcquire(1,1000),"apply did not start");
     bool pending=true;int ready=0,failed=0;
-    ApplicationShutdown shutdown(&connection,&proxy,[&]{return pending;});
+    ApplicationShutdown shutdown(&connection,&proxy,[&]{return pending ? QStringLiteral("credentials") : QString{};});
     QObject::connect(&shutdown,&ApplicationShutdown::ready,[&]{++ready;});
     QObject::connect(&shutdown,&ApplicationShutdown::failed,[&](const QString &){++failed;});
     shutdown.request();shutdown.request();
@@ -105,7 +105,7 @@ static void restoresPendingStartupQueryBeforeStopping() {
         native->blockedCheck=true;native->checkChanged=changed;native->blockedClear=true;
         connection.start({},{});proxy.inspect();
         check(native->entered.tryAcquire(1,1000),"startup query did not start");
-        int ready=0,failed=0;ApplicationShutdown shutdown(&connection,&proxy,[]{return false;});
+        int ready=0,failed=0;ApplicationShutdown shutdown(&connection,&proxy);
         QObject::connect(&shutdown,&ApplicationShutdown::ready,[&]{++ready;});
         QObject::connect(&shutdown,&ApplicationShutdown::failed,[&](const QString &){++failed;});
         shutdown.request();check(engine->stops==0,"shutdown stopped core before its startup query completed");
@@ -123,7 +123,7 @@ static void timeoutRetainsLiveObjectsAndBlocksReconnect() {
     auto *engine=new Engine;ConnectionSession connection(engine);SystemProxySession proxy(std::make_unique<Proxy>());
     connection.start({},{true,1});
     int failed=0,ready=0;
-    ApplicationShutdown shutdown(&connection,&proxy,[]{return false;},nullptr,20);
+    ApplicationShutdown shutdown(&connection,&proxy,{},nullptr,20);
     QObject::connect(&shutdown,&ApplicationShutdown::failed,[&](const QString &code){check(code=="shutdown_timeout","wrong timeout reason");++failed;});
     QObject::connect(&shutdown,&ApplicationShutdown::ready,[&]{++ready;});
     shutdown.request();shutdown.request();until([&]{return failed==1;});
@@ -139,7 +139,7 @@ static void failedRestoreIsReportedAndCanBeRetriedExplicitly() {
     proxy.handoff({1081,1080,{}, {"127.0.0.1:7890"}});until([&]{return !proxy.isBusy();});
     connection.start({},{});native->failClear=true;
     int failed=0,ready=0;
-    ApplicationShutdown shutdown(&connection,&proxy,[]{return false;});
+    ApplicationShutdown shutdown(&connection,&proxy);
     QObject::connect(&shutdown,&ApplicationShutdown::failed,[&](const QString &code){check(code=="shutdown_proxy_unrestored","wrong restoration reason");++failed;});
     QObject::connect(&shutdown,&ApplicationShutdown::ready,[&]{++ready;});
     shutdown.request();until([&]{return engine->stops==1;});emit engine->finished(ConnectionError::NONE);
@@ -156,7 +156,7 @@ static void pendingPlatformAndCredentialTimeoutsKeepEventLoopAlive() {
             proxy.handoff({1081,1080,{}, {"127.0.0.1:7890"}});until([&]{return !proxy.isBusy();});native->blockedClear=true;
         }
         connection.start({},{});int failures=0,ready=0,events=0;
-        ApplicationShutdown shutdown(&connection,&proxy,[&]{return !platform;},nullptr,25);
+        ApplicationShutdown shutdown(&connection,&proxy,[&]{return platform ? QString{} : QStringLiteral("credentials");},nullptr,25);
         QObject::connect(&shutdown,&ApplicationShutdown::failed,[&](const QString &code){check(code=="shutdown_timeout","pending work timeout reason");++failures;});
         QObject::connect(&shutdown,&ApplicationShutdown::ready,[&]{++ready;});
         shutdown.request();
@@ -175,7 +175,7 @@ static void pendingPlatformAndCredentialTimeoutsKeepEventLoopAlive() {
 static void completedCleanupSurvivesDelayedPoll() {
     auto *engine=new Engine;ConnectionSession connection(engine);SystemProxySession proxy(std::make_unique<Proxy>());
     connection.start({},{});int ready=0,failed=0;
-    ApplicationShutdown shutdown(&connection,&proxy,[]{return false;},nullptr,20);
+    ApplicationShutdown shutdown(&connection,&proxy,{},nullptr,20);
     QObject::connect(&shutdown,&ApplicationShutdown::ready,[&]{++ready;});
     QObject::connect(&shutdown,&ApplicationShutdown::failed,[&]{++failed;});
     shutdown.request();check(engine->stops==1,"shutdown did not request the active core stop");
@@ -187,7 +187,7 @@ static void completedCleanupSurvivesDelayedPoll() {
 static void networkFailureRestoresProxyDuringBackoff() {
     auto *engine=new Engine;ConnectionSession connection(engine);
     auto backend=std::make_unique<Proxy>();auto *native=backend.get();SystemProxySession proxy(std::move(backend));
-    ApplicationShutdown shutdown(&connection,&proxy,[]{return false;});
+    ApplicationShutdown shutdown(&connection,&proxy);
     proxy.handoff({1081,1080,{}, {"127.0.0.1:7890"}});until([&]{return !proxy.isBusy();});
     connection.start({},{true,1000});emit engine->connectionEstablished();emit engine->finished(ConnectionError::NETWORK_FAILED);
     check(connection.state()==ConnectionState::Reconnecting,"network failure should enter bounded backoff");

@@ -72,43 +72,29 @@ func matchL3IPResource(index *ipresource.Index, destination net.IP, protocol str
 func (t *L3Tunnel) writePacket(packet zctcpip.IPv4Packet, meta packetMeta, appID, nodeGroupID string) error {
 	meta.key = makeConntrackKey(meta)
 
-	conn, err := t.getConn(nodeGroupID)
-	if err != nil {
-		if isClosedConnErr(err) {
-
+	// Retry the packet once after a broken connection, preserving its original grant.
+	for attempt := range 2 {
+		conn, err := t.getConn(nodeGroupID)
+		if err != nil {
+			if !isClosedConnErr(err) {
+				return err
+			}
+			if attempt > 0 {
+				t.startReconnect(nodeGroupID)
+			}
 			return nil
 		}
-		return err
-	}
-
-	err = conn.WritePacket(meta, appID, nodeGroupID, packet)
-	for retry := 0; retry < 1 && isClosedConnErr(err); retry++ {
-		// If the cached tunnel conn was closed by network flaps, evict it and retry.
-
-		t.evictConn(nodeGroupID, conn)
-		t.startReconnect(nodeGroupID)
-		retryConn, retryErr := t.getConn(nodeGroupID)
-		if retryErr != nil {
-			if isClosedConnErr(retryErr) {
-				err = retryErr
-				continue
-			}
-			return retryErr
-		}
-		conn = retryConn
 		err = conn.WritePacket(meta, appID, nodeGroupID, packet)
-	}
-	if isAuthTimeoutErr(err) {
-
-		return nil
-	}
-	if isClosedConnErr(err) {
-
-		t.evictConn(nodeGroupID, conn)
+		if isAuthTimeoutErr(err) {
+			return nil
+		}
+		if !isClosedConnErr(err) {
+			return err
+		}
+		t.evictConn(nodeGroupID, conn, &operationFailure{err, "l3_write"})
 		t.startReconnect(nodeGroupID)
-		return nil
 	}
-	return err
+	return nil
 }
 
 func isClosedConnErr(err error) bool {

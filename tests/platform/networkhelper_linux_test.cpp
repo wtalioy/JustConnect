@@ -3,13 +3,16 @@
 #include "infrastructure/networkhelper/linux/networkhelperpreparation.h"
 #include "infrastructure/networkhelper/linux/networkownership.h"
 #include "application/campuscapture.h"
+#include "infrastructure/dns/dnsdomains.h"
 #include <QCoreApplication>
 #include <QEventLoop>
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTimer>
+#include <QTemporaryDir>
 #include <qendian.h>
 #include <arpa/inet.h>
 #include <atomic>
@@ -20,6 +23,7 @@
 #include <iostream>
 #include <optional>
 #include <stdexcept>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <thread>
@@ -34,8 +38,9 @@ static void check(bool ok, const QString &message) { if (!ok) throw std::runtime
 struct FakeHelper final
 {
     std::thread worker;
-    bool stallApply = false;    // hold the reply to exercise cancellation
+    QString stallOperation;  // hold the reply to exercise cancellation
     bool dropAfterApply = false; // close the channel right after the apply reply
+    bool omitDescriptor = false;
 
     FakeHelper() = default;
     FakeHelper(const FakeHelper &) = delete;
@@ -140,11 +145,11 @@ private:
             if (frame.isEmpty()) break;
             const auto request = QJsonDocument::fromJson(frame).object();
             const auto operation = request["operation"].toString();
-            if (stallApply && operation == "apply") continue; // stay silent until the client hangs up
+            if (operation == stallOperation) continue; // stay silent until the client hangs up
             int descriptor = -1;
             const auto reply = respond(request, descriptor);
             const bool sent = sendFrame(fd, QJsonDocument(reply).toJson(QJsonDocument::Compact),
-                descriptor >= 0 ? &descriptor : nullptr);
+                descriptor >= 0 && !omitDescriptor ? &descriptor : nullptr);
             if (descriptor >= 0) ::close(descriptor);
             if (!sent || operation == "close" || (dropAfterApply && operation == "apply")) break;
         }
@@ -154,6 +159,7 @@ private:
 
 struct Step
 {
+    LinuxNetworkHelperClient::Operation operation = LinuxNetworkHelperClient::Operation::Inspect;
     std::optional<PlatformOperationResult> finished;
     std::optional<PlatformOperationResult> lost;
 };
@@ -166,7 +172,9 @@ Step awaitStep(LinuxNetworkHelperClient &helper, const char *label, std::functio
     Step step;
     QEventLoop loop;
     const auto finished = QObject::connect(&helper, &LinuxNetworkHelperClient::finished,
-        [&](LinuxNetworkHelperClient::Operation, const PlatformOperationResult &result) { step.finished = result; loop.quit(); });
+        [&](LinuxNetworkHelperClient::Operation op, const PlatformOperationResult &result) {
+            step.operation = op; step.finished = result; loop.quit();
+        });
     const auto lost = QObject::connect(&helper, &LinuxNetworkHelperClient::ownershipLost,
         [&](const PlatformOperationResult &result) { step.lost = result; loop.quit(); });
     QTimer watchdog;
@@ -290,16 +298,40 @@ static void protocolChecks()
 
 static void availabilityChecks()
 {
-    const auto report = linuxNetworkHelperAvailability();
+    using State = LinuxHelperAvailability;
+    const auto report = linuxNetworkHelperAvailability(LinuxDnsCheck::Service);
     const auto helper = linuxNetworkHelperExecutable();
     check(helper.isEmpty() || QFileInfo::exists(helper), QStringLiteral("Resolved helper path does not exist"));
-    if (report.available)
+    if (report==State::Ready)
         check(!helper.isEmpty(), QStringLiteral("Available routing lost its helper executable"));
     else
-        check(!report.helperDetail.isEmpty() || !report.routingDetail.isEmpty(),
+        check(!linuxRoutingGuidance(report).isEmpty(),
             QStringLiteral("Unavailable routing lost its diagnostic"));
     if (!helper.isEmpty())
         check(QFileInfo(helper).ownerId() == 0, QStringLiteral("Resolved helper is not root-owned"));
+
+    QTemporaryDir directory;
+    check(directory.isValid(), "isolated DNS preflight");
+    const auto path=directory.filePath("resolv.conf"), control=directory.filePath("resolvectl");
+    const auto writeFile=[](const QString &name,const QByteArray &data) {
+        QFile file(name);
+        check(file.open(QIODevice::WriteOnly) && file.write(data)==data.size(), "write DNS fixture");
+    };
+    check(linuxRoutingDnsAvailability(path,{},LinuxDnsCheck::Service)==State::UnreadableDns, "unreadable resolver configuration");
+    writeFile(path,"nameserver 127.0.0.53\nnameserver 192.0.2.53\n");
+    check(linuxRoutingDnsAvailability(path,control,LinuxDnsCheck::Service)==State::OtherResolver, "mixed resolver configuration cannot receive all split DNS");
+    writeFile(path,"nameserver 127.0.0.53 127.0.0.53\n");
+    check(linuxRoutingDnsAvailability(path,{},LinuxDnsCheck::Service)==State::UnreadableDns, "malformed nameserver line rejected before service check");
+    writeFile(path,"# managed\nnameserver 127.0.0.53 ; stub\n");
+    check(linuxRoutingDnsAvailability(path,{},LinuxDnsCheck::Service)==State::MissingResolvectl, "configured stub needs the resolver tool");
+    check(linuxRoutingDnsAvailability(path,"/bin/false",LinuxDnsCheck::Configuration)==State::Ready, "editing settings does not execute a resolver command");
+    check(linuxRoutingDnsAvailability(path,"/bin/false",LinuxDnsCheck::Service)==State::ResolvedUnavailable, "an inactive service cannot pass with just a stub address");
+    writeFile(control,"#!/bin/sh\n[ \"$1\" = status ] || exit 1\necho Global\n");
+    check(QFile::setPermissions(control,QFile::ReadOwner|QFile::ExeOwner)
+        && linuxRoutingDnsAvailability(path,control,LinuxDnsCheck::Service)==State::Ready, "a working resolved status confirms the stub");
+    for (const auto problem : {State::UnreadableDns,State::OtherResolver,State::MissingResolvectl,State::ResolvedUnavailable})
+        check(!linuxRoutingGuidance(problem).isEmpty() && !linuxRoutingGuidance(problem).contains("sudo"),
+            "resolver guidance must not replace user-managed DNS");
 }
 
 static void preparationChecks()
@@ -347,6 +379,12 @@ static void preparationChecks()
     const auto protectedExact = prepareLinuxNetworkHelper(exactResources, splitProtection, network, plainDns, "10.0.0.3:53", 1400);
     check(protectedExact.result.succeeded() && protectedExact.configuration.dnsDomains == QStringList{"campus.test"}
         && protectedExact.dnsFallbacks.isEmpty(), QStringLiteral("An exact override shadowed a protected DNS scope"));
+    check(matchesTunDnsRule(exact.configuration.dnsDomains, "portal.example.test")
+        && matchesTunDnsRule(exact.configuration.dnsDomains, "inside.campus.test")
+        && !matchesTunDnsRule(exact.configuration.dnsDomains, "notcampus.test")
+        && !matchesTunDnsRule(encrypted.configuration.dnsDomains, "portal.example.test")
+        && !matchesTunDnsRule(protectedExact.configuration.dnsDomains, "portal.example.test"),
+        QStringLiteral("Report only the installed route-only domains, including safe supplemental scopes"));
     auto drifted = resources; drifted["campus_dns"] = QStringLiteral("203.0.113.99");
     const auto updated = updatedLinuxCapturePrefixes(drifted, protection, prepared.configuration, dns);
     check(updated && updated->contains(QStringLiteral("203.0.113.99/32")) && *updated != prepared.configuration.capturePrefixes,
@@ -583,20 +621,49 @@ static void clientScenarios()
             QStringLiteral("Close did not complete or lost ownership"));
         fake.join();
     }
+    {
+        bool launched = false;
+        LinuxNetworkHelperClient helper(nullptr, [&](QProcess *, const QStringList &) { launched = true; });
+        const auto step = awaitStep(helper, "socket exhaustion", [&] {
+            rlimit saved{};
+            check(::getrlimit(RLIMIT_NOFILE, &saved) == 0, "Read descriptor limit");
+            const rlimit exhausted{0, saved.rlim_max};
+            check(::setrlimit(RLIMIT_NOFILE, &exhausted) == 0, "Limit descriptors in this process");
+            helper.inspect(QUuid::createUuid());
+            check(::setrlimit(RLIMIT_NOFILE, &saved) == 0, "Restore descriptor limit");
+            if (launched) helper.cancel();
+        });
+        check(!launched && step.finished && !step.finished->succeeded()
+            && step.finished->detail.contains(QStringLiteral("errno=%1").arg(EMFILE)),
+            "A failed listener must finish immediately without starting authorization");
+    }
+    {
+        FakeHelper fake; fake.omitDescriptor = true;
+        LinuxNetworkHelperClient helper(nullptr, [&](QProcess *, const QStringList &arguments) {
+            fake.start(arguments.at(2).mid(1));
+        }, ::getuid());
+        const auto probe = awaitStep(helper, "probe", [&] { helper.inspect(QUuid::createUuid()); });
+        check(probe.finished && probe.finished->succeeded(), "Probe failed");
+        const auto apply = awaitStep(helper, "missing descriptor", [&] { helper.apply(QUuid::createUuid(), configuration); });
+        check(apply.operation == LinuxNetworkHelperClient::Operation::Apply
+            && apply.finished && !apply.finished->succeeded() && helper.restorationPending()
+            && helper.state() == LinuxNetworkHelperClient::State::Idle, "Accepted a device without a descriptor");
+    }
     // pkexec-style denial: exit status 126 maps to a permission failure.
     {
         LinuxNetworkHelperClient helper(nullptr, [](QProcess *process, const QStringList &) {
             process->setProgram(QStringLiteral("sh"));
-            process->setArguments({QStringLiteral("-c"), QStringLiteral("exit 126")});
+            process->setArguments({QStringLiteral("-c"), QStringLiteral("echo private-marker >&2; exit 126")});
             process->start();
         });
         const auto step = awaitStep(helper, "pkexec denial probe", [&] { helper.inspect(QUuid::createUuid()); });
-        check(step.finished && step.finished->status == PlatformOperationResult::Status::PermissionDenied,
+        check(step.finished && step.finished->status == PlatformOperationResult::Status::PermissionDenied
+            && step.finished->detail.contains("126") && !step.finished->detail.contains("private-marker"),
             QStringLiteral("Authorization refusal did not surface as a permission denial"));
     }
-    // A silent helper may be abandoned: cancel reports Cancelled, not a failure.
-    {
-        FakeHelper fake; fake.stallApply = true;
+    // Every pending mutation must complete even if the channel is cancelled during disconnect.
+    for (const auto &operation : {QStringLiteral("apply"), QStringLiteral("extend"), QStringLiteral("routes")}) {
+        FakeHelper fake; fake.stallOperation = operation;
         int launches = 0;
         LinuxNetworkHelperClient helper(nullptr, [&](QProcess *, const QStringList &arguments) {
             ++launches;
@@ -604,13 +671,20 @@ static void clientScenarios()
         }, ::getuid());
         const auto probe = awaitStep(helper, "stalled probe", [&] { helper.inspect(QUuid::createUuid()); });
         check(probe.finished && probe.finished->succeeded(), QStringLiteral("Probe did not complete"));
-        const auto apply = awaitStep(helper, "stalled apply", [&] {
-            helper.apply(QUuid::createUuid(), configuration);
-            QTimer::singleShot(150, &helper, [&helper] { helper.cancel(); });
+        const auto apply = [&] { helper.apply(QUuid::createUuid(), configuration); };
+        if (operation != "apply") {
+            const auto active = awaitStep(helper, "apply before cancellation", apply);
+            check(active.finished && active.finished->succeeded(), QStringLiteral("Cannot start route update"));
+        }
+        const auto step = awaitStep(helper, "stalled operation", [&] {
+            if (operation == "apply") apply();
+            else if (operation == "extend") helper.extend({"198.18.1.2"});
+            else helper.reconcile({"198.18.1.0/24"});
+            QTimer::singleShot(0, &helper, &LinuxNetworkHelperClient::cancel);
         });
-        check(apply.finished && apply.finished->status == PlatformOperationResult::Status::Cancelled
+        check(step.finished && !step.lost && step.finished->status == PlatformOperationResult::Status::Cancelled
             && helper.state() == LinuxNetworkHelperClient::State::Idle && helper.restorationPending() && launches == 1,
-            QStringLiteral("Cancelled apply released unconfirmed ownership"));
+            QStringLiteral("Cancelled %1 lost its completion or released unconfirmed ownership").arg(operation));
         fake.join();
     }
     // A helper that dies while owning state surfaces ownershipLost; the reply

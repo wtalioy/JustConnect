@@ -7,7 +7,7 @@
 #include <functional>
 #include <optional>
 
-class QDialog;
+class ControllerSelectionDialog;
 class QWidget;
 
 // Owns one cancellable discovery/choice; the core still proves actual endpoint ownership.
@@ -24,14 +24,14 @@ public:
     bool isReading() const { return watcher.isRunning(); }
 private:
     void read();
-    void showChoice(const EmbeddedCoreEngine::ControllerDiscovery &result);
+    void openDialog();
     void closeDialog();
     void finish(std::optional<QString> address);
     QWidget *window;
     SavedConnectionStore preferences;
     Reader reader;
     QFutureWatcher<EmbeddedCoreEngine::ControllerDiscovery> watcher;
-    QPointer<QDialog> dialog;
+    QPointer<ControllerSelectionDialog> dialog;
     Completion completion;
     quint64 request = 0, reading = 0;
     bool settings = false;

@@ -600,9 +600,10 @@ class VerifyPackageTest(unittest.TestCase):
             helper.chmod(0o755)
             policy = root / package.LINUX_HELPER['policy']
             policy.parent.mkdir(parents=True)
-            policy.write_text('<policyconfig><action id="org.justconnect.network-helper">'
-                              '<annotate key="org.freedesktop.policykit.exec.path">'
-                              + (root / 'libexec/justconnect-network-helper').as_posix() + '</annotate></action></policyconfig>')
+            portable = ('<policyconfig><action id="org.justconnect.network-helper.portable">'
+                        '<annotate key="org.freedesktop.policykit.exec.path">'
+                        '/usr/local/libexec/justconnect-network-helper</annotate></action></policyconfig>')
+            policy.write_text(portable)
             script = root / package.LINUX_HELPER['setup_script']
             script.write_text('#!/bin/sh\nexit 0\n')
             script.chmod(0o755)
@@ -635,7 +636,15 @@ class VerifyPackageTest(unittest.TestCase):
                 with self.subTest(key=key), patch.object(package, 'run', return_value=json.dumps(dict(facts, **{key: value}))), \
                         self.assertRaisesRegex(RuntimeError, 'runtime check'):
                     package.check_linux_network_helper(root, {}, revision)
+            system_policy = policy.with_name('org.justconnect.network-helper.policy')
+            system_policy.write_text(portable.replace('.portable', '').replace('/usr/local/', '/usr/'))
+            with patch.object(package, 'run', return_value=json.dumps(facts)), \
+                    self.assertRaisesRegex(RuntimeError, 'polkit action'):
+                package.check_linux_network_helper(root, {}, revision)
+            system_policy.unlink()
             for text in ('<policyconfig />', '<policyconfig><action id="org.justconnect.network-helper" /></policyconfig>',
+                         portable.replace('.portable', ''), portable.replace('/usr/local/', '/usr/'),
+                         portable.replace('helper</annotate>', 'helper-other</annotate>'), '<broken>',
                          '<policyconfig><annotate key="org.freedesktop.policykit.exec.path">/bin/sh</annotate></policyconfig>'):
                 policy.write_text(text)
                 with patch.object(package, 'run', return_value=json.dumps(facts)), \

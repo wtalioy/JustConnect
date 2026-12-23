@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 	"net"
@@ -48,6 +49,7 @@ type tunIngress struct {
 	mu               sync.Mutex
 	closed           bool
 	flows            map[tunFlow]struct{}
+	flowAddresses    []string
 	publishingDNS    map[dnsPublication]int
 	workers          sync.WaitGroup
 	pumps            sync.WaitGroup
@@ -55,7 +57,7 @@ type tunIngress struct {
 	publishDNSRoutes func(context.Context, []netip.Addr, bool) error
 }
 
-// Hold routes for draining flows and pending DNS publication without extending authorization.
+// ActiveTUNAddresses is read-only. Draining flows and pending DNS hold routes, not grants.
 func (p *Listeners) ActiveTUNAddresses() []string {
 	p.mu.Lock()
 	ingress := p.tun
@@ -64,28 +66,36 @@ func (p *Listeners) ActiveTUNAddresses() []string {
 		return nil
 	}
 	ingress.mu.Lock()
-	if len(ingress.flows) == 0 && len(ingress.publishingDNS) == 0 {
-		ingress.mu.Unlock()
-		return nil
+	defer ingress.mu.Unlock()
+	if len(ingress.publishingDNS) == 0 && (ingress.flowAddresses != nil || len(ingress.flows) == 0) {
+		return ingress.flowAddresses
 	}
-	addresses := make(map[[4]byte]struct{})
+	addresses := make([]uint32, 0, maxTUNFlows)
 	for flow := range ingress.flows {
-		address, ok := netip.AddrFromSlice(flow.id.LocalAddress.AsSlice())
-		if ok && address.Is4() && address != ingress.local && address != ingress.peer {
-			addresses[address.As4()] = struct{}{}
+		ip := flow.id.LocalAddress.AsSlice()
+		if address, ok := netip.AddrFromSlice(ip); ok && address.Is4() && address != ingress.local && address != ingress.peer {
+			addresses = append(addresses, binary.BigEndian.Uint32(ip))
 		}
 	}
 	for publication := range ingress.publishingDNS {
 		if publication.originalName == "" && publication.address.Is4() {
-			addresses[publication.address.As4()] = struct{}{}
+			addresses = append(addresses, binary.BigEndian.Uint32(publication.address.AsSlice()))
 		}
 	}
-	ingress.mu.Unlock()
-	result := make([]string, 0, len(addresses))
-	for address := range addresses {
-		result = append(result, netip.AddrFrom4(address).String())
+
+	// Deduplicate before allocating strings. Snapshots use lexical order.
+	slices.Sort(addresses)
+	addresses = slices.Compact(addresses)
+	result := make([]string, len(addresses))
+	for index, address := range addresses {
+		var ip [4]byte
+		binary.BigEndian.PutUint32(ip[:], address)
+		result[index] = netip.AddrFrom4(ip).String()
 	}
 	slices.Sort(result)
+	if len(ingress.publishingDNS) == 0 {
+		ingress.flowAddresses = result
+	}
 	return result
 }
 
@@ -133,14 +143,10 @@ func (p *Listeners) AttachTUN(device io.ReadWriteCloser, mtu uint32, publishDNSR
 		key := tunFlow{tcp.ProtocolNumber, id}
 		i.mu.Lock()
 		defer i.mu.Unlock()
-		if i.closed || i.owner.closed.Load() || len(i.flows) >= maxTUNFlows {
+		if !i.canStartFlow(key) {
 			return true
 		}
-		if _, exists := i.flows[key]; exists {
-			return true
-		}
-		i.flows[key] = struct{}{}
-		i.workers.Add(1)
+		i.startFlow(key)
 		if !forwarder.HandlePacket(id, packet) {
 			delete(i.flows, key)
 			i.workers.Done()
@@ -159,11 +165,27 @@ func (p *Listeners) AttachTUN(device io.ReadWriteCloser, mtu uint32, publishDNSR
 	return nil
 }
 
+// Hold i.mu from admission through registration of the first packet.
+func (i *tunIngress) canStartFlow(key tunFlow) bool {
+	if i.closed || i.owner.closed.Load() || len(i.flows) >= maxTUNFlows {
+		return false
+	}
+	_, exists := i.flows[key]
+	return !exists
+}
+
+func (i *tunIngress) startFlow(key tunFlow) {
+	i.flows[key] = struct{}{}
+	i.flowAddresses = nil
+	i.workers.Add(1)
+}
+
 func (i *tunIngress) release(key tunFlow) {
 	// A closing owner clears the whole registry after joining all flow workers.
 	if !i.owner.closed.Load() {
 		i.mu.Lock()
 		delete(i.flows, key)
+		i.flowAddresses = nil
 		i.mu.Unlock()
 	}
 	i.workers.Done()
@@ -237,10 +259,7 @@ func (i *tunIngress) forwardUDP(id stack.TransportEndpointID, packet *stack.Pack
 	key := tunFlow{udp.ProtocolNumber, id}
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if i.closed || i.owner.closed.Load() || len(i.flows) >= maxTUNFlows {
-		return true
-	}
-	if _, exists := i.flows[key]; exists {
+	if !i.canStartFlow(key) {
 		return true
 	}
 	var queue waiter.Queue
@@ -253,8 +272,7 @@ func (i *tunIngress) forwardUDP(id stack.TransportEndpointID, packet *stack.Pack
 	if ownErr != nil {
 		return true
 	}
-	i.flows[key] = struct{}{}
-	i.workers.Add(1)
+	i.startFlow(key)
 	go func() {
 		defer i.release(key)
 		defer i.owner.recoverWorker()
@@ -277,7 +295,6 @@ func (i *tunIngress) forwardUDP(id stack.TransportEndpointID, packet *stack.Pack
 }
 
 // The owner interrupts I/O on close; cancellation also prevents starting unused relay work.
-
 func (i *tunIngress) readPackets(mtu uint32) {
 	buf := make([]byte, mtu+1)
 	for {
@@ -367,7 +384,7 @@ func (i *tunIngress) close() {
 		select {
 		case <-done:
 			i.mu.Lock()
-			i.flows = nil
+			i.flows, i.flowAddresses = nil, nil
 			i.mu.Unlock()
 			i.stack.Close()
 			i.stack.Wait()

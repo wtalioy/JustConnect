@@ -27,8 +27,10 @@ void initialize(QSettings &settings);
 bool isUnconfiguredDefault(const QSettings &settings);
 void applyBuiltInConnection(QSettings &settings);
 QVariantMap publicValues(const QSettings &settings);
+QVariantMap schoolTemplate(const QSettings &settings);
 bool isPublicKey(const QString &key);
-bool exportTo(const QSettings &settings,const QString &path);
+enum class ExportScope { Personal, SchoolTemplate };
+bool exportTo(const QSettings &settings,const QString &path,ExportScope scope=ExportScope::Personal);
 }
 
 #endif // DEFAULTSETTINGS_H

@@ -3,6 +3,7 @@
 #include "infrastructure/networkhelper/linux/networkhelperavailability.h"
 #include "infrastructure/networkhelper/linux/networkownership.h"
 #include "application/campuscapture.h"
+#include "infrastructure/dns/dnsdomains.h"
 #include "infrastructure/dns/dnsroutepublisher.h"
 #include "infrastructure/routing/originalexit.h"
 #include <QDir>
@@ -15,6 +16,14 @@ using Result = PlatformOperationResult;
 using Status = Result::Status;
 using HelperState = LinuxNetworkHelperClient::State;
 using Operation = LinuxNetworkHelperClient::Operation;
+
+std::optional<bool> LinuxNetworkAccess::hasDnsRule(const QString &name) const
+{
+    if (stage != Stage::Ready || helper.state() != HelperState::Active) return {};
+    const auto owned = helper.ownedConfiguration();
+    if (!owned) return {};
+    return matchesTunDnsRule(owned->dnsDomains, name);
+}
 
 LinuxNetworkAccess::LinuxNetworkAccess(CoreEngine *core, NetworkPolicySession *policy, QObject *parent)
     : NetworkAccess(parent), core(core), policy(policy)
@@ -96,23 +105,28 @@ void LinuxNetworkAccess::prepare(const QUuid &id)
     // mechanism; report a missing one before any authorization prompt or
     // sign-in traffic instead of failing at the privileged step. The failure
     // diagnostic carries the concrete fix so connecting never dead-ends.
-    const auto availability = linuxNetworkHelperAvailability();
-    if (!availability.available) {
-        stage = Stage::Prepared;
-        const auto detail = availability.helperDetail.isEmpty() ? availability.routingDetail : availability.helperDetail;
-        emit prepared(id, {Status::Unsupported, availability.remedy.isEmpty()
-            ? detail : detail + QChar(' ') + availability.remedy});
-        return;
-    }
+    QtConcurrent::run(linuxNetworkHelperAvailability, LinuxDnsCheck::Service).then(this, [this,id](LinuxHelperAvailability availability) {
+        if (stage != Stage::Preparing || id != attempt) return;
+        if (availability != LinuxHelperAvailability::Ready) {
+            stage = Stage::Prepared;
+            emit prepared(id, {Status::Unsupported, linuxRoutingGuidance(availability)});
+            return;
+        }
+        inspectHelper();
+    });
+}
+
+void LinuxNetworkAccess::inspectHelper()
+{
     const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/network-owners";
     if (!QDir().mkpath(directory) || QFileInfo(directory).isSymLink() || QFileInfo(directory).ownerId() != ::getuid()
         || !QFile::setPermissions(directory, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner)) {
-        stage = Stage::Prepared; emit prepared(id, {Status::Failed, QStringLiteral("Cannot prepare the network ownership lock for this account.")}); return;
+        stage = Stage::Prepared; emit prepared(attempt, {Status::Failed, QStringLiteral("Cannot prepare the network ownership lock for this account.")}); return;
     }
     // The helper keeps its own write-ahead record under /run (tmpfs), so a
     // fixed per-account lock suffices; QLockFile clears crashed owners.
     lock = std::make_unique<QLockFile>(QDir(directory).filePath("linux.lock")); lock->setStaleLockTime(0);
-    if (!lock->tryLock()) { stage = Stage::Prepared; emit prepared(id, {Status::Failed, QStringLiteral("This account already has a JustConnect connection or recovery operation.")}); return; }
+    if (!lock->tryLock()) { stage = Stage::Prepared; emit prepared(attempt, {Status::Failed, QStringLiteral("This account already has a JustConnect connection or recovery operation.")}); return; }
     helper.inspect(attempt);
 }
 
@@ -152,8 +166,13 @@ void LinuxNetworkAccess::prepareConfiguration()
 void LinuxNetworkAccess::helperFinished(Operation operation, Result result)
 {
     if (stage == Stage::Stopping) {
-        if (!result.succeeded() && (result.status != Status::Cancelled || operation == Operation::Inspect)) {
-            stage = Stage::Prepared; emit stopped(attempt, result); return;
+        if (!result.succeeded()) {
+            if (operation == Operation::Restore || (operation == Operation::Inspect
+                    && (result.status != Status::Cancelled || helper.restorationPending()))) {
+                stage = Stage::Prepared; emit stopped(attempt, result); return;
+            }
+            if (result.status != Status::Cancelled)
+                qWarning().noquote() << "linux_helper before_restore" << operation << result.statusName() << result.detail;
         }
         driveStop(); return;
     }
@@ -244,6 +263,12 @@ void LinuxNetworkAccess::finishPolicy(CoreEngine::RequestStatus status)
     }
 }
 
+QString LinuxNetworkAccess::recoveryStep() const
+{
+    if (preparing) return QStringLiteral("network.prepare");
+    return "helper." + QVariant::fromValue(helper.state()).toString();
+}
+
 void LinuxNetworkAccess::stop(const QUuid &id)
 {
     if (id != attempt) { emit stopped(id, {Status::Failed, QStringLiteral("Recovery request does not belong to the current connection."), true}); return; }
@@ -268,6 +293,12 @@ void LinuxNetworkAccess::driveStop()
         attaching = automaticPolicy = false;
         emit stopped(attempt, {}); return;
     case HelperState::Active: helper.restore(); return;
+    // A mutation already sent to the helper can still commit. Use its bounded
+    // reply to restore on the same authorized channel, even after a failed update.
+    case HelperState::Applying:
+    case HelperState::Extending:
+    case HelperState::Reconciling:
+    case HelperState::Restoring: return;
     default: helper.cancel(); return;
     }
 }

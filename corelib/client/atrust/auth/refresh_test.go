@@ -50,18 +50,19 @@ func TestRefreshRejectsInvalidResponses(t *testing.T) {
 		body      string
 		deleteSID bool
 		invalid   bool
+		detail    string
 	}{
-		{"logged out", 200, `{"code":0,"data":{"isLogin":0}}`, false, true},
-		{"invalid SID", 200, `{"code":10000004}`, false, true},
-		{"expired session", 200, `{"code":75500002}`, false, true},
-		{"unauthorized", 401, `{}`, false, true},
-		{"forbidden", 403, `{}`, false, true},
-		{"server error", 503, `{"code":0,"data":{"isLogin":1}}`, false, false},
-		{"business error", 200, `{"code":123,"data":{"isLogin":1}}`, false, false},
-		{"missing code", 200, `{"data":{"isLogin":1}}`, false, false},
-		{"missing login state", 200, `{"code":0,"data":{}}`, false, false},
-		{"bad JSON", 200, `{`, false, false},
-		{"deleted cookie", 200, `{"code":0,"data":{"isLogin":1}}`, true, true},
+		{"logged out", 200, `{"code":0,"data":{"isLogin":0}}`, false, true, "authConfig isLogin=0"},
+		{"invalid SID", 200, `{"code":10000004}`, false, true, "authConfig failed with code 10000004"},
+		{"expired session", 200, `{"code":75500002}`, false, true, "authConfig failed with code 75500002"},
+		{"unauthorized", 401, `{}`, false, true, "authConfig HTTP status 401"},
+		{"forbidden", 403, `{}`, false, true, "authConfig HTTP status 403"},
+		{"server error", 503, `{"code":0,"data":{"isLogin":1}}`, false, false, "authConfig HTTP status 503"},
+		{"business error", 200, `{"code":123,"data":{"isLogin":1}}`, false, false, "authConfig failed with code 123"},
+		{"missing code", 200, `{"data":{"isLogin":1}}`, false, false, "authConfig response missing code"},
+		{"missing login state", 200, `{"code":0,"data":{}}`, false, false, "authConfig response missing isLogin"},
+		{"bad JSON", 200, `{`, false, false, ""},
+		{"deleted cookie", 200, `{"code":0,"data":{"isLogin":1}}`, true, true, "missing session cookie"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -75,6 +76,9 @@ func TestRefreshRejectsInvalidResponses(t *testing.T) {
 			s := newTLSTestSession(server)
 			seedSessionCookie(s, "old")
 			result, err := s.Refresh(context.Background())
+			if got := GatewayDiagnostic(err); got != tt.detail {
+				t.Fatalf("refresh diagnostic = %q, want %q", got, tt.detail)
+			}
 			if err == nil || result.SID != "" || errors.Is(err, ErrSessionInvalid) != tt.invalid {
 				t.Fatalf("refresh = %+v, %v", result, err)
 			}

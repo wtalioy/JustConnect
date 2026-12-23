@@ -61,11 +61,13 @@ public:
 
 private:
     QLabel *heading;
+    QLabel *description;
     QLabel *status;
     QProgressBar *progress;
 };
 
 QString credentialOperationMessage(CredentialStatus status);
+QString maskedAccount(const QString &account);
 QString platformOperationMessage(const PlatformOperationResult &result);
 void showAboutDialog(QWidget *parent);
 void activateWindow(QWidget *window);
@@ -76,7 +78,8 @@ void showMessage(QWidget *parent,const QString &title,const QString &body,
     PromptDialog::Tone tone=PromptDialog::Tone::Information);
 QAction *passwordVisibilityAction(QLineEdit *field);
 void setButtonIcon(QAbstractButton *button,const QString &path);
-void connectCopyButton(QAbstractButton *button, std::function<QString()> text);
+std::function<void(const QString &)> copyWithFeedback(QAbstractButton *button);
+void alignFormLabels(QWidget *page);
 bool setTreeRows(QTreeWidget *tree,const QList<QStringList> &rows);
 }
 

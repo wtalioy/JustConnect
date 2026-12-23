@@ -30,7 +30,9 @@ inline void exerciseNativeTUNTraffic(const QHostAddress &tcpTarget = QHostAddres
     QTcpSocket tcp;
     tcp.setProxy(QNetworkProxy::NoProxy);
     tcp.connectToHost(tcpTarget, 80);
-    check(tcp.waitForConnected(5000), "ordinary TCP reached campus through kernel capture and C ABI");
+    const bool connected=tcp.waitForConnected(5000);
+    if (!connected) std::cerr << "CHECK: campus TCP connect error=" << int(tcp.error()) << " " << tcp.errorString().toStdString() << '\n';
+    check(connected, "ordinary TCP reached campus through kernel capture and C ABI");
     const QByteArray payload(32768, 't');
     check(tcp.write(payload) == payload.size(), "native TCP payload queued");
     while (tcp.bytesToWrite() > 0) check(tcp.waitForBytesWritten(5000), "native TCP payload sent");

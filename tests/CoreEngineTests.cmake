@@ -1,4 +1,3 @@
-include("${CMAKE_CURRENT_LIST_DIR}/../cmake/UiResources.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/../cmake/ConnectionUi.cmake")
 
 function(justconnect_core_ui_tests TARGET ENGINE LIBRARY PLATFORM)
@@ -14,7 +13,7 @@ function(justconnect_core_ui_tests TARGET ENGINE LIBRARY PLATFORM)
     else()
         # The standalone ABI project links the same UI against its separate test core.
         justconnect_add_connection_ui(${TARGET})
-        target_link_libraries(${TARGET} PRIVATE ${ENGINE} ${PLATFORM} justconnect_signin_browser Qt6::Concurrent justconnect_ui_resources)
+        target_link_libraries(${TARGET} PRIVATE ${ENGINE} ${PLATFORM} justconnect_signin_browser Qt6::Concurrent justconnect_appearance)
     endif()
     set_target_properties(${TARGET} PROPERTIES AUTOMOC ON AUTOUIC ON)
     justconnect_core_runtime(${TARGET} ${LIBRARY})
@@ -49,11 +48,9 @@ function(justconnect_network_policy_tests)
     add_test(NAME networkpolicysession_test COMMAND networkpolicysession_test)
     set_tests_properties(networkpolicysession_test PROPERTIES TIMEOUT 15)
     add_executable(networkpolicywindow_test "${REPO}/tests/networkpolicywindow_test.cpp"
-        "${REPO}/presentation/presentationhelpers.cpp"
         "${REPO}/presentation/dialogs/networkpolicywindow.cpp")
     set_target_properties(networkpolicywindow_test PROPERTIES AUTOMOC ON)
-    target_include_directories(networkpolicywindow_test PRIVATE "${REPO}")
-    target_link_libraries(networkpolicywindow_test PRIVATE Qt6::Widgets Qt6::Network Qt6::Concurrent justconnect_application justconnect_ui_resources)
+    target_link_libraries(networkpolicywindow_test PRIVATE Qt6::Network Qt6::Concurrent justconnect_application justconnect_appearance)
     add_test(NAME networkpolicywindow_test COMMAND networkpolicywindow_test)
     set_tests_properties(networkpolicywindow_test PROPERTIES TIMEOUT 15 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endfunction()

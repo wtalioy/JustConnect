@@ -30,7 +30,7 @@ QString UpdateInstaller::assetSuffix()
 #endif
 }
 
-bool UpdateInstaller::launch(const UpdatePackage &package,const QString &path)
+bool UpdateInstaller::launch(const UpdatePackage &package,const QString &path,bool reconnect)
 {
     if (assetSuffix().isEmpty()) return false;
     const auto nativePath=QDir::toNativeSeparators(path).toStdWString();
@@ -53,6 +53,7 @@ bool UpdateInstaller::launch(const UpdatePackage &package,const QString &path)
     return QProcess::startDetached(path,{
         "/SILENT","/NORESTART","/NOCLOSEAPPLICATIONS",
         "/DIR="+QCoreApplication::applicationDirPath(),
+        reconnect ? "/JCRESUME=1" : "/JCRESUME=0",
         "/JCUPDATEPID="+QString::number(QCoreApplication::applicationPid())
     },QDir::tempPath());
 }

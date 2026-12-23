@@ -49,7 +49,7 @@ int main(int argc, char **argv) try {
     int fds[2];
     if (::socketpair(AF_UNIX, SOCK_DGRAM, 0, fds) != 0) throw std::runtime_error("socketpair failed");
 
-    LinuxNetworkMonitor monitor(fds[0], nullptr, {resolverPath});
+    LinuxNetworkMonitor monitor(fds[0], nullptr, {resolverPath, directory.path()});
     QEventLoop loop;
     int changes = 0;
     QObject::connect(&monitor, &LinuxNetworkMonitor::networkChanged, [&] { ++changes; });
@@ -79,7 +79,51 @@ int main(int argc, char **argv) try {
     pump(loop, 700);
     check(changes == 3, "The watch was lost after the resolver swap");
 
+    // A stream of route changes must not keep postponing the first observation.
+    changes = 0;
+    QTimer stream;
+    QObject::connect(&stream, &QTimer::timeout, [&] { ::write(fds[1], "x", 1); });
+    stream.start(40);
+    pump(loop, 960);
+    stream.stop();
+    check(changes >= 1 && changes <= 5, "Sustained route churn starved or flooded the network refresh");
+    pump(loop, 400);
+    const int settled = changes;
+    pump(loop, 400);
+    check(changes == settled, "Refresh continued after route notifications stopped");
+
+    QTemporaryDir targets;
+    check(targets.isValid(), "Cannot create resolver targets");
+    const auto oldFile = targets.filePath("old").toStdString();
+    const auto newFile = targets.filePath("new").toStdString();
+    writeFile(oldFile, "nameserver 192.0.2.5\n");
+    writeFile(newFile, "nameserver 192.0.2.6\n");
+    std::filesystem::remove(resolver);
+    std::filesystem::create_symlink(oldFile, resolver);
+    pump(loop, 500);
+    const auto swap = resolver.string() + ".new";
+    std::filesystem::create_symlink(newFile, swap);
+    std::filesystem::rename(swap, resolver);
+    pump(loop, 500);
+    changes = 0;
+    writeFile(newFile, "nameserver 192.0.2.7\n");
+    pump(loop, 500);
+    check(changes == 1, "Editing the new resolver symlink target was missed");
+    writeFile(oldFile, "nameserver 192.0.2.8\n");
+    pump(loop, 500);
+    check(changes == 1, "An abandoned resolver target still triggered a refresh");
+
     ::close(fds[1]);
+    // A failed receive must not spin or leave network changes unobserved.
+    int pipeFds[2];
+    check(::pipe(pipeFds) == 0, "pipe failed");
+    LinuxNetworkMonitor failed(pipeFds[0], nullptr, {resolverPath});
+    int fallback = 0;
+    QObject::connect(&failed, &LinuxNetworkMonitor::networkChanged, [&] { ++fallback; });
+    check(::write(pipeFds[1], "x", 1) == 1, "pipe write failed");
+    pump(loop, 2600);
+    check(fallback == 1, "Broken socket did not use bounded fallback observation");
+    ::close(pipeFds[1]);
     std::cout << "networkmonitor_linux_test passed" << std::endl;
     return 0;
 } catch (const std::exception &error) {

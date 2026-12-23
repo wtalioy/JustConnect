@@ -19,6 +19,8 @@
 #include "presentation/dialogs/settingwindow/settingwindow.h"
 #include "presentation/dialogs/ssologinwebview/ssologinwebview.h"
 #include "coreabi/proxycheck.h"
+#include "corelib/abi/constants.h"
+#include <QKeyEvent>
 
 #include <QApplication>
 #include <QAction>
@@ -56,11 +58,10 @@ static void waitForQueryPicker(SettingWindow *window) {
     until([&]{return queryChoices(window)->isVisibleTo(window);});
 }
 static void findSignInMethods(SettingWindow *window) {
-    auto *choices=queryChoices(window);
-    const int action=choices->count()-1;
-    check(choices->itemText(action)==QCoreApplication::translate("SettingWindow","Load from server…"),
-        "discovery is an action in the sign-in dropdown");
-    choices->setCurrentIndex(action);
+    auto *load=window->findChild<QPushButton *>("loadAuthQueryButton");
+    check(load && load->isVisibleTo(window) && load->isEnabled() && !load->icon().isNull()
+        && load->text()==QCoreApplication::translate("SettingWindow","Load"),"discovery is visible alongside the picker");
+    load->click();
 }
 static SettingWindow *openQuery(QWidget *parent,const ConnectionOptions &connectionOptions,CoreEngine *engine=nullptr) {
     static QTemporaryDir folder;
@@ -160,7 +161,7 @@ static void manualCredentialsAndLateResults() {
     QWidget parent;QPushButton connectButton(&parent);QAction trayAction(&parent);
     auto *engine=new QueryEngine;ConnectionSession session(engine);SystemProxySession proxy(std::make_unique<ProxyBackend>());
     AuthDialogCoordinator dialogs(&parent);ApplicationLogger logger;QString logs;
-    QObject::connect(&logger,&ApplicationLogger::entryAdded,[&](const QString &entry){logs+=entry;});
+    QObject::connect(&logger,&ApplicationLogger::entryAdded,&logger,[&](const QString &entry){logs+=entry;});
     auto backend=std::make_unique<MemoryCredentialStore>();auto *store=backend.get();CredentialAccess access(std::move(backend));
     std::function<void()> beforeSource;
     ConnectionUiController controller(&parent,&connectButton,&trayAction,&session,&proxy,nullptr,&dialogs,&logger,
@@ -266,7 +267,7 @@ static void authenticationCacheLifecycle() {
     QWidget parent;QPushButton connectButton(&parent);QAction trayAction(&parent);
     auto *engine=new QueryEngine;ConnectionSession session(engine);SystemProxySession proxy(std::make_unique<ProxyBackend>());
     AuthDialogCoordinator dialogs(&parent);ApplicationLogger logger;QString logs;QStringList notices;
-    QObject::connect(&logger,&ApplicationLogger::entryAdded,[&](const QString &entry){logs+=entry;});
+    QObject::connect(&logger,&ApplicationLogger::entryAdded,&logger,[&](const QString &entry){logs+=entry;});
     auto backend=std::make_unique<MemoryCredentialStore>();auto *store=backend.get();CredentialAccess access(std::move(backend));
     ConnectionUiController controller(&parent,&connectButton,&trayAction,&session,&proxy,nullptr,&dialogs,&logger,
         &access,[&]{return &settings;},[&]{return CredentialAccess::source(settings,{});},
@@ -284,9 +285,15 @@ static void authenticationCacheLifecycle() {
     check(engine->connectionOptions.authenticationCache.data==cached.data && engine->connectionOptions.credentials.password.isEmpty()
         && engine->connectionOptions.credentials.totpSecret=="private-totp" && !parent.findChild<QLineEdit *>("usernameLineEdit"),
         "valid authentication is attempted before asking for a missing password");
+    int temporaryNotices=0;
+    QObject::connect(&access,&CredentialAccess::temporarySignInStored,[&]{++temporaryNotices;});
+    store->sessionOnly=true;
     emit engine->authenticationCacheUpdated({cached.account,"refreshed-cookie"});ready();
     AuthenticationCache loaded;
-    check(vault.loadAuthenticationCache(source.scope,source.connectionOptions,loaded).succeeded() && loaded.data=="refreshed-cookie","server refresh reaches the scoped native record");
+    const auto refresh=vault.loadAuthenticationCache(source.scope,source.connectionOptions,loaded);
+    check(refresh.succeeded() && loaded.data=="refreshed-cookie" && refresh.sessionOnly && temporaryNotices==1,
+        "server refresh reaches the scoped record and reports a temporary save");
+    store->sessionOnly=false;
     store->failure=CredentialStatus::Locked;
     emit engine->authenticationCacheUpdated({cached.account,"unsaved-refresh"});
     emit engine->authenticationCacheUpdated({cached.account,"another-unsaved-refresh"});ready();
@@ -371,6 +378,21 @@ static void authenticationCacheLifecycle() {
         finish();
     }
     check(logs.contains("Saved authentication unavailable"),"Inaccessible authentication cache remains diagnosable");
+    store->deniedReadKey.clear();
+    QTimer clearWeb;
+    QObject::connect(&clearWeb,&QTimer::timeout,[&]{
+        auto *prompt=qobject_cast<PromptDialog *>(QApplication::activeModalWidget());
+        if (!prompt) return;
+        check(prompt->text().contains(QStringLiteral("se•••er")) && !prompt->text().contains("server-confirmed-user")
+            && prompt->text().contains("stays linked") && prompt->dismissButton()->isDefault(),
+            "web cache confirmation masks the account and explains the retained binding");
+        prompt->primaryButton()->click();
+    });
+    clearWeb.start(5);controller.clearAuthenticationCache();clearWeb.stop();ready();
+    check(settings.value("Credential/Username")=="server-confirmed-user"
+        && vault.loadAuthenticationCache(source.scope,source.connectionOptions,loaded).status==CredentialStatus::NotFound
+        && vault.loadAuthenticationCache(source.scope,bob,loaded).succeeded() && loaded.data=="bob-cookie",
+        "clearing a web sign-in retains the binding and leaves another account untouched");
     check(!logs.contains("private-cookie") && !logs.contains("manual-private-password") && !logs.contains("private-totp")
         && !logs.contains("private-sso-cookie"),"authentication cache and credentials do not enter application logs");
 }
@@ -399,6 +421,10 @@ static void onlineExpiryOffersOneReauthentication() {
     ConnectionUiController controller(&parent,&connectButton,&trayAction,&session,&proxy,nullptr,&dialogs,&logger,
         &access,[&]{return &settings;},[&]{return CredentialAccess::source(settings,{});},
         [&](const QString &,const QString &,QSystemTrayIcon::MessageIcon){++notices;},nullptr,noOfficialClient);
+    QObject::connect(&controller,&ConnectionUiController::backgroundFailure,[&](const QString &message){
+        check(message=="Connection failed","a hidden window requests a tray message when the session expires");
+        ++notices;
+    });
     QObject::connect(&session,&ConnectionSession::finished,[&](ConnectionError){++finishes;});
     const auto source=CredentialAccess::source(settings,{});ConnectionCredentialVault vault(*store);
     check(vault.saveAuthenticationCache(source.scope,source.connectionOptions,{"alice","expired-cookie"}).succeeded(),"seed online session authentication");
@@ -494,9 +520,11 @@ static void platformFailureDetailAppearsInTheErrorDialog() {
     auto *engine=new QueryEngine;
     class DetailNetwork : public NetworkAccess {
     public:
+        bool conflict=false;
         QUuid attempt;
         void prepare(const QUuid &id) override {
             attempt=id;
+            if(conflict) {emit prepared(id,{});return;}
             emit prepared(id,{PlatformOperationResult::Status::Failed,
                 "helper binary is missing: pkexec sh -c 'install helper'",false});
         }
@@ -507,9 +535,12 @@ static void platformFailureDetailAppearsInTheErrorDialog() {
     ConnectionSession session(engine,nullptr,network);SystemProxySession proxy(std::make_unique<ProxyBackend>());
     AuthDialogCoordinator dialogs(&parent);ApplicationLogger logger;
     CredentialAccess access(std::make_unique<MemoryCredentialStore>());
+    QStringList notices;
     ConnectionUiController controller(&parent,&connectButton,&trayAction,&session,&proxy,nullptr,&dialogs,&logger,
         &access,[&]{return &settings;},[&]{return CredentialAccess::source(settings,{});},
-        [](const QString &,const QString &,QSystemTrayIcon::MessageIcon){},nullptr,noOfficialClient);
+        [&](const QString &,const QString &message,QSystemTrayIcon::MessageIcon){notices.append(message);},nullptr,noOfficialClient);
+    QObject::connect(&controller,&ConnectionUiController::backgroundFailure,[&](const QString &message){notices.append(message);});
+    parent.show();
     bool errorShown=false;QTimer closeError;
     QObject::connect(&closeError,&QTimer::timeout,[&]{
         for(auto *widget:QApplication::topLevelWidgets()) if(auto *box=qobject_cast<PromptDialog *>(widget);box && box->isVisible()) {
@@ -520,6 +551,83 @@ static void platformFailureDetailAppearsInTheErrorDialog() {
     });closeError.start(1);
     session.start({},{});emit network->stopped(network->attempt,{});closeError.stop();
     check(errorShown,"failed platform setup surfaces its concrete cause, not only a generic message");
+    closeError.disconnect();
+    ConnectionOptions local;
+    local.routingMode=RoutingMode::LocalProxy;
+    local.proxy.socksBind="127.0.0.1:32100";
+    local.proxy.httpBind="127.0.0.1:32101";
+    int edits=0;
+    QObject::connect(&controller,&ConnectionUiController::configurationRequested,[&](ConnectionError reason) {
+        if (edits<2) check(reason==(edits ? ConnectionError::LOCAL_HTTP_LISTEN : ConnectionError::LOCAL_PROXY_LISTEN),
+            "the editor receives the listener that failed");
+        ++edits;
+    });
+    QObject::connect(&closeError,&QTimer::timeout,[&]{
+        for(auto *widget:QApplication::topLevelWidgets()) if(auto *box=qobject_cast<PromptDialog *>(widget);box && box->isVisible()) {
+            check(box->text().contains(edits ? "HTTP port 32101" : "SOCKS5 port 32100")
+                && box->primaryButton()->text()=="Edit ports","a listener failure identifies the editable port");
+            box->primaryButton()->click();
+        }
+    });
+    closeError.start(1);
+    for (auto error : {ConnectionError::LOCAL_PROXY_LISTEN,ConnectionError::LOCAL_HTTP_LISTEN}) {
+        check(session.start(local,{}),"start local proxy after platform cleanup");
+        emit engine->finished(error);
+    }
+    check(edits==2,"each port conflict offers to edit settings before retrying");
+    closeError.disconnect();
+    network->conflict=true;
+    check(session.start({},{}),"start the automatic DNS conflict case");
+    emit engine->connectionEstablished();
+    emit network->ready(network->attempt,{PlatformOperationResult::Status::Unsupported,"internal-only",false,false,
+        PlatformOperationResult::DnsConflict::ActiveAdapter});
+    check(edits==2 && session.isActive(),"the suggested action must wait for confirmed recovery");
+    QObject::connect(&closeError,&QTimer::timeout,[&]{
+        for(auto *widget:QApplication::topLevelWidgets()) if(auto *box=qobject_cast<PromptDialog *>(widget);box && box->isVisible()) {
+            check(box->text().contains("active adapter") && box->text().contains("recovery is complete")
+                && box->text().contains("Local proxy only") && !box->text().contains("internal-only")
+                && box->primaryButton()->text()=="Edit connection","DNS conflict identifies its source and an optional way forward");
+            box->primaryButton()->click();
+        }
+    });
+    emit network->stopped(network->attempt,{});
+    emit engine->finished(ConnectionError::NONE);
+    check(edits==3 && !session.usesLocalProxy(),"opening settings leaves the routing decision to the user");
+    closeError.disconnect();
+    int signInErrors=0;
+    QObject::connect(&closeError,&QTimer::timeout,[&]{
+        for(auto *widget:QApplication::topLevelWidgets()) if(auto *box=qobject_cast<PromptDialog *>(widget);box && box->isVisible()) {
+            if (signInErrors==2)
+                check(box->text().contains("timed out before the gateway confirmed"),"timeout identifies the unfinished sign-in");
+            else check(box->text().contains(signInErrors==0 ? "could not be confirmed" : "did not accept")
+                    && box->text().contains("official client") && !box->text().contains("password"),
+                    "the sign-in error distinguishes unknown outcome and a negative gateway response without guessing the cause");
+            ++signInErrors;
+            box->accept();
+        }
+    });
+    for (const auto *result : {"running","failed","running"}) {
+        check(session.start(local,{}),"start the sign-in error fixture");
+        emit engine->observation("authentication",result,QDateTime::currentDateTimeUtc());
+        emit engine->finished(signInErrors==2 ? ConnectionError::TIMED_OUT : ConnectionError::CLIENT_FAILED);
+    }
+    check(signInErrors==3,"all sign-in failures are explained");
+    closeError.disconnect();
+    QObject::connect(&closeError,&QTimer::timeout,[&]{
+        for(auto *widget:QApplication::topLevelWidgets()) if(auto *box=qobject_cast<PromptDialog *>(widget);box && box->isVisible()) {
+            check(box->text().contains("locate the problem") && box->primaryButton()->text()=="Edit connection",
+                "an invalid saved setting offers a way to locate the problem");
+            box->primaryButton()->click();
+        }
+    });
+    check(session.start(local,{}),"start the invalid configuration fixture");
+    emit engine->finished(ConnectionError::INVALID_CONFIGURATION);
+    check(edits==4,"open the editor once without retrying an invalid connection");
+    check(notices.isEmpty(),"a detailed failure dialog must not create a second tray or fallback notice");
+    check(session.start(local,{}),"establish a proxy before an unexpected interruption");
+    emit engine->connectionEstablished();
+    emit engine->finished(ConnectionError::NETWORK_FAILED);
+    check(notices==QStringList{"VPN disconnected unexpectedly"},"an interrupted session still notifies once");
 }
 
 static void failedNetworkRecoveryOffersRetryWhileCoreStops() {
@@ -694,6 +802,8 @@ static void browserCookiesStayInLoginDialog() {
     };
     QWidget parent;
     AuthDialogCoordinator dialogs(&parent);
+    QStringList events;
+    QObject::connect(&dialogs,&AuthDialogCoordinator::browserDiagnostic,[&](const QString &code){events.append(code);});
     dialogs.requestAuthentication({{"schema_version",1},{"generation","1"},{"request_id","1"},
         {"challenge",QJsonObject{{"kind","cas"},{"login_url",base+"/first"}}}},QUrl(base));
     auto *first=qobject_cast<SsoLoginWebView *>(challenge(parent));
@@ -710,6 +820,8 @@ static void browserCookiesStayInLoginDialog() {
     until([&]{return cookieRead;});check(initialCookie,"the first real SSO page stores its cookie");
     visit(first,"/echo");
     check(cookies.size()==1 && cookies[0],"cookie works within the current login dialog");
+    check(events.contains("sign_in_page_loaded") && !events.join(' ').contains(base),
+        "successful native navigation reports a stage without the login address");
     auto *second=new SsoLoginWebView(nullptr,QUrl(base+"/passport/v1/auth/cas"));second->show();visit(second,"/echo");
     check(cookies.size()==2 && !cookies[1],"another SSO dialog cannot reuse the first login's cookie");
     delete second;delete first;
@@ -720,7 +832,7 @@ static void browserCookiesStayInLoginDialog() {
 
 static void browserValidatesCallbackNavigation() {
     ApplicationLogger logger;QString logs;
-    QObject::connect(&logger,&ApplicationLogger::entryAdded,[&](const QString &entry){logs+=entry;});
+    QObject::connect(&logger,&ApplicationLogger::entryAdded,&logger,[&](const QString &entry){logs+=entry;});
     QTcpServer server;check(server.listen(QHostAddress::LocalHost),"isolated SSO callback server");
     const auto base="http://127.0.0.1:"+QString::number(server.serverPort());int callbackRequests=0;
     QObject::connect(&server,&QTcpServer::newConnection,&server,[&] {
@@ -779,6 +891,14 @@ static void browserValidatesCallbackNavigation() {
     check(responses==1,"valid OAuth redirect is delivered once");
     check(callback==base+"/passport/v1/auth/httpsOauth2?code=fixture","OAuth returns the exact callback URL");
     check(callbackRequests==0,"the OAuth callback is intercepted before HTTP submission");
+    emit view->initializationFailed();
+#ifdef Q_OS_WIN
+    check(warning->text().contains("WebView2"),"Windows browser startup guidance");
+#elif defined(Q_OS_MACOS)
+    check(warning->text().contains("WKWebView"),"macOS browser startup guidance");
+#else
+    check(warning->text().contains("WebKitGTK"),"Linux browser startup guidance");
+#endif
     bool browserDestroyed=false;
     QObject::connect(view,&QObject::destroyed,&logger,[&]{browserDestroyed=true;});
     delete dialog;
@@ -832,6 +952,7 @@ static void controllerSelectionContracts() {
     auto *retry=dialog->findChild<QPushButton *>("refreshControllersButton");
     auto *footer=dialog->findChild<QDialogButtonBox *>();
     check(retry && !footer->buttons().contains(retry)
+        && !retry->isFlat() && retry->text()=="Refresh" && !retry->icon().isNull() && !retry->accessibleName().isEmpty()
         && qAbs(retry->geometry().center().y()-choices->geometry().center().y())<=1
         && retry->x()>choices->geometry().right(),
         "refresh sits beside the controller field, away from confirmation actions");
@@ -872,8 +993,10 @@ static void controllerSelectionContracts() {
     const auto statePath=QDir(root.path()).filePath("state.ini");
     QFile state(statePath);check(state.open(QIODevice::WriteOnly|QIODevice::Truncate),"prepare an unreadable preference file");
     state.write("[broken");state.close();
-    dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
-    check(callbacks==3 && !dialog->findChild<QLabel *>("controllerError")->text().isEmpty(),"failed preference save cannot start a connection or report success");
+    save=dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+    save->click();
+    check(callbacks==3 && !dialog->findChild<QLabel *>("controllerError")->text().isEmpty() && save->isEnabled(),
+        "a failed preference write can be retried without starting a connection or reporting success");
     selection.cancel();check(callbacks==4 && !chosen,"failed save can be cancelled");
     QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     QTemporaryDir queuedRoot;QSemaphore entered,release;std::atomic<int> queuedReads=0;
@@ -923,12 +1046,28 @@ static void uiContracts() {
         QJsonObject request{{"schema_version", 1}, {"generation", "9007199254740993"}, {"request_id", "17"},
             {"challenge", QJsonObject{{"kind", kind}, {"can_skip_secondary_auth", kind != "totp"}}}};
         dialogs.requestAuthentication(request, QUrl("https://vpn.example.invalid"));
-        auto *skip = challenge(parent)->findChild<QCheckBox *>("skipSecondaryAuthCheckBox");
+        auto *dialog=challenge(parent);
+        auto *skip=dialog->findChild<QCheckBox *>("skipSecondaryAuthCheckBox");
+        auto *code=dialog->findChild<QLineEdit *>("authCodeEdit");
+        auto *ok=dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+        const auto initial=responses;
+        check(!ok->isEnabled() && !code->accessibleDescription().isEmpty(),"an empty challenge explains what is needed");
+        code->setText("  ");
+        QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+        QApplication::sendEvent(code,&enter);
+        check(!ok->isEnabled() && responses==initial && dialog->isVisible(),"pressing enter cannot dismiss or submit blank input");
         skip->setChecked(true);
-        enterCode(parent, "验证码-$123");
+        check(ok->isEnabled()==(kind!="totp") && skip->isVisible()==(kind!="totp"),
+            "only the server-offered option makes a code optional");
+        code->setText(QString(JC_MAX_AUTH_CODE/2, QChar(0x7801)));
+        check(!ok->isEnabled() && code->accessibleDescription().contains("too long"),"the ABI limit applies to UTF-8 bytes");
+
+        const QString pasted=QStringLiteral(" \t验证码-$123\u3000");
+        enterCode(parent,pasted);
         check(submitted["generation"] == request["generation"] && submitted["request_id"] == "17"
-            && submitted["code"] == "验证码-$123" && submitted["skip_secondary_auth"].toBool() == (kind != "totp"),
-            "Unicode code, capability and full-width identity reach response unchanged");
+            && submitted["code"] == (kind=="radius" ? pasted : QStringLiteral("验证码-$123"))
+            && submitted["skip_secondary_auth"].toBool() == (kind != "totp"),
+            "pasted SMS and authenticator codes lose only outer whitespace, RADIUS preserves the passcode");
         const int before = responses;
         dialogs.requestAuthentication(request, {});
         challenge(parent)->reject();
@@ -981,8 +1120,10 @@ static void uiContracts() {
     check(!ok->isEnabled(), "method selection waits for query cleanup before releasing the global slot");
     emit fake->finished(ConnectionError::NONE);
     waitForQueryPicker(query);
-    check(returnedMethods(query)==1 && !query->findChild<QPushButton *>("cancelAuthQueryButton")->isVisibleTo(query),
-        "a fast search restores the picker and removes the progress state after delivering its methods");
+    check(returnedMethods(query)==1 && list->currentText()=="校园登录" && list->count()==1
+        && !query->findChild<QPushButton *>("cancelAuthQueryButton")->isVisibleTo(query)
+        && query->findChild<QLabel *>("authQueryStatus")->isVisibleTo(query),
+        "a single result is selected automatically with visible feedback and no extra menu action");
     list->setCurrentIndex(list->findData("cas"));
     until([&]{return ok->isEnabled();});
     const auto selected=list->currentData(Qt::UserRole+1).toJsonObject();
@@ -1020,6 +1161,24 @@ static void uiContracts() {
     methods->setCurrentIndex(methods->findText("Federated sign-in"));
     check(methods->currentData(Qt::UserRole+1).toJsonObject()["auth_id"]=="single-id",
         "a discovered replacement can be selected explicitly");
+    findSignInMethods(oauth);until([&]{return oauthEngine->starts==3;});
+    emit oauthEngine->authMethodsReady({
+        QJsonObject{{"type","auth/httpsOauth2"},{"name","Federated sign-in"},{"auth_id","single-id"}},
+        QJsonObject{{"type","auth/httpsOauth2"},{"name","Federated sign-in"},{"auth_id","second-id"},{"domain","other.test"}}});
+    emit oauthEngine->finished(ConnectionError::NONE);
+    waitForQueryPicker(oauth);
+    check(methods->count()==2 && methods->itemText(0)!=methods->itemText(1) && methods->itemText(1).contains("other.test")
+        && !methods->itemText(1).contains("second-id") && methods->currentData(Qt::UserRole+1).toJsonObject()["auth_id"]=="single-id",
+        "duplicate display names remain distinct without exposing opaque IDs or silently switching users");
+    methods->setCurrentIndex(1);
+    methods->hidePopup();
+    findSignInMethods(oauth);until([&]{return oauthEngine->starts==4;});
+    emit oauthEngine->authMethodsReady({});
+    emit oauthEngine->finished(ConnectionError::NONE);
+    waitForQueryPicker(oauth);
+    check(oauth->findChild<QLabel *>("authQueryStatus")->text().contains("No sign-in methods")
+        && methods->currentData(Qt::UserRole+1).toJsonObject()["auth_id"]=="second-id",
+        "an empty query leaves the explicit choice intact");
     oauth->reject(); QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     auto *defaultEngine=new QueryEngine;
     queryProfile.endpoint.loginDomain="campus.example.invalid";
@@ -1046,19 +1205,28 @@ static void uiContracts() {
     const auto pickerGeometry=queryRow->geometry();
     const auto accountPosition=account->mapTo(cancelled,QPoint());
     auto *cancelSearch=cancelled->findChild<QPushButton *>("cancelAuthQueryButton");
-    check(cancelSearch->isVisibleTo(cancelled) && cancelSearch->text().isEmpty() && !cancelSearch->icon().isNull()
+    check(cancelSearch->isVisibleTo(cancelled) && cancelSearch->text()=="Stop" && !cancelSearch->icon().isNull()
         && cancelSearch->accessibleName()=="Stop loading" && cancelled->findChild<QLabel *>("authQueryStatus")->isHidden(),
-        "the picker offers a directly clickable stop icon with an accessible name");
+        "the picker offers a labeled stop button with an accessible name");
     cancelSearch->click();
     check(cancelEngine->stops==1 && cancelled->isVisible(),"the inline query can be cancelled without closing settings");
     emit cancelEngine->authMethodsReady({QJsonObject{{"type","auth/psw"},{"domain","late"}}});
     emit cancelEngine->finished(ConnectionError::NONE);
     waitForQueryPicker(cancelled);
+    if (queryRow->geometry()!=pickerGeometry || account->mapTo(cancelled,QPoint())!=accountPosition)
+        qWarning()<<"sign-in geometry"<<pickerGeometry<<queryRow->geometry()<<accountPosition<<account->mapTo(cancelled,QPoint());
     check(queryRow->geometry()==pickerGeometry && account->mapTo(cancelled,QPoint())==accountPosition,
         "discovery and cancellation keep the surrounding form in place");
     check(returnedMethods(cancelled)==0 && cancelled->findChild<QCheckBox *>("tlsVerifyCheckBox")->isEnabled(),
         "cancelled results are rejected and server trust controls are released");
     findSignInMethods(cancelled);until([&]{return cancelEngine->starts==2;});
+    cancelled->findChild<QLineEdit *>("serverAddressLineEdit")->setText("new.example.invalid");
+    emit cancelEngine->authMethodsReady({QJsonObject{{"type","auth/psw"},{"domain","stale"}}});
+    emit cancelEngine->finished(ConnectionError::NONE);
+    waitForQueryPicker(cancelled);
+    check(cancelEngine->stops==2 && returnedMethods(cancelled)==0 && queryChoices(cancelled)->currentIndex()==-1,
+        "switching endpoints invalidates late query results and the previous choice");
+    findSignInMethods(cancelled);until([&]{return cancelEngine->starts==3;});
     cancelled->reject();emit cancelEngine->authMethodsReady({QJsonObject{{"type","auth/psw"},{"domain","closed"}}});
     emit cancelEngine->finished(ConnectionError::NONE);
     check(returnedMethods(cancelled)==0,"closed settings reject a retried query's late results");
@@ -1224,8 +1392,7 @@ static void gateway(const QJsonObject &config) {
     settings.setValue("JustConnect/AuthSubType",p.endpoint.authSubType);settings.setValue("JustConnect/LoginDomain",p.endpoint.loginDomain);
     settings.setValue("JustConnect/PhoneCountryCode",p.endpoint.phone.section('-',0,0));settings.setValue("JustConnect/PhoneNumber",p.endpoint.phone.section('-',1));
     settings.setValue("JustConnect/TLSCAPEM",p.tls.caPem);settings.setValue(DefaultSettings::RememberAuthentication,true);
-    settings.setValue("JustConnect/SOCKS5Port",QUrl("http://"+p.proxy.socksBind).port());
-    settings.setValue("JustConnect/HTTPPort",QUrl("http://"+p.proxy.httpBind).port());settings.sync();
+    settings.setValue(DefaultSettings::HTTPPortKey,0);settings.sync();
     auto backend=std::make_unique<MemoryCredentialStore>();auto *store=backend.get();CredentialAccess access(std::move(backend));
     QPushButton connectButton(&parent);QAction trayAction(&parent);ApplicationLogger logger;
     SystemProxySession systemProxy(std::make_unique<ProxyBackend>());
@@ -1243,7 +1410,7 @@ static void gateway(const QJsonObject &config) {
     engine->readSnapshot(CoreEngine::Snapshot::Resources,generation);
     until([&]{return resourceSnapshots==1;});
     check(resourceStatus==CoreEngine::RequestStatus::Pending,"Qt distinguishes resources pending authentication from missing capability");
-    enterCode(parent, "fixture-code");
+    enterCode(parent, "  fixture-code ");
     PromptDialog *devicePrompt=nullptr;
     until([&] {
         for (auto *dialog : parent.findChildren<PromptDialog *>()) {
@@ -1258,6 +1425,25 @@ static void gateway(const QJsonObject &config) {
     until([&] { return session.state() == ConnectionState::Running; });
     until([&]{return resourceSnapshots==2 && networkSnapshots==1 && networkPolicy.status()==CoreEngine::RequestStatus::Success;});
     check(resourceStatus==CoreEngine::RequestStatus::Success,"Qt receives ready resources without another authentication");
+    int matches=0;
+    const auto routeObserver=QObject::connect(engine,&CoreEngine::routeDescribed,
+        [&](const QString &id,quint64 request,const QJsonObject &route,CoreEngine::RequestStatus status) {
+            check(QThread::currentThread()==QApplication::instance()->thread() && id==generation,
+                "route results reach their GUI session generation");
+            if (request==1) {
+                check(status==CoreEngine::RequestStatus::Invalid && route.isEmpty(), "a URL cannot start a route query");
+            } else {
+                check(request==2 && status==CoreEngine::RequestStatus::Success && route["grant"]=="domain"
+                    && route["dns"]=="static" && !QJsonDocument(route).toJson().contains("campus.test"),
+                    "Qt receives only rule categories for a single destination");
+            }
+            ++matches;
+        });
+    engine->describeRoute(generation,1,"https://campus.test","tcp",80);
+    engine->describeRoute(generation,2,"campus.test","tcp",80);
+    until([&]{return matches==2;});
+    QObject::disconnect(routeObserver);
+    const auto activeListeners=readyResources["listeners"].toObject();
     engine->updateCoexistence(generation,{});
     until([&]{return coexistenceAcks==1;});
     engine->readSnapshot(CoreEngine::Snapshot::Coexistence,generation);
@@ -1335,7 +1521,7 @@ static void gateway(const QJsonObject &config) {
     });
     check(nativeListening.tryAcquire(1, 5000), "native protection server became ready");
     auto connectProtected = [&](QTcpSocket &socket, bool name) {
-        ProxyCheck::connectProxy(socket, listeners["socks"].toString());
+        ProxyCheck::connectProxy(socket, activeListeners["socks"].toString());
         check(socket.write(QByteArray::fromHex("050100")) == 3
             && (socket.bytesToWrite() == 0 || socket.waitForBytesWritten(5000)), "protected SOCKS greeting");
         check(ProxyCheck::receive(socket, 2) == QByteArray::fromHex("0500"), "protected SOCKS authentication");
@@ -1398,7 +1584,7 @@ static void gateway(const QJsonObject &config) {
     check(networkPolicy.campusAddresses().isEmpty(), "Returning to original removed the confirmed campus exception");
     std::cout << "PASS: initial native address/name protection and live exact campus/original choices\n";
     until([&]{return !access.isBusy(settings.fileName());});
-    ProxyCheck::exercise(listeners, [&] {
+    ProxyCheck::exercise(activeListeners, [&] {
         session.stop();
         until([&] { return completed == 1; });
     });

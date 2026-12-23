@@ -19,9 +19,10 @@ release_date="${3:-}"
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     ca-certificates curl git cmake ninja-build g++ \
-    qt6-base-dev qt6-svg-dev qt6-tools-dev qt6-l10n-tools qt6-translations-l10n \
+    qt6-base-dev qt6-svg-dev qt6-svg-plugins qt6-tools-dev qt6-l10n-tools qt6-translations-l10n \
     libgl1-mesa-dev libegl-dev libxkbcommon-dev libfontconfig1-dev \
-    libwebkit2gtk-4.1-dev libssl-dev libx11-dev
+    libwebkit2gtk-4.1-dev libssl-dev libx11-dev \
+    xvfb xauth fonts-dejavu-core fonts-wqy-microhei
 
 # The core and the network helper pin their Go toolchain version in go.mod.
 go_version="$(awk '/^go /{print $2; exit}' corelib/go.mod)"
@@ -41,7 +42,11 @@ else
 fi
 
 cmake -S . -B build-deb -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF "${version_args[@]}"
-cmake --build build-deb --config Release --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-3}"
+    -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON "${version_args[@]}"
+cmake --build build-deb --config Release --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-3}" \
+    --target JustConnect appearance_test settingwindow_test
+# System Qt lays out spin boxes and menu indicators differently from the portable SDK.
+xvfb-run -a -s "-screen 0 1920x1440x24" ctest --test-dir build-deb --no-tests=error --output-on-failure \
+    -R '^(appearance_scaled_test|settingwindow_test)$'
 ./scripts/package-deb.sh build-deb "$output" "$version"
 rm -rf build-deb

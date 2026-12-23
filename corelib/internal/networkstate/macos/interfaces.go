@@ -12,19 +12,19 @@ import (
 func ReadInterfaces() ([]model.Interface, error) {
 	interfaces, err := net.Interfaces()
 	if err != nil {
-		return nil, err
+		return nil, &model.ReadError{Stage: "interfaces", Err: err}
 	}
 	result := []model.Interface{}
 	for _, iface := range interfaces {
 		addresses, err := iface.Addrs()
 		if err != nil {
-			return nil, err
+			return nil, &model.ReadError{Stage: "interface_addresses", Err: err}
 		}
 		item := model.Interface{Index: iface.Index, Name: iface.Name, Up: iface.Flags&net.FlagUp != 0, Loopback: iface.Flags&net.FlagLoopback != 0, Addresses: []string{}}
 		for _, address := range addresses {
 			prefix, err := netip.ParsePrefix(address.String())
 			if err != nil {
-				return nil, err
+				return nil, &model.ReadError{Stage: "address_prefix", Err: err}
 			}
 			item.Addresses = append(item.Addresses, prefix.String())
 		}

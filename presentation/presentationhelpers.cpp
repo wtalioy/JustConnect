@@ -9,6 +9,7 @@
 #include <QDate>
 #include <QDialog>
 #include <QEvent>
+#include <QFormLayout>
 #include <QLabel>
 #include <QLocale>
 #include <QProgressBar>
@@ -31,6 +32,27 @@
 #include <QTreeWidget>
 #include <QSignalBlocker>
 #include <utility>
+
+void PresentationHelpers::alignFormLabels(QWidget *page)
+{
+    QList<QWidget *> labels;
+    int width=0;
+    for (auto *form:page->findChildren<QFormLayout *>()) {
+        // WrapLongRows counts the label width but omits horizontal form spacing.
+        form->setHorizontalSpacing(0);
+        for (int row=0;row<form->rowCount();++row) {
+            auto *item=form->itemAt(row,QFormLayout::LabelRole);
+            if (!item || !item->widget()) continue;
+            auto *label=item->widget();
+            label->setContentsMargins(0,0,12,0);
+            label->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Expanding);
+            label->setMinimumWidth(0);
+            width=qMax(width,label->sizeHint().width());
+            labels.append(label);
+        }
+    }
+    for (auto *label:labels) label->setMinimumWidth(width);
+}
 
 void PresentationHelpers::blendWindowTitleBar(QWidget &window)
 {
@@ -68,8 +90,7 @@ public:
     explicit ButtonIcon(const QString &path) : icon(path) {}
     QIconEngine *clone() const override {return new ButtonIcon(*this);}
     void paint(QPainter *painter,const QRect &rect,QIcon::Mode mode,QIcon::State state) override {
-        auto glyph=rect;glyph.setWidth(qRound(rect.width()*18.0/22.0));
-        icon.paint(painter,glyph,Qt::AlignCenter,mode,state);
+        icon.paint(painter,rect,Qt::AlignLeft|Qt::AlignVCenter,mode,state);
     }
     QPixmap pixmap(const QSize &size,QIcon::Mode mode,QIcon::State state) override {
         QPixmap result(size);result.fill(Qt::transparent);QPainter painter(&result);
@@ -196,7 +217,7 @@ PresentationHelpers::UpdateProgressDialog::UpdateProgressDialog(QWidget *parent)
     heading->setFocusPolicy(Qt::ClickFocus);
     heading->setFocus(Qt::OtherFocusReason);
     layout->addWidget(heading);
-    auto *description = new QLabel(tr("JustConnect will restart when installation finishes."),this);
+    description = new QLabel(tr("Close this window or press Esc to cancel the download."),this);
     description->setObjectName("promptBody");
     description->setWordWrap(true);
     layout->addWidget(description);
@@ -230,6 +251,7 @@ void PresentationHelpers::UpdateProgressDialog::setDownloadProgress(int percenta
 void PresentationHelpers::UpdateProgressDialog::prepareToInstall()
 {
     heading->setText(tr("Installing update"));
+    description->setText(tr("JustConnect will restart when installation finishes."));
     setAccessibleName(heading->text());
     progress->setAccessibleName(heading->text());
     progress->setRange(0,0);
@@ -244,38 +266,48 @@ void PresentationHelpers::UpdateProgressDialog::reject()
 
 bool PresentationHelpers::setTreeRows(QTreeWidget *tree,const QList<QStringList> &rows)
 {
-    bool same=tree->topLevelItemCount()==rows.size();
-    for(int i=0;same && i<rows.size();++i)
-        for(int column=0;same && column<tree->columnCount();++column)
-            same=tree->topLevelItem(i)->text(column)==rows[i].value(column);
-    if(same) return false;
+    class ReportItem final : public QTreeWidgetItem {
+    public:
+        using QTreeWidgetItem::QTreeWidgetItem;
+        QVariant data(int column,int role) const override {
+            if (role!=Qt::ToolTipRole) return QTreeWidgetItem::data(column,role);
+            const auto code=QTreeWidgetItem::data(column,Qt::AccessibleDescriptionRole).toString();
+            return code.isEmpty() ? text(column) : text(column)+" · "+code;
+        }
+    };
     const QSignalBlocker blocker(tree);
-    const bool updates=tree->updatesEnabled();tree->setUpdatesEnabled(false);
-    while(tree->topLevelItemCount()>rows.size()) delete tree->takeTopLevelItem(rows.size());
-    for(int i=0;i<rows.size();++i) {
+    bool changed=tree->topLevelItemCount()!=rows.size();
+    while (tree->topLevelItemCount()>rows.size()) delete tree->takeTopLevelItem(tree->topLevelItemCount()-1);
+    const int columns=tree->columnCount();
+    for (int i=0;i<rows.size();++i) {
         auto *row=tree->topLevelItem(i);
-        if(!row) row=new QTreeWidgetItem(tree);
-        for(int column=0;column<tree->columnCount();++column) {
+        if (!row) {
+            new ReportItem(tree,rows[i]);
+            continue;
+        }
+        for (int column=0;column<columns;++column) {
             const auto text=rows[i].value(column);
-            row->setText(column,text);row->setToolTip(column,text);
+            if (row->text(column)==text) continue;
+            row->setText(column,text);
+            changed=true;
         }
     }
-    tree->setUpdatesEnabled(updates);
-    return true;
+    return changed;
 }
 
 void PresentationHelpers::setButtonIcon(QAbstractButton *button,const QString &path)
 {
-    // Qt's button label adds 4 px; reserve another 4 px while preserving an 18 px vector glyph at every scale.
-    button->setIcon(QIcon(new ButtonIcon(path)));button->setIconSize(QSize(22,18));
+    button->setIcon(QIcon(new ButtonIcon(path)));
+    // Leave 4 px after the square glyph in addition to Qt's icon-to-text gap.
+    button->setIconSize(QSize(20,16));
 }
 
-void PresentationHelpers::connectCopyButton(QAbstractButton *button, std::function<QString()> text)
+std::function<void(const QString &)> PresentationHelpers::copyWithFeedback(QAbstractButton *button)
 {
     constexpr int fadeMs = 140;
     constexpr int durationMs = 2 * fadeMs + 1000;
     const auto copy = button->icon();
-    const QIcon check(":/resource/check.svg");
+    const QIcon check(new ButtonIcon(":/resource/check.svg"));
     auto *animation = new QVariantAnimation(button);
     animation->setDuration(durationMs);
     animation->setStartValue(0.0);
@@ -312,11 +344,11 @@ void PresentationHelpers::connectCopyButton(QAbstractButton *button, std::functi
         painter.end();
         button->setIcon(QIcon(frame));
     });
-    QObject::connect(button, &QAbstractButton::clicked, button, [=, text = std::move(text)] {
+    return [=](const QString &value) {
+        if (value.isEmpty()) return;
         auto *clipboard = QApplication::clipboard();
-        const auto value = text();
         clipboard->setText(value);
-        if (value.isEmpty() || clipboard->text() != value) {
+        if (clipboard->text() != value) {
             animation->stop();
             animation->setCurrentTime(0);
             return;
@@ -330,7 +362,7 @@ void PresentationHelpers::connectCopyButton(QAbstractButton *button, std::functi
 
         QAccessibleAnnouncementEvent announcement(button, QCoreApplication::translate("PresentationHelpers", "Copied to clipboard"));
         QAccessible::updateAccessibility(&announcement);
-    });
+    };
 }
 
 QAction *PresentationHelpers::passwordVisibilityAction(QLineEdit *field)
@@ -376,34 +408,30 @@ void PresentationHelpers::showAboutDialog(QWidget *parent)
     icon->setPixmap(artwork.pixmap(QSize(80, 80), dialog.devicePixelRatioF()));
     layout->addWidget(icon, 0, Qt::AlignHCenter);
 
-    auto *name = new QLabel(QApplication::applicationDisplayName(), &dialog);
-    name->setObjectName("aboutAppName");
-    name->setTextFormat(Qt::PlainText);
-    layout->addWidget(name, 0, Qt::AlignHCenter);
-
+    const auto line=[&](const char *id,const QString &text) {
+        auto *label=new QLabel(text,&dialog);
+        label->setObjectName(id);
+        label->setTextFormat(Qt::PlainText);
+        layout->addWidget(label,0,Qt::AlignHCenter);
+        return label;
+    };
+    line("aboutAppName",QApplication::applicationDisplayName());
     layout->addSpacing(12);
-    auto *credit = new QLabel(QStringLiteral("Powered by wtalioy"), &dialog);
-    credit->setObjectName("aboutCredit");
-    layout->addWidget(credit, 0, Qt::AlignHCenter);
+    line("aboutCredit",QCoreApplication::translate("PresentationHelpers","Powered by %1")
+        .arg(QStringLiteral("wtalioy")));
 
-    auto *version = new QLabel(QCoreApplication::translate("PresentationHelpers", "Version %1")
-        .arg(QApplication::applicationVersion()), &dialog);
-    version->setObjectName("aboutVersion");
-    version->setTextFormat(Qt::PlainText);
+    auto *version=line("aboutVersion",QCoreApplication::translate("PresentationHelpers","Version %1")
+        .arg(QApplication::applicationVersion()));
     version->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
-    layout->addWidget(version, 0, Qt::AlignHCenter);
-
 #ifdef PROJ_RELEASE_DATE
-    const auto releaseDate = QDate::fromString(QStringLiteral(PROJ_RELEASE_DATE), Qt::ISODate);
+    const auto releaseDate=QDate::fromString(QStringLiteral(PROJ_RELEASE_DATE),Qt::ISODate);
     if (releaseDate.isValid()) {
+        const auto format=QCoreApplication::translate("PresentationHelpers","MMM d, yyyy");
         layout->addSpacing(10);
-        auto *released = new QLabel(QCoreApplication::translate("PresentationHelpers", "Released %1")
-            .arg(QLocale::c().toString(releaseDate, QStringLiteral("MMM d, yyyy"))), &dialog);
-        released->setObjectName("aboutReleaseDate");
-        layout->addWidget(released, 0, Qt::AlignHCenter);
+        line("aboutReleaseDate",QCoreApplication::translate("PresentationHelpers","Released %1")
+            .arg(QLocale().toString(releaseDate,format)));
     }
 #endif
-
     dialog.ensurePolished();
     dialog.setFixedWidth(qMax(300,layout->sizeHint().width()));
     dialog.fitHeight();
@@ -424,6 +452,14 @@ QString PresentationHelpers::platformOperationMessage(const PlatformOperationRes
     }
     if (result.mayHaveChanged && !result.succeeded()) text += QCoreApplication::translate("PresentationHelpers","\nSome system settings may have changed. Check them before retrying.");
     return text;
+}
+
+QString PresentationHelpers::maskedAccount(const QString &account)
+{
+    const auto text = account.simplified().toStdU32String();
+    if (text.size() < 3) return QStringLiteral("•••");
+    const auto visible = text.size() < 6 ? 1u : 2u;
+    return QString::fromStdU32String(text.substr(0, visible) + U"•••" + text.substr(text.size() - visible));
 }
 
 QString PresentationHelpers::credentialOperationMessage(CredentialStatus status)

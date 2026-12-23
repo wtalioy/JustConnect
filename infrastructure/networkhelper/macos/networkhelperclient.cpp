@@ -9,6 +9,7 @@
 #include "infrastructure/systemproxy/proxyvalidation.h"
 #include <QScopeGuard>
 #include <QDebug>
+#include <QVariant>
 #include <dispatch/dispatch.h>
 #include <functional>
 #include <algorithm>
@@ -139,9 +140,11 @@ struct MacNetworkHelperClient::Native {
         const auto transport = connection;
         xpc_connection_set_event_handler(connection,^(xpc_object_t event) {
             if (xpc_get_type(event) == XPC_TYPE_ERROR) {
-                const auto detail = QString::fromUtf8(xpc_dictionary_get_string(event,XPC_ERROR_KEY_DESCRIPTION));
+                const auto reason = event == XPC_ERROR_CONNECTION_INVALID ? "invalid"
+                    : event == XPC_ERROR_CONNECTION_INTERRUPTED ? "interrupted"
+                    : event == XPC_ERROR_TERMINATION_IMMINENT ? "terminating" : "unknown";
                 if (auto state = weak.lock(); state && state->connection == transport) {
-                    state->invalid = true; state->post([detail](auto *target) { target->disconnected(detail); });
+                    state->invalid = true; state->post([reason](auto *target) { target->disconnected(reason); });
                 }
             }
         });
@@ -224,7 +227,10 @@ MacNetworkHelperClient::MacNetworkHelperClient(QObject *parent, AuthorizationPro
     if (authorization) native->authorize = std::move(authorization);
     native->client = this; deadline.setSingleShot(true); deadline.setInterval(MacHelperOperationTimeoutMs);
     connect(&deadline,&QTimer::timeout,this,[this] {
-        if (current == State::Inspecting && operation == Operation::Inspect) { probeFailed(); return; }
+        if (current == State::Inspecting && operation == Operation::Inspect) {
+            qWarning("macos_helper probe_timeout limit_ms=%d registered=%d", deadline.interval(), registered);
+            probeFailed(); return;
+        }
         pendingRequest = {}; closeDevice();
         const bool changed = current == State::Applying || current == State::Extending || current == State::Reconciling || current == State::Restoring || current == State::Acknowledging;
         const Result result{Status::TimedOut,changed ? "Network helper timed out; pending ownership is retained." : "Network helper timed out before applying changes.",changed};
@@ -241,9 +247,15 @@ MacNetworkHelperClient::~MacNetworkHelperClient()
 void MacNetworkHelperClient::setState(State state) { if (current != state) { current = state; emit stateChanged(state); } }
 void MacNetworkHelperClient::finish(const Result &result, State state)
 {
-    if (operation==Operation::Inspect && inspectionTime.isValid()) {
-        qInfo() << "macOS network helper preflight:" << inspectionTime.elapsed() << "ms, status" << int(result.status);
-        inspectionTime.invalidate();
+    const auto elapsed = operationTime.isValid() ? operationTime.elapsed() : 0;
+    operationTime.invalidate();
+    if (!result.succeeded() && result.status != Status::Cancelled) {
+        qWarning("macos_helper operation=%s stage=%s status=%s elapsed_ms=%lld changes_possible=%d",
+            qPrintable(QVariant::fromValue(operation).toString()), qPrintable(QVariant::fromValue(current).toString()),
+            result.statusName(), elapsed, result.mayHaveChanged);
+    } else if (operation == Operation::Inspect || elapsed >= 3000) {
+        qInfo("macos_helper operation=%s status=%s elapsed_ms=%lld",
+            qPrintable(QVariant::fromValue(operation).toString()), result.statusName(), elapsed);
     }
     deadline.stop(); pendingRequest = {}; setState(state); emit finished(operation,result);
 }
@@ -258,7 +270,6 @@ void MacNetworkHelperClient::inspect(const QUuid &attempt)
     operation = Operation::Inspect;
     if (!native->identity.ready()) { finish({Status::Unsupported,"A certificate-signed application with hardened runtime is required for network authorization.",false},State::Idle); return; }
     connection = attempt; cancelled = false; registered = false; receipts = {}; outcome = {};
-    inspectionTime.start();
     setState(State::Inspecting);
     if (current!=State::Inspecting) return;
     send("probe");
@@ -308,6 +319,7 @@ void MacNetworkHelperClient::reconcile(const QStringList &prefixes)
 }
 void MacNetworkHelperClient::send(const char *name)
 {
+    if (!operationTime.isValid()) operationTime.start();
     pendingRequest = QUuid::createUuid();
     const auto request = QByteArray(name) == "apply" ? macHelperApplyRequest(connection,pendingRequest,configuration)
         : QByteArray(name) == "extend" ? macHelperExtendRequest(connection,pendingRequest,pendingTargets)
@@ -406,7 +418,10 @@ void MacNetworkHelperClient::authorize()
                 state->post([status,authorization,request](auto *target) {
                     if (target->current != State::Authorizing || target->pendingRequest != request) return;
                     if (target->cancelled || status == errAuthorizationCanceled) target->finish({Status::Cancelled,"Network authorization cancelled.",false},State::Idle);
-                    else if (status != errAuthorizationSuccess) target->finish({Status::PermissionDenied,"Network administrator authorization was denied.",false},State::Idle);
+                    else if (status != errAuthorizationSuccess) {
+                        qWarning("macos_helper authorization osstatus=%d", int(status));
+                        target->finish({Status::PermissionDenied,"Network administrator authorization was denied.",false},State::Idle);
+                    }
                     else {
                         const auto accepted = target->native;
                         dispatch_async(accepted->queue,^{
@@ -427,6 +442,8 @@ void MacNetworkHelperClient::receive(const QJsonObject &request, const QJsonObje
     const auto parsed = trusted ? parseMacHelperResponse(response,request) : std::nullopt;
     const auto name = request["operation"].toString();
     if (!parsed) {
+        if (name != "probe" || !unavailable || registered)
+            qWarning("macos_helper invalid_reply request=%s trusted=%d unavailable=%d", qPrintable(name), trusted, unavailable);
         if (name == "probe") {
             if (unavailable) probeFailed();
             else finish({Status::PermissionDenied,"The network service does not have the expected trusted root identity.",false},State::Idle);
@@ -531,10 +548,11 @@ void MacNetworkHelperClient::cancel()
     }
     if (current == State::Active || current == State::RecoveryRequired) restore();
 }
-void MacNetworkHelperClient::disconnected(const QString &detail)
+void MacNetworkHelperClient::disconnected(const char *reason)
 {
     helperConfirmed=false;
     if (current != State::Active && current != State::Extending && current != State::Reconciling) return;
-    closeDevice(); const Result result{Status::Failed,"Network helper ownership was lost; stop the core and recover before reconnecting. "+detail,true};
+    qWarning("macos_helper xpc=%s stage=%s", reason, qPrintable(QVariant::fromValue(current).toString()));
+    closeDevice(); const Result result{Status::Failed,"Network helper ownership was lost; stop the core and recover before reconnecting.",true};
     finish(result,State::RecoveryRequired); emit ownershipLost(result);
 }

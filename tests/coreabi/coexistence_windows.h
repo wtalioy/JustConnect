@@ -4,10 +4,7 @@
 #include "infrastructure/systemproxy/proxychanges.h"
 #include "infrastructure/systemproxy/proxyrecovery.h"
 #include <QLocalSocket>
-#include <QNetworkAccessManager>
-#include <QNetworkProxy>
-#include <QNetworkReply>
-#include <QNetworkRequest>
+#include "coexistence_http.h"
 #include <functional>
 #include <cstdlib>
 #include <iphlpapi.h>
@@ -79,17 +76,7 @@ public:
                 endpoint = QNetworkProxy(QNetworkProxy::HttpProxy,"127.0.0.1",address.section(':',-1).toUShort());
             } else check(!(state.first & PROXY_TYPE_PROXY),"OFF remains disabled in actual WinINet settings");
             browser.setProxy(endpoint);
-            QNetworkRequest request{QUrl(url)};
-            request.setTransferTimeout(5000);
-            request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
-            request.setRawHeader("Connection","close");
-            auto *reply = browser.get(request);
-            until("complete actual browser request",[&] { return reply->isFinished(); });
-            const auto code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            const auto body = reply->readAll();
-            const bool okay = reply->error() == QNetworkReply::NoError && code >= 200 && code < 400;
-            reply->deleteLater();
-            return qMakePair(okay,body);
+            return browserGet(browser, url);
         };
         check(resources["underlay_interface"] == "","start without a pinned original interface");
         if (proxyFirst) {

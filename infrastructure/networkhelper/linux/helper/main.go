@@ -381,10 +381,7 @@ func (s *helperSession) apply(request *request) (*deviceInfo, int, error) {
 	}
 
 	if dnsMode != dnsModeSkipped {
-		// Record the complete DNS ownership intent (file path, inserted
-		// line, pre-connection nameservers) before mutating anything: a
-		// crash after the record but before the edit — or during it — is
-		// then still restorable by the next helper instance.
+		// Persist per-link DNS ownership before the first resolvectl call.
 		ownership, err := planDNS(dnsMode, dev.name, config.Peer, config.Domains)
 		if err != nil {
 			return fail(err)

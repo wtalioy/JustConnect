@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -57,10 +58,10 @@ func TestCampusDNSUsesOnlyItsTunnelEndpointEvenWhenTheOriginalNetworkOverlaps(t 
 		t.Fatal("wrong internal DNS endpoint", tunnel)
 	}
 	var public atomic.Int32
-	r.secondaryResolver.Dial = func(context.Context, string, string) (net.Conn, error) {
+	r.secondaryResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
 		public.Add(1)
 		return nil, errors.New("public escape")
-	}
+	}}
 	if _, ip, err := r.Resolve(t.Context(), "www.campus.test"); err == nil || ip != nil || public.Load() != 0 {
 		t.Fatal("campus DNS escaped", ip, err, public.Load())
 	}
@@ -114,6 +115,11 @@ func TestNativeNamespaceIgnoresCampusRecordsCacheAndDNSFallback(t *testing.T) {
 		return (&net.Dialer{}).DialContext(ctx, network, listener.LocalAddr().String())
 	}}
 	t.Cleanup(func() { net.DefaultResolver = previous; server.Shutdown(); listener.Close() })
+	ordinary := NewResolver(nil, "", "", 60, nil, nil, false)
+	defer ordinary.Close()
+	if _, ip, err := ordinary.Resolve(t.Context(), "ordinary.test"); err != nil || !ip.Equal(net.IPv4(127, 0, 0, 1)) || original.Swap(0) == 0 {
+		t.Fatal("unset backup DNS bypassed the system resolver", ip, err)
+	}
 	p, err := policy.NewProtectionPolicy(nil, nil, []policy.NameRule{{Kind: "suffix", Value: "mesh.test"}}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -147,8 +153,9 @@ func TestNativeNamespaceIgnoresCampusRecordsCacheAndDNSFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	clear(r.dnsCache)
-	ctx, ip, err = r.Resolve(t.Context(), "host.mesh.test")
-	if err != nil || !ip.Equal(net.IPv4(198, 51, 100, 1)) || ctx.Value(ContextKeyDomainResource) == nil || original.Load() != queries {
+	ctx, ip, err = r.Resolve(t.Context(), " HOST.MESH.TEST. ")
+	if err != nil || !ip.Equal(net.IPv4(198, 51, 100, 1)) || ctx.Value(ContextKeyDomainResource) == nil ||
+		ctx.Value(ContextKeyResolveHost) != "host.mesh.test" || original.Load() != queries {
 		t.Fatal("exact campus choice did not use authorized campus resolution", ip, err)
 	}
 	p, _ = policy.NewProtectionPolicy(nil, nil, []policy.NameRule{{Kind: "suffix", Value: "mesh.test"}}, nil)
@@ -299,6 +306,25 @@ func BenchmarkDomainGrantCheck(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		domainResourceMatchSink = index.Contains(host)
+	}
+}
+
+func TestDomainIndexMergesAliasesWithoutSharingGrants(t *testing.T) {
+	input := client.DomainResources{
+		"*.CAMPUS.test.": {{AppID: "one"}},
+		".campus.test":   {{AppID: "two"}},
+		"separate.test":  {{AppID: "other"}},
+	}
+	index := newDomainResourceIndex(input)
+	input[".campus.test"][0].AppID = "edited"
+	_, grants, ok := index.Match("host.campus.test")
+	if !ok || len(grants) != 2 || !slices.Contains(grants, client.DomainResource{AppID: "one"}) ||
+		!slices.Contains(grants, client.DomainResource{AppID: "two"}) {
+		t.Fatalf("normalized aliases lost a grant: %v", grants)
+	}
+	_, other, ok := index.Match("separate.test")
+	if !ok || len(other) != 1 || other[0].AppID != "other" {
+		t.Fatalf("unrelated grant was changed: %v", other)
 	}
 }
 

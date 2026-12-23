@@ -13,12 +13,13 @@ import subprocess
 import sys
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 WINDOWS_HELPER = json.loads((ROOT / 'resource/network-helper-windows.json').read_text())
 LINUX_HELPER = {
     'executable': 'libexec/justconnect-network-helper',
-    'policy': 'share/polkit-1/actions/org.justconnect.network-helper.policy',
+    'policy': 'share/polkit-1/actions/org.justconnect.network-helper.portable.policy',
     'setup_script': 'setup-network-helper.sh',
     'protocol': int(re.search(r'\bLinuxHelperProtocol\s*=\s*(\d+)\s*;',
         (ROOT / 'infrastructure/networkhelper/linux/networkhelperprotocol.h').read_text()).group(1)),
@@ -175,11 +176,16 @@ def check_linux_network_helper(root, env, revision):
             or facts.get('revision') != revision
             or not isinstance(facts.get('source_state'), str) or not facts['source_state']):
         raise RuntimeError('Packaged Linux network helper failed its runtime check')
-    text = (root / LINUX_HELPER['policy']).read_text() if (root / LINUX_HELPER['policy']).is_file() else ''
-    if ('action id="org.justconnect.network-helper"' not in text
-            or re.search(r'key="org\.freedesktop\.policykit\.exec\.path">\s*[^<]*libexec/justconnect-network-helper',
-                text) is None):
-        raise RuntimeError('Packaged polkit action does not authorize the packaged network helper')
+    policy = root / LINUX_HELPER['policy']
+    try:
+        actions = ET.parse(policy).findall('action')
+    except (OSError, ET.ParseError) as error:
+        raise RuntimeError('Missing or invalid portable polkit action') from error
+    if (len(actions) != 1 or actions[0].get('id') != policy.stem
+            or [a.text for a in actions[0].findall('annotate[@key="org.freedesktop.policykit.exec.path"]')]
+                != ['/usr/local/' + LINUX_HELPER['executable']]
+            or policy.with_name('org.justconnect.network-helper.policy').exists()):
+        raise RuntimeError('Packaged polkit action must point only to the portable network helper')
     script = root / LINUX_HELPER['setup_script']
     if not script.is_file():
         raise RuntimeError('Packaged network helper setup script is missing: ' + str(script))

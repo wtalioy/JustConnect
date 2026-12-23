@@ -45,6 +45,14 @@ type DomainResource struct {
 
 type DomainResources map[string][]DomainResource
 
+func (r DomainResources) RuleCount() int {
+	total := 0
+	for _, rules := range r {
+		total += len(rules)
+	}
+	return total
+}
+
 func MatchDomainResource(resources []DomainResource, network string, port int) (DomainResource, bool) {
 	return MatchDomainResourceWhere(resources, network, port, nil)
 }

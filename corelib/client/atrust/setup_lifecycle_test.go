@@ -92,7 +92,7 @@ func TestSetupOwnsAuthenticationLifetimeAndRollsBack(t *testing.T) {
 				TLSConfig:      gateway.Client().Transport.(*http.Transport).TLSClientConfig,
 				UnderlayDialer: &localUnderlay{},
 				Session:        SessionOptions{Username: "fixture-user"},
-				Observe: func(stage, result string) {
+				Observe: func(stage, result string, _ error) {
 					if stage != "renewal" {
 						return
 					}

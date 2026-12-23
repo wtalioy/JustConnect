@@ -33,6 +33,8 @@ func (s Status) Message() string {
 		return "Network operation requires permission"
 	case LocalProxyListen:
 		return "Local SOCKS5 port could not be opened"
+	case LocalHTTPListen:
+		return "Local HTTP port could not be opened"
 	case SessionInvalid:
 		return "Session expired; reconnect to authenticate"
 	case CredentialsRequired:

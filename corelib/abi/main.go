@@ -62,6 +62,7 @@ func buildInfo() []byte {
 			"network_snapshot":         true,
 			"controller_discovery":     true,
 			"resource_snapshot":        !testDriver,
+			"route_description":        !testDriver,
 			"coexistence":              !testDriver,
 			"tun_dns_routes":           !testDriver && (tundevice.Supported || packetpipe.Supported),
 			"original_dns_forwarding":  !testDriver && (tundevice.Supported || packetpipe.Supported),
@@ -170,9 +171,9 @@ func jc_go_network_snapshot(abi C.uint32_t, output *C.uint8_t, capacity C.uint32
 	if abi != bridge.ABIVersion {
 		return C.int32_t(bridge.ABIMismatch)
 	}
-	snapshot, err := engine.NetworkSnapshot()
-	if err != nil {
-		return C.int32_t(bridge.Internal)
+	snapshot, status := engine.NetworkSnapshot()
+	if status != bridge.OK {
+		return C.int32_t(status)
 	}
 	data, err := json.Marshal(map[string]any{"schema_version": bridge.ABIVersion, "observed_at": time.Now().UTC().Format(time.RFC3339Nano), "network": snapshot})
 	if err != nil {
@@ -295,6 +296,23 @@ func jc_go_session_read(handle C.uint64_t, wait C.uint32_t, output *C.uint8_t, c
 	return writeOutput(data, output, capacity, length)
 }
 
+//export jc_go_session_wake_read
+func jc_go_session_wake_read(handle C.uint64_t) C.int32_t {
+	return C.int32_t(engine.WakeRead(uint64(handle)))
+}
+
+//export jc_go_session_cleanup_step
+func jc_go_session_cleanup_step(handle C.uint64_t, output *C.uint8_t, capacity C.uint32_t, length *C.uint32_t) C.int32_t {
+	if !outputValid(output, capacity, length) {
+		return C.int32_t(bridge.InvalidArgument)
+	}
+	step, status := engine.CleanupStep(uint64(handle))
+	if status != bridge.OK {
+		return C.int32_t(status)
+	}
+	return writeOutput([]byte(step), output, capacity, length)
+}
+
 //export jc_go_session_respond
 func jc_go_session_respond(handle C.uint64_t, input *C.uint8_t, length C.uint32_t) C.int32_t {
 	data, ok := inputBytes(input, length)
@@ -358,6 +376,22 @@ func jc_go_session_prepare_original_dns(handle C.uint64_t, input *C.uint8_t, len
 	value, status := engine.PrepareOriginalDNS(uint64(handle), data)
 	*generation = C.uint64_t(value)
 	return C.int32_t(status)
+}
+
+//export jc_go_session_describe_route
+func jc_go_session_describe_route(handle C.uint64_t, input *C.uint8_t, size C.uint32_t, output *C.uint8_t, capacity C.uint32_t, length *C.uint32_t) C.int32_t {
+	if !outputValid(output, capacity, length) {
+		return C.int32_t(bridge.InvalidArgument)
+	}
+	request, ok := inputBytes(input, size)
+	if !ok {
+		return C.int32_t(bridge.InvalidArgument)
+	}
+	result, status := engine.DescribeRoute(uint64(handle), request)
+	if status != bridge.OK {
+		return C.int32_t(status)
+	}
+	return writeOutput(result, output, capacity, length)
 }
 
 //export jc_go_session_resources

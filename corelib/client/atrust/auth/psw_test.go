@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -63,8 +64,11 @@ func TestPswImplReturnsAuthenticationError(t *testing.T) {
 	session.antiReplayRand = "nonce"
 
 	_, err = session.pswImpl("user", "password", "domain", "")
-	if err == nil || !strings.Contains(err.Error(), "401: invalid credentials") {
+	if !errors.Is(err, ErrSignInRejected) || !strings.Contains(err.Error(), "401: invalid credentials") {
 		t.Fatalf("expected authentication error, got %v", err)
+	}
+	if got := GatewayDiagnostic(err); got != "password authentication failed with code 401" {
+		t.Fatal("gateway message must stay private", got)
 	}
 }
 

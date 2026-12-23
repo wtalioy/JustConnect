@@ -40,6 +40,8 @@ int main(int argc, char **argv) {
         "       DNS Servers: 10.8.0.1\n"
         "        DNS Domain: ~zb.fudan.edu.cn ~cloud.fudan.edu.cn ~fudan.edu.cn\n");
 
+    check(!parseResolvedPerLinkStatus("unavailable") && !parseResolvedPerLinkStatus(""),
+        "unrecognized command output must not confirm a running resolver");
     const auto parsed = parseResolvedPerLinkStatus(status);
     check(parsed.has_value(), "resolvectl status fixture did not parse");
     const auto links = parsed->value("links").toArray();
