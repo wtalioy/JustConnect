@@ -14,13 +14,22 @@ import (
 	"github.com/miekg/dns"
 )
 
-func TestAutoDetectionIsDeferredAndSharedByConcurrentFirstDials(t *testing.T) {
-	originalFind := findDefaultInterface
-	originalDial := dialOnInterface
+func restoreDialHooksAfterTest(t *testing.T) {
+	find, dial := findDefaultInterface, dialOnInterface
+	t.Cleanup(func() { findDefaultInterface, dialOnInterface = find, dial })
+}
+
+func pipeClient(t *testing.T) net.Conn {
+	client, server := net.Pipe()
 	t.Cleanup(func() {
-		findDefaultInterface = originalFind
-		dialOnInterface = originalDial
+		_ = client.Close()
+		_ = server.Close()
 	})
+	return client
+}
+
+func TestAutoDetectionIsDeferredAndSharedByConcurrentFirstDials(t *testing.T) {
+	restoreDialHooksAfterTest(t)
 
 	interfaces, err := net.Interfaces()
 	if err != nil {
@@ -43,11 +52,7 @@ func TestAutoDetectionIsDeferredAndSharedByConcurrentFirstDials(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 		return interfaceName
 	}
-	client, server := net.Pipe()
-	t.Cleanup(func() {
-		_ = client.Close()
-		_ = server.Close()
-	})
+	client := pipeClient(t)
 	dialOnInterface = func(_ context.Context, _, _, gotInterface, _ string) (net.Conn, error) {
 		if gotInterface != interfaceName {
 			return nil, errors.New("dial did not use detected interface")
@@ -70,12 +75,10 @@ func TestAutoDetectionIsDeferredAndSharedByConcurrentFirstDials(t *testing.T) {
 	var wait sync.WaitGroup
 	errs := make(chan error, callers)
 	for range callers {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
+		wait.Go(func() {
 			_, dialErr := dialer.DialContext(context.Background(), "tcp", "vpn.example.com:443")
 			errs <- dialErr
-		}()
+		})
 	}
 	wait.Wait()
 	close(errs)
@@ -97,12 +100,7 @@ func TestAutoDetectionIsDeferredAndSharedByConcurrentFirstDials(t *testing.T) {
 }
 
 func TestDialContextRedetectsAndRetriesOnNewInterface(t *testing.T) {
-	originalFind := findDefaultInterface
-	originalDial := dialOnInterface
-	t.Cleanup(func() {
-		findDefaultInterface = originalFind
-		dialOnInterface = originalDial
-	})
+	restoreDialHooksAfterTest(t)
 
 	interfaces, err := net.Interfaces()
 	if err != nil {
@@ -122,11 +120,7 @@ func TestDialContextRedetectsAndRetriesOnNewInterface(t *testing.T) {
 	findDefaultInterface = func() string { return newInterface }
 	firstErr := errors.New("old interface disappeared")
 	var attempts []string
-	client, server := net.Pipe()
-	t.Cleanup(func() {
-		_ = client.Close()
-		_ = server.Close()
-	})
+	client := pipeClient(t)
 	dialOnInterface = func(_ context.Context, _, _, interfaceName, _ string) (net.Conn, error) {
 		attempts = append(attempts, interfaceName)
 		if interfaceName == "old-interface" {
@@ -152,12 +146,7 @@ func TestDialContextRedetectsAndRetriesOnNewInterface(t *testing.T) {
 }
 
 func TestDialContextDoesNotReplaceManualInterface(t *testing.T) {
-	originalFind := findDefaultInterface
-	originalDial := dialOnInterface
-	t.Cleanup(func() {
-		findDefaultInterface = originalFind
-		dialOnInterface = originalDial
-	})
+	restoreDialHooksAfterTest(t)
 
 	findCalled := false
 	findDefaultInterface = func() string {
@@ -242,15 +231,10 @@ func TestUnderlayResolverUsesConfiguredLocalDNSServer(t *testing.T) {
 }
 
 func TestDialContextUsesDNSWithoutInterfaceAutoDetection(t *testing.T) {
-	originalDial, originalFind := dialOnInterface, findDefaultInterface
-	t.Cleanup(func() { dialOnInterface, findDefaultInterface = originalDial, originalFind })
+	restoreDialHooksAfterTest(t)
 	findDefaultInterface = func() string { t.Error("disabled auto-detection queried the interface"); return "" }
 
-	client, server := net.Pipe()
-	t.Cleanup(func() {
-		_ = client.Close()
-		_ = server.Close()
-	})
+	client := pipeClient(t)
 	dialOnInterface = func(_ context.Context, _, _, _, localDNSServer string) (net.Conn, error) {
 		if localDNSServer != "223.5.5.5:53" {
 			return nil, fmt.Errorf("local DNS server = %q", localDNSServer)

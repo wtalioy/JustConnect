@@ -8,29 +8,27 @@ import (
 	"github.com/wtalioy/JustConnect/corelib/client"
 )
 
-func TestParseResourcePreservesMultipleRulesForDomain(t *testing.T) {
+func parseApps(t *testing.T, apps ...resourceApp) *Client {
+	t.Helper()
 	var policy ClientResource
-	appInfo := struct{ Apps []resourceApp }{}
-	for _, rule := range []struct{ id, group, port string }{
-		{id: "https-app", group: "https-group", port: "443"},
-		{id: "http-app", group: "http-group", port: "80"},
-	} {
-		var app resourceApp
-		app.ID, app.NodeGroupID, app.AccessModel = rule.id, rule.group, "L3VPN"
-		app.AddressList = append(app.AddressList, resourceAddress{Protocol: "tcp", Port: rule.port, Host: "www.cnki.net"})
-		appInfo.Apps = append(appInfo.Apps, app)
-	}
-	policy.Data.AppList.Data.AppInfo = append(policy.Data.AppList.Data.AppInfo, appInfo)
-	resource, err := json.Marshal(policy)
+	policy.Data.AppList.Data.AppInfo = append(policy.Data.AppList.Data.AppInfo, struct{ Apps []resourceApp }{apps})
+	data, err := json.Marshal(policy)
 	if err != nil {
-		t.Fatalf("json.Marshal() error = %v", err)
+		t.Fatal(err)
 	}
 	c := &Client{}
-	if err := c.parseResource(resource); err != nil {
-		t.Fatalf("parseResource() error = %v", err)
+	if err := c.parseResource(data); err != nil {
+		t.Fatal(err)
 	}
+	return c
+}
 
-	rules := c.domainResources["www.cnki.net"]
+func TestParseResourcePreservesMultipleRulesForDomain(t *testing.T) {
+	apps := []resourceApp{
+		{ID: "https-app", NodeGroupID: "https-group", AccessModel: "L3VPN", AddressList: []resourceAddress{{Protocol: "tcp", Port: "443", Host: "www.cnki.net"}}},
+		{ID: "http-app", NodeGroupID: "http-group", AccessModel: "L3VPN", AddressList: []resourceAddress{{Protocol: "tcp", Port: "80", Host: "www.cnki.net"}}},
+	}
+	rules := parseApps(t, apps...).domainResources["www.cnki.net"]
 	if len(rules) != 2 {
 		t.Fatalf("domain rules = %#v, want 2 rules", rules)
 	}
@@ -97,21 +95,10 @@ func TestParseResourceDoesNotOverrideTCPTunnelZeroRTT(t *testing.T) {
 }
 
 func TestParseResourcePreservesTCPPrefL3ForDomainAndResolvedIP(t *testing.T) {
-	var policy ClientResource
-	policy.Data.AppList.Data.AppInfo = append(policy.Data.AppList.Data.AppInfo, struct{ Apps []resourceApp }{
-		Apps: []resourceApp{{
-			ID: "l3-app", NodeGroupID: "l3-group", AccessModel: "L3VPN", EnableTCPPrefL3: true,
-			AddressList: []resourceAddress{{Protocol: "tcp", Port: "443", Host: "internal.example", IP: []string{"10.0.0.42"}}},
-		}},
+	c := parseApps(t, resourceApp{
+		ID: "l3-app", NodeGroupID: "l3-group", AccessModel: "L3VPN", EnableTCPPrefL3: true,
+		AddressList: []resourceAddress{{Protocol: "tcp", Port: "443", Host: "internal.example", IP: []string{"10.0.0.42"}}},
 	})
-	resource, err := json.Marshal(policy)
-	if err != nil {
-		t.Fatalf("json.Marshal() error = %v", err)
-	}
-	c := &Client{}
-	if err := c.parseResource(resource); err != nil {
-		t.Fatalf("parseResource() error = %v", err)
-	}
 	domainResource, ok := client.MatchDomainResource(c.domainResources["internal.example"], "tcp", 443)
 	if !ok || !domainResource.EnableTCPPrefL3 {
 		t.Fatalf("domain resource = (%#v, %t), want TCP-prefers-L3", domainResource, ok)
@@ -123,20 +110,9 @@ func TestParseResourcePreservesTCPPrefL3ForDomainAndResolvedIP(t *testing.T) {
 }
 
 func TestParseResourceIgnoresUnsupportedAccessModel(t *testing.T) {
-	var policy ClientResource
-	policy.Data.AppList.Data.AppInfo = append(policy.Data.AppList.Data.AppInfo, struct{ Apps []resourceApp }{
-		Apps: []resourceApp{{
-			ID: "web-app", AccessModel: "WEB", AddressList: []resourceAddress{{Protocol: "tcp", Port: "443", Host: "10.0.0.42"}},
-		}},
+	c := parseApps(t, resourceApp{
+		ID: "web-app", AccessModel: "WEB", AddressList: []resourceAddress{{Protocol: "tcp", Port: "443", Host: "10.0.0.42"}},
 	})
-	resource, err := json.Marshal(policy)
-	if err != nil {
-		t.Fatalf("json.Marshal() error = %v", err)
-	}
-	c := &Client{}
-	if err := c.parseResource(resource); err != nil {
-		t.Fatalf("parseResource() error = %v", err)
-	}
 	if _, ok := c.resourceIndex.Match(net.ParseIP("10.0.0.42"), "tcp", 443); ok {
 		t.Fatal("unsupported access model unexpectedly became an L3VPN resource")
 	}
@@ -193,19 +169,10 @@ func TestParseResourcePreservesHostShapes(t *testing.T) {
 		{host: "api.*.campus.test"},
 	} {
 		t.Run(test.host, func(t *testing.T) {
-			var policy ClientResource
-			policy.Data.AppList.Data.AppInfo = append(policy.Data.AppList.Data.AppInfo, struct{ Apps []resourceApp }{
-				Apps: []resourceApp{{ID: "app", NodeGroupID: "group", AccessModel: "L3VPN", EnableTCPPrefL3: true,
-					AddressList: []resourceAddress{{Protocol: "udp", Port: "80-443", Host: test.host, IP: []string{"192.0.2.42", "2001:db8::42", "invalid"}}}}},
+			c := parseApps(t, resourceApp{
+				ID: "app", NodeGroupID: "group", AccessModel: "L3VPN", EnableTCPPrefL3: true,
+				AddressList: []resourceAddress{{Protocol: "udp", Port: "80-443", Host: test.host, IP: []string{"192.0.2.42", "2001:db8::42", "invalid"}}},
 			})
-			data, err := json.Marshal(policy)
-			if err != nil {
-				t.Fatal(err)
-			}
-			c := &Client{}
-			if err := c.parseResource(data); err != nil {
-				t.Fatal(err)
-			}
 			if test.domain != "" {
 				if len(c.domainResources) != 1 || len(c.domainResources[test.domain]) != 1 || len(c.dnsResource[test.host]) != 1 {
 					t.Fatal("domain or static IPv4 rule lost", c.domainResources, c.dnsResource)

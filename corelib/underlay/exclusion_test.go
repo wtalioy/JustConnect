@@ -44,8 +44,7 @@ func TestVPNAddressRetainsObservedExitInsteadOfGuessingDefault(t *testing.T) {
 	if source == nil {
 		t.Skip("no original IPv4 source")
 	}
-	find, dial := findDefaultInterface, dialOnInterface
-	t.Cleanup(func() { findDefaultInterface, dialOnInterface = find, dial })
+	restoreDialHooksAfterTest(t)
 	findDefaultInterface = func() string { t.Error("observed control source was replaced by a default guess"); return "" }
 	for _, missing := range []bool{false, true} {
 		t.Run(map[bool]string{false: "observed", true: "source-disappeared"}[missing], func(t *testing.T) {
@@ -104,8 +103,7 @@ func TestVPNAddressRequiresBoundControlWithDefaultOptions(t *testing.T) {
 	if original == "" {
 		t.Skip("no original interface available")
 	}
-	find, dial := findDefaultInterface, dialOnInterface
-	t.Cleanup(func() { findDefaultInterface, dialOnInterface = find, dial })
+	restoreDialHooksAfterTest(t)
 	findDefaultInterface = func() string { return original }
 	for _, manual := range []string{"", original} {
 		t.Run(manual, func(t *testing.T) {
@@ -139,8 +137,7 @@ func TestVPNAddressCannotBecomeItsOwnOriginalExit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	find, dial := findDefaultInterface, dialOnInterface
-	t.Cleanup(func() { findDefaultInterface, dialOnInterface = find, dial })
+	restoreDialHooksAfterTest(t)
 	for _, iface := range interfaces {
 		if !usableInterface(iface.Name, nil) {
 			continue
@@ -176,8 +173,7 @@ func TestVPNAddressCannotBecomeItsOwnOriginalExit(t *testing.T) {
 }
 
 func TestVPNAddressKeepsLoopbackLocalWithoutAnOriginalExit(t *testing.T) {
-	find, dial := findDefaultInterface, dialOnInterface
-	t.Cleanup(func() { findDefaultInterface, dialOnInterface = find, dial })
+	restoreDialHooksAfterTest(t)
 	findDefaultInterface = func() string { t.Error("loopback queried an original exit"); return "" }
 	client, peer := net.Pipe()
 	defer client.Close()
