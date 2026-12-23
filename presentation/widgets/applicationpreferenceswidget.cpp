@@ -182,8 +182,9 @@ void ApplicationPreferencesWidget::fitChoices() {
     const auto policy=stacked ? QFormLayout::WrapAllRows : QFormLayout::WrapLongRows;
     if (form->rowWrapPolicy()==policy) return;
     form->setRowWrapPolicy(policy);
-    // A scrollbar can change the width again before the next layout pass.
+    // Settle the form and the sections below it before the window can paint.
     form->activate();
+    layout()->activate();
 }
 void ApplicationPreferencesWidget::resizeEvent(QResizeEvent *event) {
     QWidget::resizeEvent(event);

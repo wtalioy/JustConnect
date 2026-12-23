@@ -1587,17 +1587,28 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     auto *gear=window.findChild<QToolButton *>("preferencesButton");
     check(!gear->menu(),"the settings gear opens settings without an extra menu layer");
     ScrollPaints preferencesPaints("applicationSettingsScroll");
-    gear->click();QCoreApplication::processEvents();
+    gear->click();
     auto *settings=window.findChild<QDialog *>("applicationSettingsDialog");
     check(settings && settings->isVisible() && !qobject_cast<SettingWindow *>(settings)
         && !settings->findChild<QLineEdit *>("serverAddressLineEdit"),"the gear opens application settings with a separate responsibility");
     auto *controllerButton = settings->findChild<QPushButton *>("controllerSettingsButton");
+    const auto choices=settings->findChildren<QComboBox *>();
+    const auto choicePositions=[&] {
+        QList<QPoint> positions;
+        for (auto *choice:choices)
+            positions.append(choice->mapTo(settings,QPoint()));
+        positions.append(controllerButton->mapTo(settings,QPoint()));
+        return positions;
+    };
+    const auto openingPositions=choicePositions();
+    QCoreApplication::processEvents();
     check(controllerButton->sizeHint().height() == importButtonHeight
         && controllerButton->iconSize() == importButtonIconSize,
         "controller selection and import use the same compact button metrics");
     auto *preferencesScroll = settings->findChild<QScrollArea *>("applicationSettingsScroll");
     waitForUi([&] { return !preferencesPaints.offsets.isEmpty()
         && preferencesScroll->verticalScrollBarPolicy() == Qt::ScrollBarAsNeeded; });
+    check(openingPositions==choicePositions(),"settings controls stay in place from opening through first paint");
     if (preferencesPaints.barPainted)
         std::cerr << "Preferences viewport: " << preferencesScroll->viewport()->height()
                   << ", content: " << preferencesScroll->widget()->height()
@@ -1613,7 +1624,6 @@ static void nativeHome(MainWindow &window, ApplicationLogger &logger) {
     auto *preferencesBar=preferencesScroll->verticalScrollBar();
     check(settings->width()-(preferencesBar->mapTo(settings,QPoint()).x()+preferencesBar->width())<=10,
         "application settings use the same scrollbar inset when they need to scroll");
-    const auto choices=settings->findChildren<QComboBox *>();
     check(choices.size()==2,"both preference fields remain available in a narrow window");
     auto *viewport=preferencesScroll->viewport();
     for (int width=320;width<=416;width+=8) {
