@@ -21,6 +21,12 @@
 #include <cstdlib>
 #include <iostream>
 static void check(bool ok,const char *message) { if (!ok) { std::cerr<<message<<'\n'; std::exit(1); } }
+static void writeFile(const QString &name, const QByteArray &content)
+{
+    QFile file(name);
+    check(file.open(QIODevice::WriteOnly) && file.write(content)==content.size() && file.flush(),"write the fixture script");
+}
+
 static bool checkClashScripts(const QString &standalone,const QString &imported)
 {
     const auto node=QStandardPaths::findExecutable("node");
@@ -75,17 +81,22 @@ function existingScript(config) {
 }
 assert.deepEqual(existingScript({}).rules.slice(-2), ["DOMAIN,keep.example,DIRECT", "MATCH,DIRECT"]);
 )JS";
-    // Use private pipes so Node never inherits the test runner's console handles.
+    const auto file=imported+".cjs";
+    writeFile(file,checks);
     QProcess js;
+    js.setStandardInputFile(QProcess::nullDevice());
     js.setProcessChannelMode(QProcess::MergedChannels);
-    js.start(node,{"-",imported});
-    if (!js.waitForStarted(5000) || js.write(checks)!=checks.size()) {
-        qCritical() << "Cannot send Clash scripts to Node" << js.errorString();
+    js.start(node,{file,imported});
+    if (!js.waitForStarted(5000)) {
+        std::cerr << "Cannot start Node: " << js.errorString().toStdString() << '\n';
         return false;
     }
-    js.closeWriteChannel();
-    if (!js.waitForFinished(20000) || js.exitStatus()!=QProcess::NormalExit || js.exitCode()!=0) {
-        qCritical() << "Clash script verification failed" << js.errorString() << js.exitCode() << js.readAll();
+    if (!js.waitForFinished(20000)) {
+        std::cerr << "Waiting for Node: " << js.errorString().toStdString() << '\n' << js.readAll().toStdString();
+        return false;
+    }
+    if (js.exitStatus()!=QProcess::NormalExit || js.exitCode()!=0) {
+        std::cerr << "Node exited with code " << js.exitCode() << '\n' << js.readAll().toStdString();
         return false;
     }
     std::cout << "Both Clash checks passed" << std::endl;
@@ -204,10 +215,6 @@ int main(int argc,char **argv) {
         "the script excludes sign-in names and never embeds individual export outcomes");
 
     const auto globalScript = directory.filePath("Script.js");
-    const auto writeFile = [](const QString &name, const QByteArray &content) {
-        QFile file(name);
-        check(file.open(QIODevice::WriteOnly) && file.write(content)==content.size() && file.flush(),"write the fixture script");
-    };
     const auto read = [](const QString &name) {
         QFile file(name);
         check(file.open(QIODevice::ReadOnly),"read the fixture script");
