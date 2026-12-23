@@ -183,7 +183,8 @@ MainWindow::MainWindow(
             PresentationHelpers::showMessage(this,tr("Could not start the installer"),
                 tr("JustConnect will close. Reopen it to try the update again."),PromptDialog::Tone::Warning);
         emit shutdownSettled(true);
-        QMetaObject::invokeMethod(qApp, &QCoreApplication::quit, Qt::QueuedConnection);
+        // Cleanup is complete. Another quit request can be vetoed by the non-cancellable update dialog.
+        QMetaObject::invokeMethod(qApp, [] { QCoreApplication::exit(0); }, Qt::QueuedConnection);
     });
     connect(connectionUiController,&ConnectionUiController::quitFailed,this,[this] {
         emit shutdownSettled(false);

@@ -2045,6 +2045,16 @@ int main(int argc,char **argv) {
             quitIntercepted=true;window.gracefullyQuit();
         });
         QTimer::singleShot(0,&app,[&] {
+            if (startup=="--update-quit") {
+                auto *progress=new PresentationHelpers::UpdateProgressDialog(&window);
+                progress->setModal(true);
+                progress->show();
+                progress->prepareToInstall();
+                check(!progress->close(),"preparing an update must resist user cancellation");
+                QObject::connect(&window,&MainWindow::shutdownSettled,&app,[&](bool ok) {quitIntercepted=ok;});
+                window.gracefullyQuit();
+                return;
+            }
             if (app.arguments().contains("--close-exits")) {quitIntercepted=true;window.close();return;}
             if (app.arguments().contains("--close-without-tray")) {
                 check(!tray && manager.closeToTray(),"exercise the default close preference without a system tray");
