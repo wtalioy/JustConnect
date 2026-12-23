@@ -17,6 +17,19 @@ package = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(package)
 
 
+def write_package_metadata(root, revision='revision', *, webview=False, crlf=False):
+    ending = b'\r\n' if crlf else b''
+    (root / 'source-revision.txt').write_bytes(revision.encode() + ending)
+    (root / 'core-toolchain.txt').write_bytes(b'CGO_ENABLED=1' + ending)
+    notices = root / 'licenses'
+    notices.mkdir()
+    for name in ('LICENSE', 'LICENSE.ping', 'LICENSE.lucide', 'ThirdPartyNotices.txt'):
+        (notices / name).touch()
+    if webview:
+        (notices / 'LICENSE.WebView2').touch()
+    return notices
+
+
 class VerifyPackageTest(unittest.TestCase):
     def test_windows_package_requires_app_local_crt_even_on_a_development_host(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -44,12 +57,7 @@ class VerifyPackageTest(unittest.TestCase):
             archive = root / 'package.zip'
             for path in (host, runtime, reader, archive):
                 path.touch()
-            (root / 'source-revision.txt').write_text('revision')
-            (root / 'core-toolchain.txt').write_text('CGO_ENABLED=1')
-            notices = root / 'licenses'
-            notices.mkdir()
-            for name in ('LICENSE', 'LICENSE.ping', 'LICENSE.lucide', 'ThirdPartyNotices.txt', 'LICENSE.WebView2'):
-                (notices / name).touch()
+            write_package_metadata(root, webview=True)
             output = root / 'report.json'
             def self_test(*args, **kwargs):
                 return SimpleNamespace(returncode=0 if runtime.exists() else 1,
@@ -101,7 +109,7 @@ class VerifyPackageTest(unittest.TestCase):
                 self.assertTrue(package.check_windows_network_helper(root, {}, facts['revision'])['identity_ready'])
             for key, value in [('revision', 'old'), ('protocol', True), ('source_state', 'dirty'),
                                ('identity_ready', False), ('identity_ready', 1)]:
-                with self.subTest(key=key), patch.object(package, 'run', return_value=json.dumps(dict(facts, **{key: value}))), \
+                with self.subTest(key=key, value=value), patch.object(package, 'run', return_value=json.dumps(dict(facts, **{key: value}))), \
                         self.assertRaisesRegex(RuntimeError, 'provenance or payload'):
                     package.check_windows_network_helper(root, {}, facts['revision'])
             with patch.object(package, 'run', return_value=json.dumps(facts)), \
@@ -177,12 +185,7 @@ class VerifyPackageTest(unittest.TestCase):
             host.touch()
             worker = root / 'JustConnectProxyRecovery'
             worker.touch()
-            (root / 'source-revision.txt').write_bytes(b'revision\r\n')
-            (root / 'core-toolchain.txt').write_bytes(b'CGO_ENABLED=1\r\n')
-            notices = root / 'licenses'
-            notices.mkdir()
-            for name in ('LICENSE', 'LICENSE.ping', 'LICENSE.lucide', 'ThirdPartyNotices.txt', 'LICENSE.WebView2'):
-                (notices / name).touch()
+            notices = write_package_metadata(root, webview=True, crlf=True)
             nested = root / 'nested'
             nested.mkdir()
             output = Path(folder) / "report.json"
@@ -346,12 +349,7 @@ class VerifyPackageTest(unittest.TestCase):
             host.touch()
             worker = root / 'bin' / 'JustConnectProxyRecovery'
             worker.touch()
-            (root / 'source-revision.txt').write_text('revision')
-            (root / 'core-toolchain.txt').write_text('CGO_ENABLED=1')
-            notices = root / 'licenses'
-            notices.mkdir()
-            for name in ('LICENSE', 'LICENSE.ping', 'LICENSE.lucide', 'ThirdPartyNotices.txt'):
-                (notices / name).touch()
+            write_package_metadata(root)
             webengine = root / 'lib' / 'libQt6WebEngineCore.so.6'
             webengine.parent.mkdir()
             webengine.write_bytes(b'\x7fELF-fixture')
@@ -533,7 +531,7 @@ class VerifyPackageTest(unittest.TestCase):
                 self.assertEqual(package.check_macos_network_helper(root, {}), facts)
             for key, value in [('protocol', 999), ('protocol', True), ('storage_version', 999), ('revision', 'old'),
                                ('source_state', 'dirty'), ('identity_ready', False)]:
-                with self.subTest(key=key), patch.object(package, 'run', return_value=json.dumps(dict(facts, **{key: value}))), \
+                with self.subTest(key=key, value=value), patch.object(package, 'run', return_value=json.dumps(dict(facts, **{key: value}))), \
                         self.assertRaisesRegex(RuntimeError, 'provenance or signing'):
                     package.check_macos_network_helper(root, {})
             for dependency in ('QtNetwork', 'QtWidgets', 'QtWebEngine', 'justconnect_core'):
@@ -633,7 +631,7 @@ class VerifyPackageTest(unittest.TestCase):
             helper.chmod(0o755)
             for key, value in [('revision', 'old'), ('protocol', 999), ('protocol', True),
                                ('identity_ready', False), ('source_state', ''), ('source_state', 1)]:
-                with self.subTest(key=key), patch.object(package, 'run', return_value=json.dumps(dict(facts, **{key: value}))), \
+                with self.subTest(key=key, value=value), patch.object(package, 'run', return_value=json.dumps(dict(facts, **{key: value}))), \
                         self.assertRaisesRegex(RuntimeError, 'runtime check'):
                     package.check_linux_network_helper(root, {}, revision)
             system_policy = policy.with_name('org.justconnect.network-helper.policy')
@@ -663,38 +661,27 @@ class VerifyPackageTest(unittest.TestCase):
             helper.parent.mkdir(parents=True)
             helper.write_text('#!/bin/sh\n')
             helper.chmod(0o755)
-            (root / 'source-revision.txt').write_text(revision)
-            (root / 'core-toolchain.txt').write_text('CGO_ENABLED=1')
-            notices = root / 'licenses'
-            notices.mkdir()
-            for name in ('LICENSE', 'LICENSE.ping', 'LICENSE.lucide', 'ThirdPartyNotices.txt'):
-                (notices / name).touch()
+            write_package_metadata(root, revision)
             archive = root / 'package.tar.gz'
             archive.touch()
             output = root / 'report.json'
-            def self_test(*args, **kwargs):
-                return SimpleNamespace(returncode=0, stdout=b'{}')
-            def linux_patches():
-                return patch.object(package, 'clean_environment', return_value={}), \
-                    patch.object(package.subprocess, 'run', side_effect=self_test), \
-                    patch.object(package, 'validate_report'), \
-                    patch.object(package, 'check_proxy_recovery', return_value={}), \
-                    patch.object(package, 'check_signin_browser', return_value={}), \
-                    patch.object(package, 'linux_audit', return_value={}), \
-                    patch.object(package.platform, 'machine', return_value='x86_64'), \
-                    patch.object(package.sys, 'platform', 'linux')
-            patches = linux_patches()
-            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], \
-                    patch.object(package, 'check_linux_network_helper', return_value=facts) as helper_check:
-                package.verify(root, host, revision, 'preview', output, archive)
-                self.assertEqual(json.loads(output.read_text())['network_helper'], facts)
-                self.assertEqual(helper_check.call_count, 1)
-            helper.unlink()
-            output.unlink()
-            patches = linux_patches()
-            with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patches[7], \
-                    self.assertRaisesRegex(RuntimeError, 'Missing packaged Linux network helper'):
-                package.verify(root, host, revision, 'preview', output, archive)
+            self_test = SimpleNamespace(returncode=0, stdout=b'{}')
+            with (patch.object(package, 'clean_environment', return_value={}),
+                  patch.object(package.subprocess, 'run', return_value=self_test),
+                  patch.object(package, 'validate_report'),
+                  patch.object(package, 'check_proxy_recovery', return_value={}),
+                  patch.object(package, 'check_signin_browser', return_value={}),
+                  patch.object(package, 'linux_audit', return_value={}),
+                  patch.object(package.platform, 'machine', return_value='x86_64'),
+                  patch.object(package.sys, 'platform', 'linux')):
+                with patch.object(package, 'check_linux_network_helper', return_value=facts) as helper_check:
+                    package.verify(root, host, revision, 'preview', output, archive)
+                    self.assertEqual(json.loads(output.read_text())['network_helper'], facts)
+                    helper_check.assert_called_once()
+                helper.unlink()
+                output.unlink()
+                with self.assertRaisesRegex(RuntimeError, 'Missing packaged Linux network helper'):
+                    package.verify(root, host, revision, 'preview', output, archive)
 
 
 if __name__ == '__main__':
