@@ -1,6 +1,6 @@
 #include "application/networkpolicysession.h"
 #include <QCoreApplication>
-#include <QElapsedTimer>
+#include "uiwait.h"
 #include <QSemaphore>
 #include <QScopeGuard>
 #include <QThread>
@@ -14,16 +14,8 @@
 using Status = CoreEngine::RequestStatus;
 using Kind = CoreEngine::Snapshot;
 static void check(bool ok, const char *message) { if (!ok) throw std::runtime_error(message); }
-template<class Predicate> static void until(Predicate ready)
-{
-    QElapsedTimer elapsed;
-    elapsed.start();
-    while (!ready()) {
-        check(elapsed.elapsed() < 5000, "Asynchronous model operation timed out");
-        QCoreApplication::processEvents();
-        QThread::msleep(1);
-    }
-}
+#define until(...) UiWait::until(__FILE__, __LINE__, __VA_ARGS__, 5000)
+
 
 class Engine : public CoreEngine
 {
