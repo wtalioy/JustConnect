@@ -128,14 +128,14 @@ func nodeProbeScore(result ping.Result) (time.Duration, bool) {
 }
 
 func (c *Client) updateBestNodes(ctx context.Context, interval time.Duration) {
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-timer.C:
 		}
 
 		c.report("nodes", "running", nil)
@@ -145,10 +145,14 @@ func (c *Client) updateBestNodes(ctx context.Context, interval time.Duration) {
 		}
 		if err != nil {
 			c.report("nodes", "failed", err)
+			// A transient probe failure doesn't invalidate the session or its existing tunnels.
+			if client.RetryableTransportError(err) {
+				timer.Reset(min(interval, time.Minute))
+				continue
+			}
 			c.fail("node_refresh", err)
 			return
 		}
-		c.report("nodes", "succeeded", nil)
 		c.BestNodesRWMutex.Lock()
 		c.BestNodes = bestNodes
 		c.BestNodesRWMutex.Unlock()
@@ -159,5 +163,7 @@ func (c *Client) updateBestNodes(ctx context.Context, interval time.Duration) {
 		if tunnel != nil {
 			tunnel.evictStaleConns(bestNodes, c.MajorNodeGroup)
 		}
+		c.report("nodes", "succeeded", nil)
+		timer.Reset(interval)
 	}
 }

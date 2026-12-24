@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/wtalioy/JustConnect/corelib/internal/ping"
@@ -181,4 +182,44 @@ func TestNodeProbePreservesTrustFailureAndAllowsTrustedLANFallback(t *testing.T)
 	if err != nil || best["fixture"] != address {
 		t.Fatalf("trusted fallback=%v, error=%v", best, err)
 	}
+}
+
+func TestNodeRefreshRetriesTimeoutButStopsOnCertificateFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const node = "192.0.2.1:443"
+		c := NewClient(ClientOptions{
+			Session:        SessionOptions{SID: "live"},
+			UnderlayDialer: blockingUnderlayDialer{},
+		})
+		defer c.Close()
+		c.NodeGroups = map[string]NodeGroup{"group": {WAN: []string{node}}}
+		c.BestNodes = map[string]string{"group": node}
+		certErr := &tls.CertificateVerificationError{Err: errors.New("untrusted")}
+		var timeout error
+		c.observe = func(stage, result string, cause error) {
+			if stage == "nodes" && result == "failed" && timeout == nil {
+				timeout = cause
+				c.underlayDialer = failingTLSUnderlay{certErr}
+			}
+		}
+		c.startWorker(func() { c.updateBestNodes(c.lifecycleCtx, 5*time.Minute) })
+
+		time.Sleep(5*time.Minute + 4*time.Second)
+		synctest.Wait()
+		if !errors.Is(timeout, context.DeadlineExceeded) {
+			t.Fatalf("missing node timeout observation: %v", timeout)
+		}
+		if sid, err := c.sessionSID(); sid != "live" || err != nil || c.BestNodes["group"] != node {
+			t.Fatalf("timeout discarded live session or node: %q %v %v", sid, err, c.BestNodes)
+		}
+
+		select {
+		case err := <-c.Errors():
+			if FailureStage(err) != "node_refresh" || !errors.Is(err, certErr) {
+				t.Fatal("unexpected terminal error", err)
+			}
+		case <-time.After(time.Minute + 2*time.Second):
+			t.Fatal("expected a retry after one minute and terminal certificate failure")
+		}
+	})
 }
